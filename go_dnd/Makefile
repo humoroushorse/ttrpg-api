@@ -15,6 +15,8 @@ DB_MASTER_URL=postgresql://$(DB_USER):$(DB_PASSWORD)@$(DB_HOST):$(DB_PORT)/$(DB_
 
 LOG_FORMAT=console
 LOG_ENABLE_COLORS=true
+# make run is local: development defaults (CORS for localhost, TABLE_ALLOW_NON_SRD on)
+ENVIRONMENT ?= development
 
 .PHONY: all build clean run test lint fmt vet generate catalog-generate migrate-create schema-check sqlc-generate openapi-generate merge-openapi help \
 	vtt-migrate-up vtt-migrate-down vtt-migrate-version vtt-migrate-create
@@ -29,7 +31,7 @@ clean: ## Remove build artifacts
 	rm -rf bin/
 
 run: ## Run the dnd service locally
-	LOG_FORMAT=$(LOG_FORMAT) LOG_ENABLE_COLORS=$(LOG_ENABLE_COLORS) SERVER_PORT=8004 $(GOCMD) run cmd/server/main.go
+	ENVIRONMENT=$(ENVIRONMENT) LOG_FORMAT=$(LOG_FORMAT) LOG_ENABLE_COLORS=$(LOG_ENABLE_COLORS) SERVER_PORT=8004 $(GOCMD) run cmd/server/main.go
 
 test: ## Run all tests
 	$(GOCMD) test -v -race -coverprofile=coverage.out ./...

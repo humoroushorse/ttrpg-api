@@ -144,12 +144,29 @@ func (f fields) backgroundSources(current []byte) ([]byte, error) {
 	return json.Marshal(out)
 }
 
+// CellRect is a rectangle of whole cells.
+type CellRect struct {
+	X      int `json:"x"`
+	Y      int `json:"y"`
+	Width  int `json:"width"`
+	Height int `json:"height"`
+}
+
 // SceneSettings are a scene's presentation settings, with defaults filled in.
 type SceneSettings struct {
 	// numbers: a hostile marker shows players only its number unless the DM names it for them
 	TokenReveal string  `json:"token_reveal"`
 	GridColor   string  `json:"grid_color"`
 	GridOpacity float64 `json:"grid_opacity"`
+	// where arriving characters are placed, and where players place their own (TableSettings.Arrival);
+	// null: around the scene's middle, and anywhere for players
+	ArrivalZone *CellRect `json:"arrival_zone"`
+}
+
+// validZone: whole cells, at least one, inside the largest scene; a zone past a smaller scene's edge is
+// cut to it where it's used
+func validZone(z CellRect) bool {
+	return z.X >= 0 && z.Y >= 0 && z.Width >= 1 && z.Height >= 1 && z.X+z.Width <= 500 && z.Y+z.Height <= 500
 }
 
 func defaultSettings() SceneSettings {
@@ -160,9 +177,10 @@ func defaultSettings() SceneSettings {
 func parseSettings(raw []byte) SceneSettings {
 	out := defaultSettings()
 	var stored struct {
-		TokenReveal *string  `json:"token_reveal"`
-		GridColor   *string  `json:"grid_color"`
-		GridOpacity *float64 `json:"grid_opacity"`
+		TokenReveal *string   `json:"token_reveal"`
+		GridColor   *string   `json:"grid_color"`
+		GridOpacity *float64  `json:"grid_opacity"`
+		ArrivalZone *CellRect `json:"arrival_zone"`
 	}
 	if json.Unmarshal(raw, &stored) != nil {
 		return out
@@ -175,6 +193,9 @@ func parseSettings(raw []byte) SceneSettings {
 	}
 	if stored.GridOpacity != nil && *stored.GridOpacity >= 0 && *stored.GridOpacity <= 1 {
 		out.GridOpacity = *stored.GridOpacity
+	}
+	if stored.ArrivalZone != nil && validZone(*stored.ArrivalZone) {
+		out.ArrivalZone = stored.ArrivalZone
 	}
 	return out
 }
@@ -216,6 +237,16 @@ func (f fields) settings(current []byte) ([]byte, error) {
 			var n float64
 			if json.Unmarshal(value, &n) != nil || n < 0 || n > 1 {
 				err = httpx.Unprocessable("settings.grid_opacity must be between 0 and 1")
+			}
+		case "arrival_zone":
+			if isNull(value) {
+				break
+			}
+			var z CellRect
+			decoder := json.NewDecoder(bytes.NewReader(value))
+			decoder.DisallowUnknownFields()
+			if decoder.Decode(&z) != nil || !validZone(z) {
+				err = httpx.Unprocessable("settings.arrival_zone must be null or {x, y, width, height} in whole cells, on the scene")
 			}
 		default:
 			err = httpx.Unprocessable("settings.%s: extra field not permitted", key)

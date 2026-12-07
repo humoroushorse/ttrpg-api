@@ -1,0 +1,33 @@
+# The build context of every image built from ttrpg-api/ (`docker build -f go_dnd/Dockerfile .`, same for
+# go_sprint). An allow-list: nothing goes to Docker unless it's listed here, so a new folder, a .env or a
+# local binary can't end up in an image by accident. An image built from its own folder (go_auth, the
+# Python services) uses that folder's .dockerignore instead.
+*
+
+# what go_dnd's and go_sprint's Dockerfiles copy
+!go_auth/pkg/auth
+!go_dnd
+!go_sprint
+
+# and, inside those, what they don't need
+**/.env
+**/.env.*
+**/*_test.go
+**/testdata
+**/*.test
+**/*.out
+**/coverage.*
+**/bin
+**/node_modules
+**/.DS_Store
+**/*.md
+**/*.bak
+# local builds of the servers (`go build` in the module folder)
+go_dnd/server
+go_sprint/server
+# go_sprint's notes, tests and scripts aren't part of its binary
+go_sprint/docs
+go_sprint/tests
+go_sprint/test-results.txt
+go_sprint/k8s
+go_sprint/scripts

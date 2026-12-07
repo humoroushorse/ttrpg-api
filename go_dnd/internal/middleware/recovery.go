@@ -15,7 +15,7 @@ func RecoveryMiddleware(next http.Handler) http.Handler {
 
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusInternalServerError)
-				json.NewEncoder(w).Encode(map[string]string{
+				_ = json.NewEncoder(w).Encode(map[string]string{
 					"error":    "internal server error",
 					"trace_id": GetTraceIDFromContext(r.Context()),
 				})

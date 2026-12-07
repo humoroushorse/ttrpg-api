@@ -176,4 +176,4 @@ var Items = newEntity("dnd.item", "item", "items", "Item", "Item", "Items",
 )
 
 // List is every entity, in route order.
-var List = []Entity{Conditions, Glossary, Species, Classes, Subclasses, Backgrounds, Feats, Items}
+var List = []Entity{Conditions, Glossary, Species, Classes, Subclasses, Backgrounds, Feats, Items, Monsters}

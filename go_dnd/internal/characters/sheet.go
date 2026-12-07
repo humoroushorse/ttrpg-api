@@ -18,6 +18,7 @@ import (
 	"github.com/humoroushorse/go_dnd/internal/httpx"
 	db "github.com/humoroushorse/go_dnd/internal/repository/characters"
 	"github.com/humoroushorse/go_dnd/internal/sheet"
+	"github.com/humoroushorse/go_dnd/internal/tabletop"
 )
 
 // ReadCharacterSheet is GET /characters/{entity_id}/sheet: the computed sheet at current_level, or at
@@ -47,6 +48,19 @@ func (h *CharacterRoutes) ReadCharacterSheet(w http.ResponseWriter, r *http.Requ
 		snap.Level = *p.Level
 	}
 	httpx.WriteJSON(w, http.StatusOK, sheet.Compute(snap))
+}
+
+// TableStats is a character's sheet numbers for the tabletop (its card, HP bar and AC shield), at its current level.
+// The table has checked who may see them.
+func (h *CharacterRoutes) TableStats(ctx context.Context, id uuid.UUID) (tabletop.CharacterStats, error) {
+	snap, err := LoadSnapshot(ctx, db.New(h.replica), id)
+	if err != nil {
+		return tabletop.CharacterStats{}, err
+	}
+	sh := sheet.Compute(snap)
+	return tabletop.CharacterStats{ArmorClass: sh.ArmorClass.Value, MaxHP: sh.HitPoints.Max.Value,
+		Speed: sh.Speed["walk"].Value, PassivePerception: sh.Passive["perception"].Value,
+		Initiative: sh.Initiative.Value, Size: sh.Size}, nil
 }
 
 var leadingNumber = regexp.MustCompile(`^\s*(\d+)`)

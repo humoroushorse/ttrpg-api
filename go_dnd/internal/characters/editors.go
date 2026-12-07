@@ -16,6 +16,7 @@ import (
 	"github.com/humoroushorse/go_dnd/internal/access"
 	"github.com/humoroushorse/go_dnd/internal/httpx"
 	db "github.com/humoroushorse/go_dnd/internal/repository/characters"
+	"github.com/humoroushorse/go_dnd/internal/tabletop"
 )
 
 // Editors are the people the owner lets edit the character's build (another player, the DM). The
@@ -110,52 +111,74 @@ func (h *CharacterRoutes) AddCharacterEditor(w http.ResponseWriter, r *http.Requ
 		httpx.WriteError(w, r, httpx.Unprocessable(`the body must be {"user_id": ...} or {"username": ...}: %v`, err))
 		return
 	}
-	h.listWrite(w, r, id, func(ctx context.Context, q *db.Queries, who access.Character, userID uuid.UUID) error {
+	h.listWrite(w, r, id, func(ctx context.Context, tx pgx.Tx, q *db.Queries, who access.Character, userID uuid.UUID) ([]tabletop.Event, error) {
 		if err := who.Require(access.ManageEditors); err != nil {
-			return err
+			return nil, err
 		}
 		editorID, name, err := body.find(ctx, q)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if editorID == who.OwnerID {
-			return httpx.Unprocessable("%s owns the character; owners can always edit it", name)
+			return nil, httpx.Unprocessable("%s owns the character; owners can always edit it", name)
+		}
+		// the table first: its lock comes before the character's rows, as in every table write
+		events, err := h.accessChanged(ctx, tx, who, id, userID)
+		if err != nil {
+			return nil, err
 		}
 		n, err := q.AddEditor(ctx, db.AddEditorParams{CharacterID: id, UserID: editorID, By: &userID})
-		if err != nil || n == 0 {
-			return err // already an editor: nothing to log
+		if err != nil {
+			return nil, err
 		}
-		return logChange(ctx, q, id, userID, nil, change{action: "editor.add", entity: "user", entityID: &editorID,
+		if n == 0 {
+			return events, nil // already an editor: nothing to log; the table event only refreshes
+		}
+		return events, logChange(ctx, q, id, userID, nil, change{action: "editor.add", entity: "user", entityID: &editorID,
 			after: map[string]any{"username": name}})
 	})
+}
+
+// accessChanged tells open tables that who may edit the character is changing, when it's in a campaign.
+func (h *CharacterRoutes) accessChanged(ctx context.Context, tx pgx.Tx, who access.Character, id, userID uuid.UUID) ([]tabletop.Event, error) {
+	if who.CampaignID == nil {
+		return nil, nil
+	}
+	return h.table.CharacterAccessChanged(ctx, tx, *who.CampaignID, id, userID)
 }
 
 // RemoveCharacterEditor is DELETE /characters/{entity_id}/editors/{user_id}: the owner takes someone off
 // the list, or an editor takes themselves off.
 func (h *CharacterRoutes) RemoveCharacterEditor(w http.ResponseWriter, r *http.Request, id api.EntityId, editorID api.UserId) {
-	h.listWrite(w, r, id, func(ctx context.Context, q *db.Queries, who access.Character, userID uuid.UUID) error {
+	h.listWrite(w, r, id, func(ctx context.Context, tx pgx.Tx, q *db.Queries, who access.Character, userID uuid.UUID) ([]tabletop.Event, error) {
 		if !(editorID == userID && who.Editor) {
 			if err := who.Require(access.ManageEditors); err != nil {
-				return err
+				return nil, err
 			}
+		}
+		events, err := h.accessChanged(ctx, tx, who, id, userID)
+		if err != nil {
+			return nil, err
 		}
 		n, err := q.RemoveEditor(ctx, db.RemoveEditorParams{CharacterID: id, UserID: editorID})
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if n == 0 {
-			return httpx.NotFound("User %s isn't an editor of this character", editorID)
+			return nil, httpx.NotFound("User %s isn't an editor of this character", editorID)
 		}
 		eid := uuid.UUID(editorID)
-		return logChange(ctx, q, id, userID, nil, change{action: "editor.remove", entity: "user", entityID: &eid})
+		return events, logChange(ctx, q, id, userID, nil, change{action: "editor.remove", entity: "user", entityID: &eid})
 	})
 }
 
-// listWrite runs fn in a transaction for someone who can at least see the character, and answers with
-// its editors after (an editor who took themselves off gets an empty list).
+// listWrite runs fn in a transaction for someone who can at least see the character, publishes the
+// table events fn logged once it commits, and answers with its editors after (an editor who took
+// themselves off gets an empty list).
 func (h *CharacterRoutes) listWrite(w http.ResponseWriter, r *http.Request, id uuid.UUID,
-	fn func(ctx context.Context, q *db.Queries, who access.Character, userID uuid.UUID) error) {
+	fn func(ctx context.Context, tx pgx.Tx, q *db.Queries, who access.Character, userID uuid.UUID) ([]tabletop.Event, error)) {
 	ctx := r.Context()
+	var events []tabletop.Event
 	out, err := func() (editorList, error) {
 		userID, err := h.users.CurrentUserID(ctx)
 		if err != nil {
@@ -171,7 +194,7 @@ func (h *CharacterRoutes) listWrite(w http.ResponseWriter, r *http.Request, id u
 		if err != nil {
 			return editorList{}, err
 		}
-		if err := fn(ctx, q, who, userID); err != nil {
+		if events, err = fn(ctx, tx, q, who, userID); err != nil {
 			return editorList{}, err
 		}
 		out := editorList{Entities: []Editor{}}
@@ -186,7 +209,16 @@ func (h *CharacterRoutes) listWrite(w http.ResponseWriter, r *http.Request, id u
 		httpx.WriteError(w, r, err)
 		return
 	}
+	h.publish(ctx, events)
 	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+// publish sends committed table events, except inside a sheet preview, whose commit only released a
+// savepoint and which is rolled back as a whole.
+func (h *CharacterRoutes) publish(ctx context.Context, events []tabletop.Event) {
+	if _, preview := ctx.Value(previewTx{}).(pgx.Tx); !preview {
+		h.table.Publish(ctx, events)
+	}
 }
 
 func editorStill(ctx context.Context, q *db.Queries, id, userID uuid.UUID) bool {
@@ -400,6 +432,7 @@ func (h *CharacterRoutes) ListIncomingTransfers(w http.ResponseWriter, r *http.R
 // and the change log keeps who built it.
 func (h *CharacterRoutes) AcceptCharacterTransfer(w http.ResponseWriter, r *http.Request, characterID api.CharacterId) {
 	ctx := r.Context()
+	var events []tabletop.Event
 	out, err := func() (Detail, error) {
 		userID, err := h.users.CurrentUserID(ctx)
 		if err != nil {
@@ -429,6 +462,10 @@ func (h *CharacterRoutes) AcceptCharacterTransfer(w http.ResponseWriter, r *http
 		if err := inItsCampaign(ctx, q, who, userID, "you"); err != nil {
 			return Detail{}, err
 		}
+		// a new owner and no editors: open tables update who may move its tokens
+		if events, err = h.accessChanged(ctx, tx, who, characterID, userID); err != nil {
+			return Detail{}, err
+		}
 		if err := q.SetOwner(ctx, db.SetOwnerParams{ID: characterID, OwnerID: userID}); err != nil {
 			return Detail{}, err
 		}
@@ -453,6 +490,7 @@ func (h *CharacterRoutes) AcceptCharacterTransfer(w http.ResponseWriter, r *http
 		httpx.WriteError(w, r, err)
 		return
 	}
+	h.publish(ctx, events)
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 

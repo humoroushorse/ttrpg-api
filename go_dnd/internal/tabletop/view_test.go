@@ -85,7 +85,7 @@ func TestDMLayer(t *testing.T) {
 	player := viewerFor(playerID, access.Player, ptr(tavern), nil)
 	dm := viewerFor(ownerID, access.DM, ptr(tavern), nil)
 
-	added := event(1, TokenAdded, layerAudience("dm"), ptr(tavern), tokenPayload{Token: ambush})
+	added := event(1, TokenAdded, AudienceDMs, ptr(tavern), tokenPayload{Token: ambush})
 	if outs, _ := player.Apply(added); len(outs) != 0 {
 		t.Errorf("a DM-layer token reached a player: %s", sent(t, outs))
 	}
@@ -94,15 +94,50 @@ func TestDMLayer(t *testing.T) {
 	}
 
 	// revealed: it appears for players
-	revealed := event(2, TokenUpdated, layerAudience("dm", "tokens"), ptr(tavern), tokenPayload{Token: spawn, PreviousLayer: "dm"})
+	revealed := event(2, TokenUpdated, AudienceAll, ptr(tavern), tokenPayload{Token: spawn, PreviousLayer: "dm"})
 	if outs, _ := player.Apply(revealed); len(outs) != 1 || outs[0].Type != TokenAdded {
 		t.Errorf("revealing a token should be token.added for players, got %s", sent(t, outs))
 	}
 	// hidden again: it disappears for players, with nothing but its id
-	hidden := event(3, TokenUpdated, layerAudience("tokens", "dm"), ptr(tavern), tokenPayload{Token: ambush, PreviousLayer: "tokens"})
+	hidden := event(3, TokenUpdated, AudienceAll, ptr(tavern), tokenPayload{Token: ambush, PreviousLayer: "tokens"})
 	outs, _ := player.Apply(hidden)
 	if len(outs) != 1 || outs[0].Type != TokenRemoved || strings.Contains(sent(t, outs), "Hooded") {
 		t.Errorf("hiding a token should be a bare token.removed for players, got %s", sent(t, outs))
+	}
+}
+
+func TestSeenByWhoeverPlaysIt(t *testing.T) {
+	// Ezmerelda is playerID's; otherID plays Ireena
+	her := TokenRecord{ID: uuid.New(), SceneID: tavern, Kind: "character", CharacterID: ptr(ezmerelda),
+		CharacterName: ptr("Ezmerelda"), Disposition: "party", SizeCells: 1, Layer: "tokens", SeenBy: access.SeenByPlayersOfIt}
+	onDMLayer := her
+	onDMLayer.Layer, onDMLayer.SeenBy = "dm", access.SeenByEveryone
+	player := viewerFor(playerID, access.Player, ptr(tavern), nil)
+	other := viewerFor(otherID, access.Player, ptr(tavern), nil)
+	for _, tok := range []TokenRecord{her, onDMLayer} {
+		added := event(1, TokenAdded, tokenAudience(accessToken(tok)), ptr(tavern), tokenPayload{Token: tok})
+		if added.Audience != AudienceAll {
+			t.Fatalf("%s/%s: a token someone plays goes to every stream, got %s", tok.Layer, tok.SeenBy, added.Audience)
+		}
+		if outs, _ := player.Apply(added); len(outs) != 1 {
+			t.Errorf("%s/%s: hidden from the player who plays it", tok.Layer, tok.SeenBy)
+		}
+		if outs, _ := other.Apply(added); len(outs) != 0 {
+			t.Errorf("%s/%s: another player got it: %s", tok.Layer, tok.SeenBy, sent(t, outs))
+		}
+		at := accessToken(tok)
+		moved := event(2, TokenMoved, tokenAudience(at), ptr(tavern), movePayload{TokenID: tok.ID, X: 2, Y: 3, Sight: sightOf(at)})
+		if outs, _ := other.Apply(moved); len(outs) != 0 {
+			t.Errorf("%s/%s: another player got its move", tok.Layer, tok.SeenBy)
+		}
+		outs, _ := player.Apply(moved)
+		if got := sent(t, outs); len(outs) != 1 || strings.Contains(got, "sight") {
+			t.Errorf("%s/%s: its player gets the move, without the sight facts: %s", tok.Layer, tok.SeenBy, got)
+		}
+	}
+	// a monster only the DMs see stays theirs alone
+	if got := tokenAudience(accessToken(TokenRecord{Kind: "marker", Layer: "dm"})); got != AudienceDMs {
+		t.Errorf("a DM-layer token nobody plays goes to %s, want dms", got)
 	}
 }
 
@@ -176,13 +211,93 @@ func TestCanMove(t *testing.T) {
 	}
 }
 
+func TestCharacterAccessChanged(t *testing.T) {
+	hers := uuid.New()
+	raven := uuid.New()
+	inCrypt := uuid.New()
+	hidden := uuid.New()
+	changed := event(1, CharacterAccessChanged, AudienceAll, nil, accessPayload{CharacterID: ezmerelda, Tokens: []accessChangedToken{
+		{ID: hers, SceneID: tavern, Layer: "tokens", IsCharacter: true},
+		{ID: raven, SceneID: tavern, Layer: "tokens"},
+		{ID: inCrypt, SceneID: crypt, Layer: "tokens", IsCharacter: true},
+		{ID: hidden, SceneID: tavern, Layer: "dm", IsCharacter: true},
+	}})
+
+	// ireena's player was just made an editor of ezmerelda; their stream reloaded the facts
+	other := viewerFor(otherID, access.Player, ptr(tavern), nil)
+	if !other.NeedsCharacters(changed) {
+		t.Fatal("a player's stream should reload its can_move facts")
+	}
+	other.SetCharacters([]db.CampaignCharacterEditorsRow{{CharacterID: ezmerelda, OwnerID: playerID, Editor: true}, {CharacterID: ireena, OwnerID: otherID}})
+	outs, effect := other.Apply(changed)
+	got := sent(t, outs)
+	if effect != Continue || len(outs) != 1 || outs[0].Type != TokenCanMove {
+		t.Fatalf("want one token.can_move, got %s", got)
+	}
+	// the one on the DM layer too: a token is never hidden from whoever plays it
+	for _, want := range []uuid.UUID{hers, raven, hidden} {
+		if !strings.Contains(got, `{"token_id":"`+want.String()+`","can_move":true}`) {
+			t.Errorf("%s should now be movable: %s", want, got)
+		}
+	}
+	if strings.Contains(got, inCrypt.String()) {
+		t.Errorf("%s isn't on their scene, so it isn't sent: %s", inCrypt, got)
+	}
+
+	// the owner, removed as owner by a transfer: no longer movable, and the DM-layer one no longer theirs to see
+	player := viewerFor(playerID, access.Player, ptr(tavern), nil)
+	player.SetCharacters([]db.CampaignCharacterEditorsRow{{CharacterID: ezmerelda, OwnerID: otherID}})
+	outs, _ = player.Apply(changed)
+	got = sent(t, outs)
+	if !strings.Contains(got, `{"token_id":"`+hers.String()+`","can_move":false}`) {
+		t.Errorf("after the transfer the old owner can't move her: %s", got)
+	}
+	if strings.Contains(got, hidden.String()) {
+		t.Errorf("the old owner no longer plays the DM-layer one, so it isn't sent: %s", got)
+	}
+
+	// DMs move everything: nothing to reload, nothing sent
+	dm := viewerFor(ownerID, access.DM, ptr(tavern), nil)
+	if dm.NeedsCharacters(changed) {
+		t.Error("a DM's stream doesn't need to reload")
+	}
+	if outs, _ := dm.Apply(changed); len(outs) != 0 {
+		t.Errorf("a DM was sent %s", sent(t, outs))
+	}
+}
+
 func TestPlayersDontGetTheTree(t *testing.T) {
 	parent := uuid.New()
-	s := SceneView{ID: tavern, ParentID: &parent, SortOrder: 4, Name: "Blood on the Vine"}
-	if got := viewerFor(playerID, access.Player, ptr(tavern), nil).Scene(s); got.ParentID != nil || got.SortOrder != 0 {
-		t.Errorf("a player's copy of a scene has its place in the tree: %+v", got)
+	s := SceneView{ID: tavern, ParentID: &parent, SortOrder: 4, Name: "Blood on the Vine", StartSavedAt: ptr("2026-12-02T20:00:00Z")}
+	if got := viewerFor(playerID, access.Player, ptr(tavern), nil).Scene(s); got.ParentID != nil || got.SortOrder != 0 || got.StartSavedAt != nil {
+		t.Errorf("a player's copy of a scene has its place in the tree or its start layout: %+v", got)
 	}
-	if got := viewerFor(ownerID, access.DM, ptr(tavern), nil).Scene(s); got.ParentID == nil {
-		t.Error("the DM's copy lost its parent")
+	if got := viewerFor(ownerID, access.DM, ptr(tavern), nil).Scene(s); got.ParentID == nil || got.StartSavedAt == nil {
+		t.Error("the DM's copy lost its parent or its start layout")
+	}
+}
+
+func TestStartLayout(t *testing.T) {
+	inTavern := viewerFor(playerID, access.Player, ptr(tavern), nil)
+	inCrypt := viewerFor(otherID, access.Player, ptr(tavern), ptr(crypt))
+	dm := viewerFor(ownerID, access.DM, ptr(crypt), nil)
+
+	saved := event(1, SceneStartSaved, AudienceDMs, ptr(tavern), startSavedPayload{StartSavedAt: "2026-12-02T20:00:00Z", Tokens: 6})
+	if outs, _ := inTavern.Apply(saved); len(outs) != 0 {
+		t.Errorf("a player was told a start layout was saved: %s", sent(t, outs))
+	}
+	if outs, _ := dm.Apply(saved); len(outs) != 1 {
+		t.Error("a DM wasn't told the start layout was saved")
+	}
+
+	reset := event(2, SceneReset, AudienceAll, ptr(tavern), struct{}{})
+	if outs, _ := inTavern.Apply(reset); len(outs) != 1 || outs[0].Type != SceneReset {
+		t.Errorf("a player on the scene should get scene.reset, got %s", sent(t, outs))
+	}
+	if outs, _ := inCrypt.Apply(reset); len(outs) != 0 {
+		t.Errorf("a player on another scene got its reset: %s", sent(t, outs))
+	}
+	if outs, _ := dm.Apply(reset); len(outs) != 1 {
+		t.Error("DMs get every scene's reset; their tabs pick")
 	}
 }

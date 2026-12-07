@@ -11,6 +11,7 @@ import (
 )
 
 type Querier interface {
+	AddCombatant(ctx context.Context, arg AddCombatantParams) (DndVttCombatant, error)
 	AddToken(ctx context.Context, arg AddTokenParams) (DndVttSceneToken, error)
 	// Takes the next seq and writes the event in one statement. LockTableState must come first in the
 	// transaction, so no other command can take a seq between the two.
@@ -23,20 +24,39 @@ type Querier interface {
 	// The campaign's live characters, each with its owner and whether the caller is on its editor list:
 	// what access.Character needs to answer EditBuild, for every token at once.
 	CampaignCharacterEditors(ctx context.Context, arg CampaignCharacterEditorsParams) ([]CampaignCharacterEditorsRow, error)
+	CampaignRules(ctx context.Context, id uuid.UUID) ([]byte, error)
 	// The last seq of each of these campaigns: a pod's check that it hasn't missed an event.
 	CampaignSeqs(ctx context.Context, ids []uuid.UUID) ([]CampaignSeqsRow, error)
 	// A live character: its owner, whether the caller may edit it, and the caller's role in its campaign.
 	CharacterAccess(ctx context.Context, arg CharacterAccessParams) (CharacterAccessRow, error)
+	// A character's play state in its campaign. No row: never changed (full hit points, no effects).
+	CharacterState(ctx context.Context, arg CharacterStateParams) (CharacterStateRow, error)
+	// Through the GIN index: what a caster's concentration holds up
+	// ([{"source_character_id": ..., "concentration": true}]), or what a turn ends
+	// ([{"deadline": {"encounter_id": ..., "combatant_id": ..., "at": "start"}}]).
+	CharactersWithEffect(ctx context.Context, arg CharactersWithEffectParams) ([]uuid.UUID, error)
 	// Everyone follows the active scene again; returns who had been moved off it.
 	ClearMemberScenes(ctx context.Context, arg ClearMemberScenesParams) ([]uuid.UUID, error)
+	// Saving a start layout replaces the one before.
+	ClearSceneStart(ctx context.Context, arg ClearSceneStartParams) error
+	// A reset's first half: the scene's tokens go. Those of soft-deleted characters stay, hidden as they
+	// were, so restoring the character still brings them back.
+	ClearSceneTokens(ctx context.Context, arg ClearSceneTokensParams) error
+	// known: whether user_id has seen it. DMs pass the nil uuid.
+	Combatants(ctx context.Context, arg CombatantsParams) ([]CombatantsRow, error)
 	// The first event a command made, when the same command_id was already applied (a retried request).
 	CommandSeq(ctx context.Context, arg CommandSeqParams) (int64, error)
+	// Markers on a scene that a character controls: the cap on a player's summons.
+	CountSummons(ctx context.Context, arg CountSummonsParams) (int32, error)
+	CreateEncounter(ctx context.Context, arg CreateEncounterParams) (DndVttEncounter, error)
 	// This month's and the next months' partitions of the log; returns the ones it made.
 	CreateEventPartitions(ctx context.Context, monthsAhead int32) ([]string, error)
 	// A scene, last among its siblings.
 	CreateScene(ctx context.Context, arg CreateSceneParams) (DndVttScene, error)
 	// Rows land in event_default only when the partition job fell behind.
 	DefaultPartitionHasRows(ctx context.Context) (bool, error)
+	// Its combatants and who knew them go with it (foreign keys).
+	DeleteEncounter(ctx context.Context, arg DeleteEncounterParams) error
 	// Drops the months past the log's retention; returns their names.
 	DropEventPartitions(ctx context.Context, keepDays int32) ([]string, error)
 	// The tabletop (schema dnd_vtt): scenes, tokens, who's on which scene, and the campaign's event log.
@@ -44,13 +64,27 @@ type Querier interface {
 	// a time and their events commit in seq order.
 	// The campaign's state row, made on the first write at its table.
 	EnsureCampaignState(ctx context.Context, arg EnsureCampaignStateParams) error
+	// The encounter.turned that turn.previous undoes, by the primary key's index.
+	EventAt(ctx context.Context, arg EventAtParams) (EventAtRow, error)
 	// Replay, oldest first. The stream filters each event by audience and scene for its viewer.
 	EventsAfter(ctx context.Context, arg EventsAfterParams) ([]EventsAfterRow, error)
-	// The active scene, the last seq, and the caller's own scene (null: they follow the active one), with
-	// the campaign's state row locked until the transaction ends.
+	KnownCombatants(ctx context.Context, arg KnownCombatantsParams) ([]uuid.UUID, error)
+	// The newest change to a character's or a marker's play state in the last 15 minutes, to undo it: its
+	// payload has the state before it. Recent rows only, so it reads this month's partition, newest first.
+	LastPlayChange(ctx context.Context, arg LastPlayChangeParams) (LastPlayChangeRow, error)
+	// The active scene, the last seq, the table's settings, and the caller's own scene (null: they follow
+	// the active one), with the campaign's state row locked until the transaction ends.
 	LockTableState(ctx context.Context, arg LockTableStateParams) (LockTableStateRow, error)
+	MarkSceneStartSaved(ctx context.Context, arg MarkSceneStartSavedParams) (DndVttScene, error)
 	// The players the DM moved off the active scene, and where to.
 	MemberScenes(ctx context.Context, campaignID uuid.UUID) ([]MemberScenesRow, error)
+	// The catalog's bonus for each of these tokens that is a monster, for its combatant.
+	MonsterInitiativeBonuses(ctx context.Context, arg MonsterInitiativeBonusesParams) ([]MonsterInitiativeBonusesRow, error)
+	// What monster.place copies onto its tokens, and what the content rules need: whether the campaign's
+	// base edition has a live monster with its slug (other_edition: if_missing).
+	MonsterToPlace(ctx context.Context, arg MonsterToPlaceParams) (MonsterToPlaceRow, error)
+	// A restored scene whose parent is still in the trash goes to the top level, last.
+	MoveSceneToTop(ctx context.Context, arg MoveSceneToTopParams) (DndVttScene, error)
 	MoveToken(ctx context.Context, arg MoveTokenParams) error
 	// The scene's next "#n": past every number handed out before (a removed #3 isn't reused) and past any
 	// the DM set by hand.
@@ -60,37 +94,85 @@ type Querier interface {
 	OldestSeq(ctx context.Context, campaignID uuid.UUID) (int64, error)
 	// The campaign's characters a user owns: what leaves the campaign with them.
 	OwnerCharacterIDs(ctx context.Context, arg OwnerCharacterIDsParams) ([]uuid.UUID, error)
+	// Hard-deletes up to max_scenes scenes that have been in the trash longer than keep_days, oldest first.
+	// The foreign keys take the scenes under them, their tokens and start layouts; players moved to one go
+	// back to the active scene. The event log keeps its rows.
+	PurgeTrashedScenes(ctx context.Context, arg PurgeTrashedScenesParams) (int64, error)
+	// Every player on the scene now has seen its fight's visible combatants; user_id and combatant_id
+	// narrow it. A player is on the scene the DM moved them to, or the active one.
+	RecordKnownCombatants(ctx context.Context, arg RecordKnownCombatantsParams) error
+	// If it was its turn, the turn goes null and turn_sort keeps the place.
+	RemoveCombatant(ctx context.Context, arg RemoveCombatantParams) error
 	RemoveToken(ctx context.Context, arg RemoveTokenParams) error
+	// A reset's second half: the start layout's tokens, under their own ids, moved onto the scene if it
+	// shrank since (a refitted grid). Ordered by id, so they keep the order they were first placed in.
+	RestoreSceneStart(ctx context.Context, arg RestoreSceneStartParams) error
+	RestoreScenes(ctx context.Context, arg RestoreScenesParams) error
+	SaveCharacterState(ctx context.Context, arg SaveCharacterStateParams) error
+	// The scene's tokens as they are now become its start layout (ClearSceneStart first). Tokens of
+	// soft-deleted characters are off the table, so they stay out of it too.
+	SaveSceneStart(ctx context.Context, arg SaveSceneStartParams) (int64, error)
 	// A live scene by id alone (the /vtt/scenes/{id} routes); the caller then checks its campaign.
 	Scene(ctx context.Context, id uuid.UUID) (DndVttScene, error)
+	// Encounters (internal/tabletop/encounters.go). RecordKnownCombatants from a stream connecting runs
+	// outside the table lock; it only adds rows.
+	// No row: none is running there.
+	SceneEncounter(ctx context.Context, arg SceneEncounterParams) (DndVttEncounter, error)
+	// What trashing a subtree ends first.
+	SceneEncounters(ctx context.Context, arg SceneEncountersParams) ([]DndVttEncounter, error)
 	// A live scene and every live scene under it: what a delete trashes, and where a move may not go.
 	// UNION, not UNION ALL, so a cycle (the API never makes one) still ends.
 	SceneSubtree(ctx context.Context, arg SceneSubtreeParams) ([]uuid.UUID, error)
 	// One token as SceneTokens returns it, for a command's answer and its event.
 	SceneToken(ctx context.Context, arg SceneTokenParams) (SceneTokenRow, error)
 	// A scene's tokens, with what a character token takes from the sheet when it doesn't set its own
-	// name or image. Tokens of soft-deleted characters are left out.
+	// name or image, and its character's hit points and conditions. Tokens of soft-deleted characters are
+	// left out.
 	SceneTokens(ctx context.Context, sceneID uuid.UUID) ([]SceneTokensRow, error)
 	// A campaign's live scenes; the client builds the tree from parent_id and sort_order.
 	Scenes(ctx context.Context, campaignID uuid.UUID) ([]DndVttScene, error)
 	SetActiveScene(ctx context.Context, arg SetActiveSceneParams) error
+	// Only the rows whose place changed are written.
+	SetCombatantSorts(ctx context.Context, arg SetCombatantSortsParams) error
+	// Unindexed columns, so a turn is a HOT update.
+	SetEncounterTurn(ctx context.Context, arg SetEncounterTurnParams) (DndVttEncounter, error)
 	// For this transaction only. Creating or dropping a partition locks the whole log briefly; waiting
 	// behind a long transaction would stall every write queued behind it.
 	SetLockTimeout(ctx context.Context, timeout string) error
 	// Moves one member to a scene; a null scene sends them back to the active one.
 	SetMemberScene(ctx context.Context, arg SetMemberSceneParams) error
+	// The route merges and validates them first.
+	SetTableSettings(ctx context.Context, arg SetTableSettingsParams) error
+	// A marker's hit points, armor class and effects (a character's are on character_state).
+	SetTokenPlay(ctx context.Context, arg SetTokenPlayParams) error
 	// LockTableState without the lock, for reads. No row: nobody has set up this campaign's table yet.
 	TableState(ctx context.Context, arg TableStateParams) (TableStateRow, error)
 	// A token of the campaign on a live scene.
 	Token(ctx context.Context, arg TokenParams) (DndVttSceneToken, error)
+	// No row: the token isn't in a fight.
+	TokenCombatant(ctx context.Context, tokenID uuid.UUID) (DndVttCombatant, error)
+	// What a character leaving the campaign takes out of fights.
+	TokenCombatants(ctx context.Context, tokenIds []uuid.UUID) ([]TokenCombatantsRow, error)
 	// Every token in the campaign that is one of these characters (removed when they leave) or that one of
 	// them controls (it loses its controller).
 	TokensOfCharacters(ctx context.Context, arg TokensOfCharactersParams) ([]TokensOfCharactersRow, error)
+	// The same for markers. effects <> '[]' matches the partial index's predicate.
+	TokensWithEffect(ctx context.Context, arg TokensWithEffectParams) ([]uuid.UUID, error)
 	// One deleted_at for all of them (now() is the transaction's start), so they're restored together.
 	TrashScenes(ctx context.Context, arg TrashScenesParams) error
+	// A scene in the trash by id alone (the restore route); the caller then checks its campaign.
+	TrashedScene(ctx context.Context, id uuid.UUID) (DndVttScene, error)
+	// A campaign's scenes in the trash, newest first: the DM's "Recently deleted". A subtree trashed
+	// together shares one deleted_at.
+	TrashedScenes(ctx context.Context, campaignID uuid.UUID) ([]DndVttScene, error)
+	// A trashed scene and the scenes under it that were trashed with it (the same deleted_at): what a
+	// restore brings back. One trashed earlier on its own stays in the trash.
+	TrashedTogether(ctx context.Context, arg TrashedTogetherParams) ([]uuid.UUID, error)
 	// Whether this transaction got the job's lock (released when it ends): every pod runs the daily jobs,
 	// and one does the work.
 	TryJobLock(ctx context.Context, key int64) (bool, error)
+	// The command merges into the current row first, so a null initiative means "not rolled".
+	UpdateCombatant(ctx context.Context, arg UpdateCombatantParams) (DndVttCombatant, error)
 	// Every editable column. The route merges a PATCH into the current row first, so a null parent_id
 	// means "top level", not "unchanged".
 	UpdateScene(ctx context.Context, arg UpdateSceneParams) (DndVttScene, error)

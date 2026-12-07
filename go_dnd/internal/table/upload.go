@@ -25,7 +25,7 @@ func ReadUpload(r *http.Request) (string, []map[string]any, error) {
 	if err != nil {
 		return "", nil, httpx.Unprocessable("file: field required")
 	}
-	defer file.Close()
+	defer file.Close() //nolint:errcheck // read-only; the request ends next
 	contents, err := io.ReadAll(file)
 	if err != nil {
 		return "", nil, err

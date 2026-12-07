@@ -309,13 +309,17 @@ func (h *TableRoutes) DeleteVttScene(w http.ResponseWriter, r *http.Request, sce
 					return nil, httpx.Conflict("a player is on a scene in it; move them first")
 				}
 			}
+			ended, err := endFights(ctx, q, who, st, campaignID, userID, h.table.stats, ids)
+			if err != nil {
+				return nil, err
+			}
 			if err := q.TrashScenes(ctx, db.TrashScenesParams{CampaignID: campaignID, Ids: ids, By: userID}); err != nil {
 				return nil, err
 			}
 			trashed = ids
 			e, err := appendEvent(ctx, q, campaignID, userID, nil, draft{typ: SceneTrashed, audience: AudienceDMs,
 				payload: trashPayload{SceneIDs: ids}})
-			return []Event{e}, err
+			return append(ended, e), err
 		})
 	}()
 	if err != nil {
@@ -340,8 +344,9 @@ func sceneChoice(r *http.Request) (*uuid.UUID, error) {
 }
 
 type seqResult struct {
-	Seq   *int64     `json:"seq"`
-	Token *TokenView `json:"token,omitempty"`
+	Seq    *int64      `json:"seq"`
+	Token  *TokenView  `json:"token,omitempty"`
+	Tokens []TokenView `json:"tokens,omitempty"`
 }
 
 // SetVttActiveScene is PUT /vtt/campaigns/{entity_id}/active-scene: everyone goes to the scene.
@@ -354,10 +359,13 @@ func (h *TableRoutes) SetVttActiveScene(w http.ResponseWriter, r *http.Request, 
 	}
 	var out seqResult
 	err = h.write(ctx, id, access.ManageScenes, func(q *db.Queries, _ access.Campaign, st db.LockTableStateRow, userID uuid.UUID) ([]Event, error) {
+		var scene db.DndVttScene
 		if sceneID != nil {
-			if _, err := liveScene(ctx, q, id, *sceneID); err != nil {
+			s, err := liveScene(ctx, q, id, *sceneID)
+			if err != nil {
 				return nil, httpx.Unprocessable("scene_id: no such scene in this campaign")
 			}
+			scene = s
 		}
 		if err := q.SetActiveScene(ctx, db.SetActiveSceneParams{CampaignID: id, SceneID: sceneID, UserID: userID}); err != nil {
 			return nil, err
@@ -366,10 +374,31 @@ func (h *TableRoutes) SetVttActiveScene(w http.ResponseWriter, r *http.Request, 
 		if err != nil {
 			return nil, err
 		}
+		if sceneID != nil {
+			if err := q.RecordKnownCombatants(ctx, db.RecordKnownCombatantsParams{By: userID, SceneID: *sceneID, CampaignID: id}); err != nil {
+				return nil, err
+			}
+		}
 		e, err := appendEvent(ctx, q, id, userID, nil, draft{typ: SceneActivated, audience: AudienceAll,
 			payload: activatedPayload{SceneID: sceneID, PreviousSceneID: st.ActiveSceneID, MovedBack: movedBack}})
+		if err != nil {
+			return nil, err
+		}
 		out.Seq = &e.Seq
-		return []Event{e}, err
+		events := []Event{e}
+		// everyone arrives: the party's characters without a token there get one in its arrival zone
+		if sceneID != nil && parseTableSettings(st.Settings).Arrival == ArrivalAuto {
+			party, err := partyOf(ctx, q, id, nil)
+			if err != nil {
+				return nil, err
+			}
+			placed, err := placeCharacters(ctx, q, scene, party, userID, nil)
+			if err != nil {
+				return nil, err
+			}
+			events = append(events, placed...)
+		}
+		return events, nil
 	})
 	if err != nil {
 		writeError(w, r, err)
@@ -388,7 +417,7 @@ func (h *TableRoutes) SetVttMemberScene(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	var out seqResult
-	err = h.write(ctx, id, access.ManageScenes, func(q *db.Queries, _ access.Campaign, _ db.LockTableStateRow, userID uuid.UUID) ([]Event, error) {
+	err = h.write(ctx, id, access.ManageScenes, func(q *db.Queries, _ access.Campaign, st db.LockTableStateRow, userID uuid.UUID) ([]Event, error) {
 		row, err := q.CampaignAccess(ctx, db.CampaignAccessParams{UserID: memberID, CampaignID: id})
 		if err != nil {
 			return nil, err
@@ -400,18 +429,47 @@ func (h *TableRoutes) SetVttMemberScene(w http.ResponseWriter, r *http.Request, 
 		case access.DM:
 			return nil, httpx.Unprocessable("DMs can open any scene; this moves players")
 		}
-		if sceneID != nil {
-			if _, err := liveScene(ctx, q, id, *sceneID); err != nil {
+		// where they arrive: the scene, or back with everyone
+		arriving := sceneID
+		if arriving == nil {
+			arriving = st.ActiveSceneID
+		}
+		var scene db.DndVttScene
+		if arriving != nil {
+			s, err := liveScene(ctx, q, id, *arriving)
+			if err != nil {
 				return nil, httpx.Unprocessable("scene_id: no such scene in this campaign")
 			}
+			scene = s
 		}
 		if err := q.SetMemberScene(ctx, db.SetMemberSceneParams{CampaignID: id, UserID: memberID, SceneID: sceneID, By: userID}); err != nil {
 			return nil, err
 		}
+		if arriving != nil {
+			if err := q.RecordKnownCombatants(ctx, db.RecordKnownCombatantsParams{By: userID, SceneID: *arriving,
+				CampaignID: id, UserID: &memberID}); err != nil {
+				return nil, err
+			}
+		}
 		e, err := appendEvent(ctx, q, id, userID, nil, draft{typ: MemberMoved, audience: AudienceDMs,
 			payload: memberMovedPayload{UserID: memberID, SceneID: sceneID}})
+		if err != nil {
+			return nil, err
+		}
 		out.Seq = &e.Seq
-		return []Event{e}, err
+		events := []Event{e}
+		if arriving != nil && parseTableSettings(st.Settings).Arrival == ArrivalAuto {
+			theirs, err := partyOf(ctx, q, id, &memberID)
+			if err != nil {
+				return nil, err
+			}
+			placed, err := placeCharacters(ctx, q, scene, theirs, userID, nil)
+			if err != nil {
+				return nil, err
+			}
+			events = append(events, placed...)
+		}
+		return events, nil
 	})
 	if err != nil {
 		writeError(w, r, err)

@@ -362,6 +362,44 @@ type DndItem struct {
 	DeletedBy             *uuid.UUID         `json:"deleted_by"`
 }
 
+type DndMonster struct {
+	Size              []string           `json:"size"`
+	CreatureType      string             `json:"creature_type"`
+	CreatureSubtypes  []string           `json:"creature_subtypes"`
+	Alignment         *string            `json:"alignment"`
+	ArmorClass        *int32             `json:"armor_class"`
+	ArmorClassText    *string            `json:"armor_class_text"`
+	HitPoints         *int32             `json:"hit_points"`
+	HitPointsText     *string            `json:"hit_points_text"`
+	HitDice           *string            `json:"hit_dice"`
+	ChallengeRating   *string            `json:"challenge_rating"`
+	Xp                *int32             `json:"xp"`
+	ProficiencyBonus  *int32             `json:"proficiency_bonus"`
+	InitiativeBonus   *int32             `json:"initiative_bonus"`
+	InitiativeScore   *int32             `json:"initiative_score"`
+	PassivePerception *int32             `json:"passive_perception"`
+	TokenUrl          *string            `json:"token_url"`
+	IsSummon          bool               `json:"is_summon"`
+	IsSrd             bool               `json:"is_srd"`
+	StatBlock         []byte             `json:"stat_block"`
+	ID                uuid.UUID          `json:"id"`
+	SourceID          uuid.UUID          `json:"source_id"`
+	Slug              string             `json:"slug"`
+	Name              string             `json:"name"`
+	DndVersion        string             `json:"dnd_version"`
+	DndVersionYear    int32              `json:"dnd_version_year"`
+	IsUnearthedArcana bool               `json:"is_unearthed_arcana"`
+	IsHomebrew        bool               `json:"is_homebrew"`
+	Marks             []string           `json:"marks"`
+	Description       string             `json:"description"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	CreatedBy         *uuid.UUID         `json:"created_by"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	UpdatedBy         *uuid.UUID         `json:"updated_by"`
+	DeletedAt         pgtype.Timestamptz `json:"deleted_at"`
+	DeletedBy         *uuid.UUID         `json:"deleted_by"`
+}
+
 type DndSource struct {
 	ID             uuid.UUID          `json:"id"`
 	Slug           string             `json:"slug"`
@@ -511,6 +549,65 @@ type DndVttCampaignState struct {
 	CreatedBy     *uuid.UUID         `json:"created_by"`
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
 	UpdatedBy     *uuid.UUID         `json:"updated_by"`
+	Settings      []byte             `json:"settings"`
+}
+
+type DndVttCharacterState struct {
+	CampaignID      uuid.UUID          `json:"campaign_id"`
+	CharacterID     uuid.UUID          `json:"character_id"`
+	HpCurrent       *int32             `json:"hp_current"`
+	HpMax           *int32             `json:"hp_max"`
+	ArmorClass      *int32             `json:"armor_class"`
+	HpTemp          int32              `json:"hp_temp"`
+	Effects         []byte             `json:"effects"`
+	Exhaustion      int16              `json:"exhaustion"`
+	DeathSuccesses  int16              `json:"death_successes"`
+	DeathFailures   int16              `json:"death_failures"`
+	ConcentratingOn *string            `json:"concentrating_on"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	CreatedBy       *uuid.UUID         `json:"created_by"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	UpdatedBy       *uuid.UUID         `json:"updated_by"`
+}
+
+type DndVttCombatant struct {
+	ID              uuid.UUID          `json:"id"`
+	EncounterID     uuid.UUID          `json:"encounter_id"`
+	TokenID         uuid.UUID          `json:"token_id"`
+	Initiative      *int32             `json:"initiative"`
+	InitiativeBonus int32              `json:"initiative_bonus"`
+	Roll            *int32             `json:"roll"`
+	Sort            int32              `json:"sort"`
+	ReactionUsed    bool               `json:"reaction_used"`
+	HiddenSnapshot  []byte             `json:"hidden_snapshot"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	CreatedBy       *uuid.UUID         `json:"created_by"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	UpdatedBy       *uuid.UUID         `json:"updated_by"`
+}
+
+type DndVttCombatantKnown struct {
+	CombatantID uuid.UUID          `json:"combatant_id"`
+	CampaignID  uuid.UUID          `json:"campaign_id"`
+	UserID      uuid.UUID          `json:"user_id"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	CreatedBy   *uuid.UUID         `json:"created_by"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+}
+
+type DndVttEncounter struct {
+	ID              uuid.UUID          `json:"id"`
+	CampaignID      uuid.UUID          `json:"campaign_id"`
+	SceneID         uuid.UUID          `json:"scene_id"`
+	Round           int32              `json:"round"`
+	TurnCombatantID *uuid.UUID         `json:"turn_combatant_id"`
+	TurnSort        *int32             `json:"turn_sort"`
+	TurnSeq         *int64             `json:"turn_seq"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	CreatedBy       *uuid.UUID         `json:"created_by"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	UpdatedBy       *uuid.UUID         `json:"updated_by"`
 }
 
 type DndVttEvent struct {
@@ -570,6 +667,38 @@ type DndVttScene struct {
 	UpdatedBy         *uuid.UUID         `json:"updated_by"`
 	DeletedAt         pgtype.Timestamptz `json:"deleted_at"`
 	DeletedBy         *uuid.UUID         `json:"deleted_by"`
+	StartSavedAt      pgtype.Timestamptz `json:"start_saved_at"`
+	StartSavedBy      *uuid.UUID         `json:"start_saved_by"`
+}
+
+type DndVttSceneStartToken struct {
+	CampaignID            uuid.UUID          `json:"campaign_id"`
+	SceneID               uuid.UUID          `json:"scene_id"`
+	TokenID               uuid.UUID          `json:"token_id"`
+	Kind                  string             `json:"kind"`
+	CharacterID           *uuid.UUID         `json:"character_id"`
+	ControllerCharacterID *uuid.UUID         `json:"controller_character_id"`
+	Name                  *string            `json:"name"`
+	PlayerName            *string            `json:"player_name"`
+	Number                *int32             `json:"number"`
+	Disposition           string             `json:"disposition"`
+	PlayerDisposition     *string            `json:"player_disposition"`
+	ImageUrl              *string            `json:"image_url"`
+	X                     float64            `json:"x"`
+	Y                     float64            `json:"y"`
+	SizeCells             float64            `json:"size_cells"`
+	Layer                 string             `json:"layer"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
+	CreatedBy             *uuid.UUID         `json:"created_by"`
+	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
+	UpdatedBy             *uuid.UUID         `json:"updated_by"`
+	HpCurrent             *int32             `json:"hp_current"`
+	HpMax                 *int32             `json:"hp_max"`
+	HpTemp                int32              `json:"hp_temp"`
+	ArmorClass            *int32             `json:"armor_class"`
+	Effects               []byte             `json:"effects"`
+	MonsterID             *uuid.UUID         `json:"monster_id"`
+	SeenBy                string             `json:"seen_by"`
 }
 
 type DndVttSceneToken struct {
@@ -593,4 +722,11 @@ type DndVttSceneToken struct {
 	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
 	UpdatedBy             *uuid.UUID         `json:"updated_by"`
 	PlayerDisposition     *string            `json:"player_disposition"`
+	HpCurrent             *int32             `json:"hp_current"`
+	HpMax                 *int32             `json:"hp_max"`
+	HpTemp                int32              `json:"hp_temp"`
+	ArmorClass            *int32             `json:"armor_class"`
+	Effects               []byte             `json:"effects"`
+	MonsterID             *uuid.UUID         `json:"monster_id"`
+	SeenBy                string             `json:"seen_by"`
 }

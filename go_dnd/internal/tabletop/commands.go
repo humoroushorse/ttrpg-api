@@ -22,20 +22,20 @@ import (
 var commandFields = map[string][]string{
 	TokenMove:   {"token_id", "x", "y"},
 	TokenAdd:    {"kind", "character_id", "controller_character_id", "name", "player_name", "number", "disposition", "player_disposition", "image_url", "x", "y", "size_cells", "layer"},
-	TokenUpdate: {"token_id", "controller_character_id", "name", "player_name", "number", "disposition", "player_disposition", "image_url", "size_cells", "layer"},
+	TokenUpdate: {"token_id", "controller_character_id", "name", "player_name", "number", "disposition", "player_disposition", "image_url", "size_cells", "layer", "seen_by"},
 	TokenRemove: {"token_id"},
+	PartyPlace:  {},
 	Ping:        {"x", "y"},
 }
 
-// Command types.
-const (
-	TokenMove   = "token.move"
-	TokenAdd    = "token.add"
-	TokenUpdate = "token.update"
-	TokenRemove = "token.remove"
-)
-
-var dispositions = []string{"party", "friendly", "neutral", "hostile"}
+func init() {
+	// hit points, effects, concentration (play.go); fights (encounters.go); monsters (monsters.go)
+	for _, more := range []map[string][]string{playCommandFields, encounterCommandFields, monsterCommandFields} {
+		for typ, keys := range more {
+			commandFields[typ] = keys
+		}
+	}
+}
 
 func allCommandFields() []string {
 	all := []string{"type", "command_id", "scene_id"}
@@ -98,6 +98,7 @@ func (h *TableRoutes) PostVttCommand(w http.ResponseWriter, r *http.Request, id 
 		return
 	}
 	var out seqResult
+	var live []Event
 	err = h.write(ctx, id, access.ViewTable, func(q *db.Queries, who access.Campaign, st db.LockTableStateRow, userID uuid.UUID) ([]Event, error) {
 		if commandID != nil {
 			seq, err := q.CommandSeq(ctx, db.CommandSeqParams{CampaignID: id, CommandID: *commandID})
@@ -116,32 +117,72 @@ func (h *TableRoutes) PostVttCommand(w http.ResponseWriter, r *http.Request, id 
 		if err != nil {
 			return nil, err
 		}
-		characters, err := q.CampaignCharacterEditors(ctx, db.CampaignCharacterEditorsParams{CampaignID: id, UserID: userID})
+		c, err := newCommand(ctx, q, who, st, scene, userID, commandID, f, h.table.stats)
 		if err != nil {
 			return nil, err
 		}
-		c := &command{ctx: ctx, q: q, f: f, who: who, scene: scene, userID: userID, commandID: commandID,
-			viewer: NewViewer(userID, who, st.ActiveSceneID, st.MemberSceneID, characters)}
-		var e Event
+		c.allowNonSRD = h.cfg.AllowNonSRD
+		var events []Event
+		one := func(e Event, err error) ([]Event, error) { return []Event{e}, err }
 		switch typ {
 		case TokenMove:
-			e, err = c.move()
+			events, err = one(c.move())
 		case TokenAdd:
-			e, err = c.add()
+			events, err = one(c.add())
 		case TokenUpdate:
-			e, err = c.update()
+			events, err = c.update()
 		case TokenRemove:
-			e, err = c.remove()
+			events, err = c.remove()
+		case PartyPlace:
+			events, err = c.placeParty()
+		case MonsterPlace:
+			events, err = c.placeMonsters()
+		case HealthUpdate:
+			events, err = one(c.updateHealth())
+		case HealthUndo:
+			events, err = one(c.undoHealth())
+		case EffectAdd:
+			events, err = c.addEffect()
+		case EffectRemove:
+			events, err = one(c.removeEffect())
+		case ConcentrationDrop:
+			events, err = c.dropConcentration()
+		case EncounterStart:
+			events, err = c.startEncounter()
+		case EncounterEnd:
+			events, err = c.endEncounter()
+		case CombatantAdd:
+			events, err = c.addCombatant()
+		case CombatantRemove:
+			events, err = c.removeCombatant()
+		case InitiativeRoll:
+			events, err = c.rollInitiative()
+		case InitiativeSort:
+			events, err = c.sortInitiative()
+		case CombatantUpdate:
+			events, err = c.updateCombatant()
+		case TurnNext:
+			events, err = c.nextTurnCommand()
+		case TurnPrevious:
+			events, err = c.previousTurnCommand()
 		}
 		if err != nil {
 			return nil, err
 		}
-		out.Seq, out.Token = &e.Seq, c.answer
-		return []Event{e}, nil
+		// the last event's seq: the stream has them all once it reaches it. Null when nothing changed
+		if len(events) > 0 {
+			out.Seq = &events[len(events)-1].Seq
+		}
+		out.Token, out.Tokens = c.answer, c.placed
+		live = c.live
+		return events, nil
 	})
 	if err != nil {
 		writeError(w, r, err)
 		return
+	}
+	for _, e := range live {
+		h.table.hub.PublishLive(ctx, e)
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
@@ -165,12 +206,38 @@ type command struct {
 	userID    uuid.UUID
 	commandID *uuid.UUID
 	viewer    *Viewer
+	table     TableSettings
+	stats     StatsFunc
 	// the token as the caller sees it, for token.add and token.update
 	answer *TokenView
+	// the tokens monster.place added, as the caller sees them
+	placed []TokenView
+	// TABLE_ALLOW_NON_SRD
+	allowNonSRD bool
+	// set while a turn ends a concentration, so turn.previous can put back what it took
+	ended *[]endedEffect
+	// published after the commit, never saved
+	live []Event
+}
+
+// newCommand: f is empty for a command the API makes itself (a reset ending a fight).
+func newCommand(ctx context.Context, q *db.Queries, who access.Campaign, st db.LockTableStateRow, scene db.DndVttScene,
+	userID uuid.UUID, commandID *uuid.UUID, f fields, stats StatsFunc) (*command, error) {
+	characters, err := q.CampaignCharacterEditors(ctx, db.CampaignCharacterEditorsParams{CampaignID: scene.CampaignID, UserID: userID})
+	if err != nil {
+		return nil, err
+	}
+	c := &command{ctx: ctx, q: q, f: f, who: who, scene: scene, userID: userID, commandID: commandID,
+		viewer: NewViewer(userID, who, st.ActiveSceneID, st.MemberSceneID, characters),
+		table:  parseTableSettings(st.Settings), stats: stats}
+	c.viewer.Table = c.table
+	return c, nil
 }
 
 func (c *command) event(d draft) (Event, error) {
-	d.sceneID = &c.scene.ID
+	// a copy: the event keeps the pointer
+	sceneID := c.scene.ID
+	d.sceneID = &sceneID
 	return appendEvent(c.ctx, c.q, c.scene.CampaignID, c.userID, c.commandID, d)
 }
 
@@ -184,268 +251,15 @@ func (c *command) token() (db.DndVttSceneToken, error) {
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && t.SceneID != c.scene.ID) {
 		return db.DndVttSceneToken{}, httpx.NotFound("Token %s not found", tokenID)
 	}
-	if err == nil && t.Layer == access.LayerDM && !c.who.TokenVisible(access.Token{Layer: t.Layer}) {
+	if err == nil && !c.who.TokenVisible(tokenAccess(t), c.viewer.Editable) {
 		return db.DndVttSceneToken{}, httpx.NotFound("Token %s not found", tokenID)
 	}
 	return t, err
 }
 
-// position reads x and y, and checks the token fits on the scene there.
-func (c *command) position(size float64, required bool, x, y *float64) error {
-	for _, axis := range []struct {
-		key string
-		dst *float64
-	}{{"x", x}, {"y", y}} {
-		present, err := c.f.decode(axis.key, axis.dst, false)
-		if err != nil {
-			return err
-		}
-		if !present && required {
-			return httpx.Unprocessable("%s: field required", axis.key)
-		}
-	}
-	return fits(c.scene, *x, *y, size)
-}
-
-// fits: a token's whole footprint is on the scene.
-func fits(s db.DndVttScene, x, y, size float64) error {
-	if size > float64(s.WidthCells) || size > float64(s.HeightCells) {
-		return httpx.Unprocessable("size_cells: the token is bigger than the scene")
-	}
-	if err := finite("x", x, 0, float64(s.WidthCells)-size); err != nil {
-		return err
-	}
-	return finite("y", y, 0, float64(s.HeightCells)-size)
-}
-
 func (c *command) record(id uuid.UUID) (TokenRecord, error) {
 	row, err := c.q.SceneToken(c.ctx, db.SceneTokenParams{ID: id, CampaignID: c.scene.CampaignID})
 	return tokenRecord(row), err
-}
-
-func (c *command) move() (Event, error) {
-	t, err := c.token()
-	if err != nil {
-		return Event{}, err
-	}
-	rec := TokenRecord{ID: t.ID, Layer: t.Layer, CharacterID: t.CharacterID, ControllerCharacterID: t.ControllerCharacterID}
-	if err := c.who.RequireMoveToken(accessToken(rec), c.viewer.Editable); err != nil {
-		return Event{}, err
-	}
-	x, y := t.X, t.Y
-	if err := c.position(t.SizeCells, true, &x, &y); err != nil {
-		return Event{}, err
-	}
-	if err := c.q.MoveToken(c.ctx, db.MoveTokenParams{ID: t.ID, CampaignID: t.CampaignID, X: x, Y: y, By: c.userID}); err != nil {
-		return Event{}, err
-	}
-	return c.event(draft{typ: TokenMoved, audience: layerAudience(t.Layer), payload: movePayload{TokenID: t.ID, X: x, Y: y}})
-}
-
-// tokenFields are the fields token.add and token.update share, applied to base.
-type tokenFields struct {
-	db.UpdateTokenParams
-	kind        string
-	characterID *uuid.UUID
-}
-
-func (c *command) tokenFields(base tokenFields, create bool) (tokenFields, map[string]bool, error) {
-	f, in := c.f, base
-	present := map[string]bool{}
-	mark := func(key string, ok bool) { present[key] = ok }
-	var err error
-	var ok bool
-
-	if ok, err = f.decode("controller_character_id", &in.ControllerCharacterID, true); err != nil {
-		return in, nil, err
-	}
-	mark("controller_character_id", ok)
-	if name, ok, err := f.text("name", 200, true, false); err != nil {
-		return in, nil, err
-	} else if ok {
-		in.Name = name
-		mark("name", true)
-	}
-	if playerName, ok, err := f.text("player_name", 200, true, true); err != nil {
-		return in, nil, err
-	} else if ok {
-		in.PlayerName = playerName
-		mark("player_name", true)
-	}
-	if ok, err = f.decode("number", &in.Number, true); err != nil {
-		return in, nil, err
-	}
-	mark("number", ok)
-	if in.Number != nil && *in.Number < 1 {
-		return in, nil, httpx.Unprocessable("number must be 1 or more")
-	}
-	if ok, err = f.decode("disposition", &in.Disposition, false); err != nil {
-		return in, nil, err
-	}
-	mark("disposition", ok)
-	if in.Disposition != "" {
-		if err := oneOf("disposition", in.Disposition, dispositions...); err != nil {
-			return in, nil, err
-		}
-	}
-	if _, err = f.decode("player_disposition", &in.PlayerDisposition, true); err != nil {
-		return in, nil, err
-	}
-	if in.PlayerDisposition != nil {
-		if err := oneOf("player_disposition", *in.PlayerDisposition, dispositions...); err != nil {
-			return in, nil, err
-		}
-	}
-	if image, ok, err := f.text("image_url", 2048, true, false); err != nil {
-		return in, nil, err
-	} else if ok {
-		in.ImageUrl = image
-	}
-	if in.ImageUrl != nil {
-		if err := imageURL("image_url", *in.ImageUrl); err != nil {
-			return in, nil, err
-		}
-	}
-	if _, err = f.decode("size_cells", &in.SizeCells, false); err != nil {
-		return in, nil, err
-	}
-	if err := finite("size_cells", in.SizeCells, 0.25, 50); err != nil {
-		return in, nil, err
-	}
-	if _, err = f.decode("layer", &in.Layer, false); err != nil {
-		return in, nil, err
-	}
-	if err := oneOf("layer", in.Layer, access.LayerTokens, access.LayerDM); err != nil {
-		return in, nil, err
-	}
-	if in.ControllerCharacterID != nil {
-		if in.kind == "character" {
-			return in, nil, httpx.Unprocessable("controller_character_id: only a marker has one (a character token is moved by whoever can edit the character)")
-		}
-		if !c.viewer.Known[*in.ControllerCharacterID] {
-			return in, nil, httpx.Unprocessable("controller_character_id: not a character in this campaign")
-		}
-	}
-	if in.kind == "marker" && in.Name == nil {
-		return in, nil, httpx.Unprocessable("name: a marker needs one")
-	}
-	return in, present, nil
-}
-
-func (c *command) add() (Event, error) {
-	if err := c.who.Require(access.PlaceTokens); err != nil {
-		return Event{}, err
-	}
-	in := tokenFields{UpdateTokenParams: db.UpdateTokenParams{SizeCells: 1, Layer: access.LayerTokens}}
-	if present, err := c.f.decode("kind", &in.kind, false); err != nil || !present {
-		return Event{}, firstErr(err, httpx.Unprocessable("kind: field required"))
-	}
-	if err := oneOf("kind", in.kind, "character", "marker"); err != nil {
-		return Event{}, err
-	}
-	if _, err := c.f.decode("character_id", &in.characterID, true); err != nil {
-		return Event{}, err
-	}
-	switch {
-	case in.kind == "character" && in.characterID == nil:
-		return Event{}, httpx.Unprocessable("character_id: field required for a character token")
-	case in.kind == "character" && !c.viewer.Known[*in.characterID]:
-		return Event{}, httpx.Unprocessable("character_id: not a character in this campaign")
-	case in.kind == "marker" && in.characterID != nil:
-		return Event{}, httpx.Unprocessable("character_id: a marker isn't a character (give a copy its own marker)")
-	}
-	in, present, err := c.tokenFields(in, true)
-	if err != nil {
-		return Event{}, err
-	}
-	if !present["disposition"] {
-		in.Disposition = "neutral"
-		if in.kind == "character" {
-			in.Disposition = "party"
-		}
-	}
-	hiddenByDefault := in.kind == "marker" && in.Disposition == "hostile"
-	if hiddenByDefault && !present["player_name"] && parseSettings(c.scene.Settings).TokenReveal == "numbers" {
-		empty := "" // players see only the number
-		in.PlayerName = &empty
-	}
-	if hiddenByDefault && !present["number"] {
-		n, err := c.q.NextTokenNumber(c.ctx, db.NextTokenNumberParams{SceneID: c.scene.ID, CampaignID: c.scene.CampaignID})
-		if err != nil {
-			return Event{}, err
-		}
-		in.Number = &n
-	}
-	var x, y float64
-	if err := c.position(in.SizeCells, true, &x, &y); err != nil {
-		return Event{}, err
-	}
-	row, err := c.q.AddToken(c.ctx, db.AddTokenParams{CampaignID: c.scene.CampaignID, SceneID: c.scene.ID, Kind: in.kind,
-		CharacterID: in.characterID, ControllerCharacterID: in.ControllerCharacterID, Name: in.Name,
-		PlayerName: in.PlayerName, Number: in.Number, Disposition: in.Disposition, PlayerDisposition: in.PlayerDisposition,
-		ImageUrl: in.ImageUrl, X: x, Y: y, SizeCells: in.SizeCells, Layer: in.Layer, By: c.userID})
-	if err != nil {
-		return Event{}, err
-	}
-	rec, err := c.record(row.ID)
-	if err != nil {
-		return Event{}, err
-	}
-	if view, ok := c.viewer.Token(rec); ok {
-		c.answer = &view
-	}
-	return c.event(draft{typ: TokenAdded, audience: layerAudience(rec.Layer), payload: tokenPayload{Token: rec}})
-}
-
-func (c *command) update() (Event, error) {
-	if err := c.who.Require(access.PlaceTokens); err != nil {
-		return Event{}, err
-	}
-	t, err := c.token()
-	if err != nil {
-		return Event{}, err
-	}
-	base := tokenFields{kind: t.Kind, characterID: t.CharacterID, UpdateTokenParams: db.UpdateTokenParams{
-		ControllerCharacterID: t.ControllerCharacterID, Name: t.Name, PlayerName: t.PlayerName, Number: t.Number,
-		Disposition: t.Disposition, PlayerDisposition: t.PlayerDisposition, ImageUrl: t.ImageUrl,
-		SizeCells: t.SizeCells, Layer: t.Layer}}
-	in, _, err := c.tokenFields(base, false)
-	if err != nil {
-		return Event{}, err
-	}
-	if err := fits(c.scene, t.X, t.Y, in.SizeCells); err != nil {
-		return Event{}, err
-	}
-	in.ID, in.CampaignID, in.By = t.ID, t.CampaignID, c.userID
-	if _, err := c.q.UpdateToken(c.ctx, in.UpdateTokenParams); err != nil {
-		return Event{}, err
-	}
-	rec, err := c.record(t.ID)
-	if err != nil {
-		return Event{}, err
-	}
-	if view, ok := c.viewer.Token(rec); ok {
-		c.answer = &view
-	}
-	p := tokenPayload{Token: rec}
-	if t.Layer != rec.Layer {
-		p.PreviousLayer = t.Layer
-	}
-	return c.event(draft{typ: TokenUpdated, audience: layerAudience(t.Layer, rec.Layer), payload: p})
-}
-
-func (c *command) remove() (Event, error) {
-	if err := c.who.Require(access.PlaceTokens); err != nil {
-		return Event{}, err
-	}
-	t, err := c.token()
-	if err != nil {
-		return Event{}, err
-	}
-	if err := c.q.RemoveToken(c.ctx, db.RemoveTokenParams{ID: t.ID, CampaignID: t.CampaignID}); err != nil {
-		return Event{}, err
-	}
-	return c.event(draft{typ: TokenRemoved, audience: layerAudience(t.Layer), payload: removePayload{TokenID: t.ID, Layer: t.Layer}})
 }
 
 // ping is sent live and not saved: anyone on the scene sees it, nobody later.

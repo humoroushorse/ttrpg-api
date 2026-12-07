@@ -361,6 +361,44 @@ type DndItem struct {
 	DeletedBy             pgtype.UUID        `json:"deleted_by"`
 }
 
+type DndMonster struct {
+	Size              []string           `json:"size"`
+	CreatureType      string             `json:"creature_type"`
+	CreatureSubtypes  []string           `json:"creature_subtypes"`
+	Alignment         *string            `json:"alignment"`
+	ArmorClass        *int32             `json:"armor_class"`
+	ArmorClassText    *string            `json:"armor_class_text"`
+	HitPoints         *int32             `json:"hit_points"`
+	HitPointsText     *string            `json:"hit_points_text"`
+	HitDice           *string            `json:"hit_dice"`
+	ChallengeRating   *string            `json:"challenge_rating"`
+	Xp                *int32             `json:"xp"`
+	ProficiencyBonus  *int32             `json:"proficiency_bonus"`
+	InitiativeBonus   *int32             `json:"initiative_bonus"`
+	InitiativeScore   *int32             `json:"initiative_score"`
+	PassivePerception *int32             `json:"passive_perception"`
+	TokenUrl          *string            `json:"token_url"`
+	IsSummon          bool               `json:"is_summon"`
+	IsSrd             bool               `json:"is_srd"`
+	StatBlock         []byte             `json:"stat_block"`
+	ID                pgtype.UUID        `json:"id"`
+	SourceID          pgtype.UUID        `json:"source_id"`
+	Slug              string             `json:"slug"`
+	Name              string             `json:"name"`
+	DndVersion        string             `json:"dnd_version"`
+	DndVersionYear    int32              `json:"dnd_version_year"`
+	IsUnearthedArcana bool               `json:"is_unearthed_arcana"`
+	IsHomebrew        bool               `json:"is_homebrew"`
+	Marks             []string           `json:"marks"`
+	Description       string             `json:"description"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	CreatedBy         pgtype.UUID        `json:"created_by"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	UpdatedBy         pgtype.UUID        `json:"updated_by"`
+	DeletedAt         pgtype.Timestamptz `json:"deleted_at"`
+	DeletedBy         pgtype.UUID        `json:"deleted_by"`
+}
+
 type DndSource struct {
 	ID             pgtype.UUID        `json:"id"`
 	Slug           string             `json:"slug"`

@@ -1,3 +1,11 @@
+# go_auth's image builds from this folder (`docker build go_auth`), so this file applies to it.
+
+# Secrets and local settings
+.env
+.env.*
+*.pem
+*.key
+
 # Git
 .git
 .gitignore

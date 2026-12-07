@@ -63,18 +63,18 @@ func (s *server) UpdateUser(w http.ResponseWriter, r *http.Request, id openapi_t
 func (s *server) HealthLive(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	w.Write([]byte(`{"status":"ok"}`))
+	_, _ = w.Write([]byte(`{"status":"ok"}`))
 }
 func (s *server) HealthReady(w http.ResponseWriter, r *http.Request) {
 	if err := s.master.Ping(r.Context()); err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusServiceUnavailable)
-		w.Write([]byte(`{"status":"not ready","error":"database unhealthy"}`))
+		_, _ = w.Write([]byte(`{"status":"not ready","error":"database unhealthy"}`))
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	w.Write([]byte(`{"status":"ready"}`))
+	_, _ = w.Write([]byte(`{"status":"ready"}`))
 }
 
 func main() {
@@ -123,20 +123,23 @@ func main() {
 	}
 	defer bus.Close()
 	hub := tabletop.NewHub(bus, tabletop.NewLogReader(masterPool), logger)
-	go hub.Check(background, 20*time.Second)
-	go tabletop.RunPartitions(background, masterPool, logger)
+	go hub.Check(background, cfg.Tabletop.CheckInterval)
+	go tabletop.RunDailyJobs(background, masterPool, logger, cfg.Tabletop)
 	table := tabletop.NewTable(hub)
 
 	userIDs := identity.NewResolver(masterPool)
 	catalogHandler := catalog.NewHandler(masterPool, replicaPool, userIDs)
+	characterRoutes := characters.NewRoutes(masterPool, replicaPool, userIDs, table)
+	// the table shows sheet numbers (AC, maximum hit points); the characters package computes them
+	table.SetCharacterStats(characterRoutes.TableStats)
 	srv := &server{
 		SourceRoutes:    sources.NewRoutes(masterPool, replicaPool, userIDs),
 		SpellRoutes:     spells.NewRoutes(catalogHandler),
 		Routes:          entities.NewRoutes(catalogHandler),
 		SpellListRoutes: spelllists.NewRoutes(masterPool, replicaPool, userIDs),
 		CampaignRoutes:  campaigns.NewRoutes(masterPool, replicaPool, userIDs, table),
-		CharacterRoutes: characters.NewRoutes(masterPool, replicaPool, userIDs, table),
-		TableRoutes:     tabletop.NewRoutes(masterPool, replicaPool, userIDs, table),
+		CharacterRoutes: characterRoutes,
+		TableRoutes:     tabletop.NewRoutes(masterPool, replicaPool, userIDs, table, cfg.Tabletop),
 		users:           handlers.NewUserHandler(svcUsers.NewService(userRepo)),
 		master:          masterPool,
 	}
@@ -182,7 +185,7 @@ func main() {
 		logger.Error("auth proxy error", "error", err)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadGateway)
-		w.Write([]byte(`{"error":"auth_service_unavailable"}`))
+		_, _ = w.Write([]byte(`{"error":"auth_service_unavailable"}`))
 	}
 
 	mux := http.NewServeMux()
@@ -208,7 +211,7 @@ func main() {
 		if r.URL.Path == "/" {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
-			fmt.Fprintf(w, `{"name":"TTRPG D&D API","version":"1.0.0","docs_url":"http://localhost:%d/docs/","openapi_url":"http://localhost:%d/api/openapi.yaml","health":{"live":"/health/live","ready":"/health/ready"}}`,
+			_, _ = fmt.Fprintf(w, `{"name":"TTRPG D&D API","version":"1.0.0","docs_url":"http://localhost:%d/docs/","openapi_url":"http://localhost:%d/api/openapi.yaml","health":{"live":"/health/live","ready":"/health/ready"}}`,
 				cfg.Server.Port, cfg.Server.Port)
 			return
 		}

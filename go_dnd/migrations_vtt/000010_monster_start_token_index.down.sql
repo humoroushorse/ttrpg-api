@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS dnd_vtt.ix_dnd_vtt_scene_start_token_monster_id;

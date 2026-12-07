@@ -1,8 +1,6 @@
 module github.com/humoroushorse/go_sprint
 
-go 1.24.0
-
-toolchain go1.24.11
+go 1.27.4
 
 require (
 	github.com/getkin/kin-openapi v0.133.0

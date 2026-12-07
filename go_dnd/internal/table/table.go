@@ -51,6 +51,8 @@ type Col struct {
 	// Grid makes the column filterable (and sortable unless NoSort) under its own name.
 	Grid   grid.Kind
 	NoSort bool
+	// SetCondition replaces a set filter's `= ANY(values)` (grid.Column's)
+	SetCondition func(arg func(any) string, values []string) string
 	// Aliases are other input keys for the column (the ETL's description_html for description).
 	Aliases []string
 	// Coerce adjusts an input value before its type is checked (a number for a text column).
@@ -107,7 +109,8 @@ func (t *Table) Init() *Table {
 			}
 		}
 		if c.Grid != 0 {
-			t.gridCols[c.Name] = grid.Column{SQL: "t." + quoteIdent(c.Name), Kind: c.Grid, NoSort: c.NoSort, SetType: setType(c.Type)}
+			t.gridCols[c.Name] = grid.Column{SQL: "t." + quoteIdent(c.Name), Kind: c.Grid, NoSort: c.NoSort,
+				SetType: setType(c.Type), SetCondition: c.SetCondition}
 		}
 	}
 	if t.Source {

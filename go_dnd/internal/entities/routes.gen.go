@@ -268,3 +268,35 @@ func (h *Routes) DeleteItem(w http.ResponseWriter, r *http.Request, id api.Entit
 func (h *Routes) BulkLoadItems(w http.ResponseWriter, r *http.Request) {
 	h.c.Bulk(w, r, List[7].Entity)
 }
+
+func (h *Routes) QueryMonsters(w http.ResponseWriter, r *http.Request, p api.QueryMonstersParams) {
+	h.c.Query(w, r, List[8].Entity, catalog.Params{Name: p.Name, Fields: p.Fields, Filter: p.Filter, Sort: p.Sort, Limit: p.Limit, Offset: p.Offset})
+}
+
+func (h *Routes) ReadMonster(w http.ResponseWriter, r *http.Request, id api.EntityId, p api.ReadMonsterParams) {
+	h.c.Read(w, r, List[8].Entity, uuid.UUID(id), p.Fields)
+}
+
+func (h *Routes) ReadMonsterBySlugs(w http.ResponseWriter, r *http.Request, sourceSlug, slug string, p api.ReadMonsterBySlugsParams) {
+	h.c.ReadBySlugs(w, r, List[8].Entity, sourceSlug, slug, p.Fields)
+}
+
+func (h *Routes) CreateMonster(w http.ResponseWriter, r *http.Request) {
+	h.c.Create(w, r, List[8].Entity)
+}
+
+func (h *Routes) ReplaceMonster(w http.ResponseWriter, r *http.Request, id api.EntityId) {
+	h.c.Replace(w, r, List[8].Entity, uuid.UUID(id))
+}
+
+func (h *Routes) UpdateMonster(w http.ResponseWriter, r *http.Request, id api.EntityId) {
+	h.c.Patch(w, r, List[8].Entity, uuid.UUID(id))
+}
+
+func (h *Routes) DeleteMonster(w http.ResponseWriter, r *http.Request, id api.EntityId) {
+	h.c.Delete(w, r, List[8].Entity, uuid.UUID(id))
+}
+
+func (h *Routes) BulkLoadMonsters(w http.ResponseWriter, r *http.Request) {
+	h.c.Bulk(w, r, List[8].Entity)
+}

@@ -33,8 +33,8 @@ const (
 
 // Defines values for CampaignAccessSettingsInvite.
 const (
-	Dms     CampaignAccessSettingsInvite = "dms"
-	Members CampaignAccessSettingsInvite = "members"
+	CampaignAccessSettingsInviteDms     CampaignAccessSettingsInvite = "dms"
+	CampaignAccessSettingsInviteMembers CampaignAccessSettingsInvite = "members"
 )
 
 // Defines values for CampaignAccessSettingsPartySheets.
@@ -306,9 +306,9 @@ const (
 
 // Defines values for SheetStatRoll.
 const (
-	Advantage    SheetStatRoll = "advantage"
-	Disadvantage SheetStatRoll = "disadvantage"
-	Normal       SheetStatRoll = "normal"
+	SheetStatRollAdvantage    SheetStatRoll = "advantage"
+	SheetStatRollDisadvantage SheetStatRoll = "disadvantage"
+	SheetStatRollNormal       SheetStatRoll = "normal"
 )
 
 // Defines values for SpellSchool.
@@ -334,12 +334,53 @@ const (
 	Imagewebp VttBackgroundSourceType = "image/webp"
 )
 
+// Defines values for VttCombatantLookDisposition.
+const (
+	VttCombatantLookDispositionFriendly VttCombatantLookDisposition = "friendly"
+	VttCombatantLookDispositionHostile  VttCombatantLookDisposition = "hostile"
+	VttCombatantLookDispositionNeutral  VttCombatantLookDisposition = "neutral"
+	VttCombatantLookDispositionParty    VttCombatantLookDisposition = "party"
+)
+
+// Defines values for VttCombatantLookKind.
+const (
+	VttCombatantLookKindCharacter VttCombatantLookKind = "character"
+	VttCombatantLookKindMarker    VttCombatantLookKind = "marker"
+)
+
 // Defines values for VttCommandDisposition.
 const (
 	VttCommandDispositionFriendly VttCommandDisposition = "friendly"
 	VttCommandDispositionHostile  VttCommandDisposition = "hostile"
 	VttCommandDispositionNeutral  VttCommandDisposition = "neutral"
 	VttCommandDispositionParty    VttCommandDisposition = "party"
+)
+
+// Defines values for VttCommandDurationUnit.
+const (
+	VttCommandDurationUnitDays    VttCommandDurationUnit = "days"
+	VttCommandDurationUnitHours   VttCommandDurationUnit = "hours"
+	VttCommandDurationUnitMinutes VttCommandDurationUnit = "minutes"
+	VttCommandDurationUnitRounds  VttCommandDurationUnit = "rounds"
+)
+
+// Defines values for VttCommandEffectKind.
+const (
+	VttCommandEffectKindCondition VttCommandEffectKind = "condition"
+	VttCommandEffectKindCustom    VttCommandEffectKind = "custom"
+	VttCommandEffectKindSpell     VttCommandEffectKind = "spell"
+)
+
+// Defines values for VttCommandEndsAt.
+const (
+	End   VttCommandEndsAt = "end"
+	Start VttCommandEndsAt = "start"
+)
+
+// Defines values for VttCommandHitPoints.
+const (
+	Average VttCommandHitPoints = "average"
+	Rolled  VttCommandHitPoints = "rolled"
 )
 
 // Defines values for VttCommandKind.
@@ -354,6 +395,13 @@ const (
 	VttCommandLayerTokens VttCommandLayer = "tokens"
 )
 
+// Defines values for VttCommandMode.
+const (
+	VttCommandModeAdvantage    VttCommandMode = "advantage"
+	VttCommandModeDisadvantage VttCommandMode = "disadvantage"
+	VttCommandModeNormal       VttCommandMode = "normal"
+)
+
 // Defines values for VttCommandPlayerDisposition.
 const (
 	VttCommandPlayerDispositionFriendly VttCommandPlayerDisposition = "friendly"
@@ -362,13 +410,96 @@ const (
 	VttCommandPlayerDispositionParty    VttCommandPlayerDisposition = "party"
 )
 
+// Defines values for VttCommandPolarity.
+const (
+	VttCommandPolarityBad     VttCommandPolarity = "bad"
+	VttCommandPolarityGood    VttCommandPolarity = "good"
+	VttCommandPolarityNeutral VttCommandPolarity = "neutral"
+)
+
+// Defines values for VttCommandSeenBy.
+const (
+	VttCommandSeenByEveryone    VttCommandSeenBy = "everyone"
+	VttCommandSeenByPlayersOfIt VttCommandSeenBy = "players_of_it"
+)
+
 // Defines values for VttCommandType.
 const (
-	Ping        VttCommandType = "ping"
-	TokenAdd    VttCommandType = "token.add"
-	TokenMove   VttCommandType = "token.move"
-	TokenRemove VttCommandType = "token.remove"
-	TokenUpdate VttCommandType = "token.update"
+	CombatantAdd      VttCommandType = "combatant.add"
+	CombatantRemove   VttCommandType = "combatant.remove"
+	CombatantUpdate   VttCommandType = "combatant.update"
+	ConcentrationDrop VttCommandType = "concentration.drop"
+	EffectAdd         VttCommandType = "effect.add"
+	EffectRemove      VttCommandType = "effect.remove"
+	EncounterEnd      VttCommandType = "encounter.end"
+	EncounterStart    VttCommandType = "encounter.start"
+	HealthUndo        VttCommandType = "health.undo"
+	HealthUpdate      VttCommandType = "health.update"
+	InitiativeRoll    VttCommandType = "initiative.roll"
+	InitiativeSort    VttCommandType = "initiative.sort"
+	MonsterPlace      VttCommandType = "monster.place"
+	PartyPlace        VttCommandType = "party.place"
+	Ping              VttCommandType = "ping"
+	TokenAdd          VttCommandType = "token.add"
+	TokenMove         VttCommandType = "token.move"
+	TokenRemove       VttCommandType = "token.remove"
+	TokenUpdate       VttCommandType = "token.update"
+	TurnNext          VttCommandType = "turn.next"
+	TurnPrevious      VttCommandType = "turn.previous"
+)
+
+// Defines values for VttCommandVisibility.
+const (
+	VttCommandVisibilityAll   VttCommandVisibility = "all"
+	VttCommandVisibilityDms   VttCommandVisibility = "dms"
+	VttCommandVisibilityOwner VttCommandVisibility = "owner"
+)
+
+// Defines values for VttEffectCondition.
+const (
+	Blinded       VttEffectCondition = "blinded"
+	Charmed       VttEffectCondition = "charmed"
+	Deafened      VttEffectCondition = "deafened"
+	Frightened    VttEffectCondition = "frightened"
+	Grappled      VttEffectCondition = "grappled"
+	Incapacitated VttEffectCondition = "incapacitated"
+	Invisible     VttEffectCondition = "invisible"
+	Paralyzed     VttEffectCondition = "paralyzed"
+	Petrified     VttEffectCondition = "petrified"
+	Poisoned      VttEffectCondition = "poisoned"
+	Prone         VttEffectCondition = "prone"
+	Restrained    VttEffectCondition = "restrained"
+	Stunned       VttEffectCondition = "stunned"
+	Unconscious   VttEffectCondition = "unconscious"
+)
+
+// Defines values for VttEffectDurationUnit.
+const (
+	VttEffectDurationUnitDays    VttEffectDurationUnit = "days"
+	VttEffectDurationUnitHours   VttEffectDurationUnit = "hours"
+	VttEffectDurationUnitMinutes VttEffectDurationUnit = "minutes"
+	VttEffectDurationUnitRounds  VttEffectDurationUnit = "rounds"
+)
+
+// Defines values for VttEffectKind.
+const (
+	VttEffectKindCondition VttEffectKind = "condition"
+	VttEffectKindCustom    VttEffectKind = "custom"
+	VttEffectKindSpell     VttEffectKind = "spell"
+)
+
+// Defines values for VttEffectPolarity.
+const (
+	VttEffectPolarityBad     VttEffectPolarity = "bad"
+	VttEffectPolarityGood    VttEffectPolarity = "good"
+	VttEffectPolarityNeutral VttEffectPolarity = "neutral"
+)
+
+// Defines values for VttEffectVisibility.
+const (
+	VttEffectVisibilityAll   VttEffectVisibility = "all"
+	VttEffectVisibilityDms   VttEffectVisibility = "dms"
+	VttEffectVisibilityOwner VttEffectVisibility = "owner"
 )
 
 // Defines values for VttSceneGridType.
@@ -395,12 +526,50 @@ const (
 	VttStateRolePlayer VttStateRole = "player"
 )
 
+// Defines values for VttTableSettingsArrival.
+const (
+	VttTableSettingsArrivalAuto    VttTableSettingsArrival = "auto"
+	VttTableSettingsArrivalDm      VttTableSettingsArrival = "dm"
+	VttTableSettingsArrivalPlayers VttTableSettingsArrival = "players"
+)
+
+// Defines values for VttTableSettingsMarkerHealth.
+const (
+	VttTableSettingsMarkerHealthCue    VttTableSettingsMarkerHealth = "cue"
+	VttTableSettingsMarkerHealthHidden VttTableSettingsMarkerHealth = "hidden"
+)
+
+// Defines values for VttTableSettingsSummons.
+const (
+	VttTableSettingsSummonsDms     VttTableSettingsSummons = "dms"
+	VttTableSettingsSummonsPlayers VttTableSettingsSummons = "players"
+)
+
+// Defines values for VttTableSettingsPatchArrival.
+const (
+	VttTableSettingsPatchArrivalAuto    VttTableSettingsPatchArrival = "auto"
+	VttTableSettingsPatchArrivalDm      VttTableSettingsPatchArrival = "dm"
+	VttTableSettingsPatchArrivalPlayers VttTableSettingsPatchArrival = "players"
+)
+
+// Defines values for VttTableSettingsPatchMarkerHealth.
+const (
+	VttTableSettingsPatchMarkerHealthCue    VttTableSettingsPatchMarkerHealth = "cue"
+	VttTableSettingsPatchMarkerHealthHidden VttTableSettingsPatchMarkerHealth = "hidden"
+)
+
+// Defines values for VttTableSettingsPatchSummons.
+const (
+	VttTableSettingsPatchSummonsDms     VttTableSettingsPatchSummons = "dms"
+	VttTableSettingsPatchSummonsPlayers VttTableSettingsPatchSummons = "players"
+)
+
 // Defines values for VttTokenDisposition.
 const (
-	Friendly VttTokenDisposition = "friendly"
-	Hostile  VttTokenDisposition = "hostile"
-	Neutral  VttTokenDisposition = "neutral"
-	Party    VttTokenDisposition = "party"
+	VttTokenDispositionFriendly VttTokenDisposition = "friendly"
+	VttTokenDispositionHostile  VttTokenDisposition = "hostile"
+	VttTokenDispositionNeutral  VttTokenDisposition = "neutral"
+	VttTokenDispositionParty    VttTokenDisposition = "party"
 )
 
 // Defines values for VttTokenKind.
@@ -411,8 +580,23 @@ const (
 
 // Defines values for VttTokenLayer.
 const (
-	VttTokenLayerDm     VttTokenLayer = "dm"
-	VttTokenLayerTokens VttTokenLayer = "tokens"
+	Dm     VttTokenLayer = "dm"
+	Tokens VttTokenLayer = "tokens"
+)
+
+// Defines values for VttTokenSeenBy.
+const (
+	VttTokenSeenByPlayersOfIt VttTokenSeenBy = "players_of_it"
+)
+
+// Defines values for VttTokenHealthCue.
+const (
+	Bloodied VttTokenHealthCue = "bloodied"
+	Down     VttTokenHealthCue = "down"
+	Empty    VttTokenHealthCue = ""
+	Healthy  VttTokenHealthCue = "healthy"
+	Hidden   VttTokenHealthCue = "hidden"
+	Wounded  VttTokenHealthCue = "wounded"
 )
 
 // Defines values for ReadCharacterOptionsParamsFilters.
@@ -1560,6 +1744,85 @@ type ItemFields struct {
 // ItemPatch Only the fields to change (any of ItemFields).
 type ItemPatch map[string]interface{}
 
+// Monster As the API returns it. ?fields= leaves the other fields out.
+type Monster struct {
+	Alignment        *string             `json:"alignment"`
+	ArmorClass       *int                `json:"armor_class"`
+	ArmorClassText   *string             `json:"armor_class_text"`
+	ChallengeRating  *string             `json:"challenge_rating"`
+	CreatedAt        *time.Time          `json:"created_at,omitempty"`
+	CreatedBy        *openapi_types.UUID `json:"created_by"`
+	CreatureSubtypes *[]string           `json:"creature_subtypes,omitempty"`
+	CreatureType     *string             `json:"creature_type,omitempty"`
+
+	// Description Also accepted as description_html.
+	Description       *string             `json:"description,omitempty"`
+	DndVersion        *string             `json:"dnd_version,omitempty"`
+	DndVersionYear    *int                `json:"dnd_version_year,omitempty"`
+	HitDice           *string             `json:"hit_dice"`
+	HitPoints         *int                `json:"hit_points"`
+	HitPointsText     *string             `json:"hit_points_text"`
+	Id                *openapi_types.UUID `json:"id,omitempty"`
+	InitiativeBonus   *int                `json:"initiative_bonus"`
+	InitiativeScore   *int                `json:"initiative_score"`
+	IsHomebrew        *bool               `json:"is_homebrew,omitempty"`
+	IsSrd             *bool               `json:"is_srd,omitempty"`
+	IsSummon          *bool               `json:"is_summon,omitempty"`
+	IsUnearthedArcana *bool               `json:"is_unearthed_arcana,omitempty"`
+	Marks             *[]string           `json:"marks,omitempty"`
+	Name              *string             `json:"name,omitempty"`
+	PassivePerception *int                `json:"passive_perception"`
+	ProficiencyBonus  *int                `json:"proficiency_bonus"`
+	Size              *[]string           `json:"size,omitempty"`
+	Slug              *string             `json:"slug,omitempty"`
+
+	// Source A source as other entities return it (read only).
+	Source    *SourceRef              `json:"source,omitempty"`
+	SourceId  *openapi_types.UUID     `json:"source_id,omitempty"`
+	StatBlock *map[string]interface{} `json:"stat_block,omitempty"`
+	TokenUrl  *string                 `json:"token_url"`
+	UpdatedAt *time.Time              `json:"updated_at,omitempty"`
+	UpdatedBy *openapi_types.UUID     `json:"updated_by"`
+	Xp        *int                    `json:"xp"`
+}
+
+// MonsterFields Every field a client writes. Unknown keys are a 422.
+type MonsterFields struct {
+	Alignment        *string   `json:"alignment"`
+	ArmorClass       *int      `json:"armor_class"`
+	ArmorClassText   *string   `json:"armor_class_text"`
+	ChallengeRating  *string   `json:"challenge_rating"`
+	CreatureSubtypes *[]string `json:"creature_subtypes,omitempty"`
+	CreatureType     string    `json:"creature_type"`
+
+	// Description Also accepted as description_html.
+	Description       string                  `json:"description"`
+	DndVersion        string                  `json:"dnd_version"`
+	DndVersionYear    int                     `json:"dnd_version_year"`
+	HitDice           *string                 `json:"hit_dice"`
+	HitPoints         *int                    `json:"hit_points"`
+	HitPointsText     *string                 `json:"hit_points_text"`
+	InitiativeBonus   *int                    `json:"initiative_bonus"`
+	InitiativeScore   *int                    `json:"initiative_score"`
+	IsHomebrew        *bool                   `json:"is_homebrew,omitempty"`
+	IsSrd             *bool                   `json:"is_srd,omitempty"`
+	IsSummon          *bool                   `json:"is_summon,omitempty"`
+	IsUnearthedArcana *bool                   `json:"is_unearthed_arcana,omitempty"`
+	Marks             *[]string               `json:"marks,omitempty"`
+	Name              string                  `json:"name"`
+	PassivePerception *int                    `json:"passive_perception"`
+	ProficiencyBonus  *int                    `json:"proficiency_bonus"`
+	Size              *[]string               `json:"size,omitempty"`
+	Slug              string                  `json:"slug"`
+	SourceId          openapi_types.UUID      `json:"source_id"`
+	StatBlock         *map[string]interface{} `json:"stat_block,omitempty"`
+	TokenUrl          *string                 `json:"token_url"`
+	Xp                *int                    `json:"xp"`
+}
+
+// MonsterPatch Only the fields to change (any of MonsterFields).
+type MonsterPatch map[string]interface{}
+
 // MyInvite defines model for MyInvite.
 type MyInvite struct {
 	CampaignId   *openapi_types.UUID `json:"campaign_id,omitempty"`
@@ -1999,31 +2262,185 @@ type VttBackgroundSource struct {
 // VttBackgroundSourceType Lets the client skip a format the browser can't decode.
 type VttBackgroundSourceType string
 
+// VttCellRect Whole cells from the scene's top-left.
+type VttCellRect struct {
+	Height int `json:"height"`
+	Width  int `json:"width"`
+	X      int `json:"x"`
+	Y      int `json:"y"`
+}
+
+// VttCharacterCard defines model for VttCharacterCard.
+type VttCharacterCard struct {
+	// CanEdit The caller may change its hit points, death saves and effects (health.update, health.undo, effect.add, effect.remove).
+	CanEdit      bool               `json:"can_edit"`
+	CanViewSheet bool               `json:"can_view_sheet"`
+	CharacterId  openapi_types.UUID `json:"character_id"`
+
+	// Health A character token's hit points and conditions, once anyone changed them or opened its card. Numbers for the DMs and whoever may edit the character; other players get the cue only. Its armor class for whoever may see its sheet.
+	Health VttTokenHealth `json:"health"`
+
+	// Stats The sheet's numbers, for whoever may see its sheet.
+	Stats *struct {
+		ArmorClass        *int    `json:"armor_class,omitempty"`
+		Initiative        *int    `json:"initiative,omitempty"`
+		MaxHp             *int    `json:"max_hp,omitempty"`
+		PassivePerception *int    `json:"passive_perception,omitempty"`
+		Size              *string `json:"size,omitempty"`
+
+		// Speed Walking speed
+		Speed *int `json:"speed,omitempty"`
+	} `json:"stats"`
+}
+
+// VttCombatant defines model for VttCombatant.
+type VttCombatant struct {
+	// CanAct The caller may roll for it, mark its reaction and end its turn.
+	CanAct bool `json:"can_act"`
+
+	// Dice Both d20s, on the event that rolled them with advantage or disadvantage (the kept one is roll).
+	Dice *[]int `json:"dice,omitempty"`
+
+	// Hidden On the DM layer.
+	Hidden bool               `json:"hidden"`
+	Id     openapi_types.UUID `json:"id"`
+
+	// Initiative A character's for everyone; a marker's for the DMs and whoever plays it.
+	Initiative *int `json:"initiative"`
+
+	// InitiativeBonus The DMs and whoever plays it.
+	InitiativeBonus *int `json:"initiative_bonus,omitempty"`
+
+	// Look A player's view of a hidden combatant they knew, as they last saw its token.
+	Look *struct {
+		CharacterId *openapi_types.UUID          `json:"character_id"`
+		Disposition *VttCombatantLookDisposition `json:"disposition,omitempty"`
+		ImageUrl    *string                      `json:"image_url"`
+		Kind        *VttCombatantLookKind        `json:"kind,omitempty"`
+		Name        *string                      `json:"name,omitempty"`
+		Number      *int                         `json:"number"`
+	} `json:"look,omitempty"`
+	ReactionUsed bool `json:"reaction_used"`
+
+	// Roll The d20; the DMs and whoever plays it.
+	Roll    *int               `json:"roll,omitempty"`
+	Rolled  bool               `json:"rolled"`
+	TokenId openapi_types.UUID `json:"token_id"`
+}
+
+// VttCombatantLookDisposition defines model for VttCombatant.Look.Disposition.
+type VttCombatantLookDisposition string
+
+// VttCombatantLookKind defines model for VttCombatant.Look.Kind.
+type VttCombatantLookKind string
+
 // VttCommand One of: token.move (token_id, x, y); token.add (kind, x, y, and character_id for a character or name for a marker; the rest optional); token.update (token_id and the fields to change; null clears an optional one); token.remove (token_id); ping (x, y).
 type VttCommand struct {
-	CharacterId *openapi_types.UUID `json:"character_id,omitempty"`
+	// ArmorClass A marker's.
+	ArmorClass *int `json:"armor_class"`
+
+	// BeforeCombatantId combatant.update (DMs): move before it; null: last.
+	BeforeCombatantId *openapi_types.UUID   `json:"before_combatant_id"`
+	CharacterId       *openapi_types.UUID   `json:"character_id,omitempty"`
+	CombatantId       *openapi_types.UUID   `json:"combatant_id,omitempty"`
+	CombatantIds      *[]openapi_types.UUID `json:"combatant_ids,omitempty"`
 
 	// CommandId Your id for it
-	CommandId             *openapi_types.UUID          `json:"command_id,omitempty"`
-	ControllerCharacterId *openapi_types.UUID          `json:"controller_character_id"`
-	Disposition           *VttCommandDisposition       `json:"disposition,omitempty"`
-	ImageUrl              *string                      `json:"image_url"`
-	Kind                  *VttCommandKind              `json:"kind,omitempty"`
-	Layer                 *VttCommandLayer             `json:"layer,omitempty"`
-	Name                  *string                      `json:"name"`
-	Number                *int                         `json:"number"`
-	PlayerDisposition     *VttCommandPlayerDisposition `json:"player_disposition"`
-	PlayerName            *string                      `json:"player_name"`
-	SceneId               openapi_types.UUID           `json:"scene_id"`
-	SizeCells             *float32                     `json:"size_cells,omitempty"`
-	TokenId               *openapi_types.UUID          `json:"token_id,omitempty"`
-	Type                  VttCommandType               `json:"type"`
-	X                     *float32                     `json:"x,omitempty"`
-	Y                     *float32                     `json:"y,omitempty"`
+	CommandId             *openapi_types.UUID `json:"command_id,omitempty"`
+	Concentration         *bool               `json:"concentration,omitempty"`
+	Condition             *string             `json:"condition,omitempty"`
+	ControllerCharacterId *openapi_types.UUID `json:"controller_character_id"`
+
+	// Count monster.place: how many (default 1).
+	Count          *int                    `json:"count,omitempty"`
+	Damage         *int                    `json:"damage,omitempty"`
+	DeathFailures  *int                    `json:"death_failures,omitempty"`
+	DeathSuccesses *int                    `json:"death_successes,omitempty"`
+	Disposition    *VttCommandDisposition  `json:"disposition,omitempty"`
+	DurationAmount *int                    `json:"duration_amount"`
+	DurationUnit   *VttCommandDurationUnit `json:"duration_unit,omitempty"`
+	EffectId       *openapi_types.UUID     `json:"effect_id,omitempty"`
+	EffectKind     *VttCommandEffectKind   `json:"effect_kind,omitempty"`
+
+	// EndsAt effect.add in a fight: at the start (default) or end of a turn.
+	EndsAt *VttCommandEndsAt `json:"ends_at,omitempty"`
+
+	// EndsOnCombatantId effect.add in a fight: whose turn; default the caster's, else the current one.
+	EndsOnCombatantId *openapi_types.UUID `json:"ends_on_combatant_id,omitempty"`
+	Exhaustion        *int                `json:"exhaustion,omitempty"`
+
+	// From turn.next, turn.previous: the encounter's turn_seq you saw.
+	From *int64 `json:"from,omitempty"`
+	Heal *int   `json:"heal,omitempty"`
+
+	// HitPoints monster.place: the stat block's average (default), or rolled from its hit dice for each.
+	HitPoints *VttCommandHitPoints `json:"hit_points,omitempty"`
+	HpCurrent *int                 `json:"hp_current"`
+
+	// HpMax A marker's.
+	HpMax    *int    `json:"hp_max"`
+	HpTemp   *int    `json:"hp_temp,omitempty"`
+	ImageUrl *string `json:"image_url"`
+
+	// Initiative combatant.update (DMs): the total, set outright; null: not rolled.
+	Initiative *int `json:"initiative"`
+
+	// InitiativeBonus A marker's (DMs).
+	InitiativeBonus *int             `json:"initiative_bonus,omitempty"`
+	Key             *bool            `json:"key,omitempty"`
+	Kind            *VttCommandKind  `json:"kind,omitempty"`
+	Layer           *VttCommandLayer `json:"layer,omitempty"`
+
+	// Mode initiative.roll, combatant.add: one d20 (default), or two keeping the higher or the lower.
+	Mode *VttCommandMode `json:"mode,omitempty"`
+
+	// MonsterId monster.place: a monster with is_srd.
+	MonsterId         *openapi_types.UUID          `json:"monster_id,omitempty"`
+	Name              *string                      `json:"name"`
+	Number            *int                         `json:"number"`
+	PlayerDisposition *VttCommandPlayerDisposition `json:"player_disposition"`
+	PlayerName        *string                      `json:"player_name"`
+	Polarity          *VttCommandPolarity          `json:"polarity,omitempty"`
+	ReactionUsed      *bool                        `json:"reaction_used,omitempty"`
+
+	// Roll combatant.add: roll at once.
+	Roll *bool `json:"roll,omitempty"`
+
+	// RollMarkers encounter.start: roll markers nobody controls at once (default true).
+	RollMarkers *bool              `json:"roll_markers,omitempty"`
+	SceneId     openapi_types.UUID `json:"scene_id"`
+
+	// SeenBy token.update (DMs): who sees it besides the DMs. A token is never hidden from whoever plays it, on either layer.
+	SeenBy            *VttCommandSeenBy   `json:"seen_by,omitempty"`
+	SizeCells         *float32            `json:"size_cells,omitempty"`
+	SourceCharacterId *openapi_types.UUID `json:"source_character_id"`
+
+	// SrdOnly monster.place: false takes a monster outside the SRD, only where TABLE_ALLOW_NON_SRD is on (by default in development only; a 403 elsewhere).
+	SrdOnly *bool               `json:"srd_only,omitempty"`
+	TokenId *openapi_types.UUID `json:"token_id,omitempty"`
+
+	// TokenIds encounter.start: who fights; default every token players see, except characters whose player is on another scene.
+	TokenIds   *[]openapi_types.UUID `json:"token_ids,omitempty"`
+	Type       VttCommandType        `json:"type"`
+	Visibility *VttCommandVisibility `json:"visibility,omitempty"`
+	X          *float32              `json:"x,omitempty"`
+	Y          *float32              `json:"y,omitempty"`
 }
 
 // VttCommandDisposition defines model for VttCommand.Disposition.
 type VttCommandDisposition string
+
+// VttCommandDurationUnit defines model for VttCommand.DurationUnit.
+type VttCommandDurationUnit string
+
+// VttCommandEffectKind defines model for VttCommand.EffectKind.
+type VttCommandEffectKind string
+
+// VttCommandEndsAt effect.add in a fight: at the start (default) or end of a turn.
+type VttCommandEndsAt string
+
+// VttCommandHitPoints monster.place: the stat block's average (default), or rolled from its hit dice for each.
+type VttCommandHitPoints string
 
 // VttCommandKind defines model for VttCommand.Kind.
 type VttCommandKind string
@@ -2031,11 +2448,23 @@ type VttCommandKind string
 // VttCommandLayer defines model for VttCommand.Layer.
 type VttCommandLayer string
 
+// VttCommandMode initiative.roll, combatant.add: one d20 (default), or two keeping the higher or the lower.
+type VttCommandMode string
+
 // VttCommandPlayerDisposition defines model for VttCommand.PlayerDisposition.
 type VttCommandPlayerDisposition string
 
+// VttCommandPolarity defines model for VttCommand.Polarity.
+type VttCommandPolarity string
+
+// VttCommandSeenBy token.update (DMs): who sees it besides the DMs. A token is never hidden from whoever plays it, on either layer.
+type VttCommandSeenBy string
+
 // VttCommandType defines model for VttCommand.Type.
 type VttCommandType string
+
+// VttCommandVisibility defines model for VttCommand.Visibility.
+type VttCommandVisibility string
 
 // VttCommandResult defines model for VttCommandResult.
 type VttCommandResult struct {
@@ -2043,7 +2472,65 @@ type VttCommandResult struct {
 	Seq *int64 `json:"seq"`
 
 	// Token A token as the caller may see it. For players, name and disposition are what the DM chose to show (player_name, player_disposition), the true ones are never sent, and a token with a hidden name has no image. DMs also get player_name and player_disposition.
-	Token *VttToken `json:"token,omitempty"`
+	Token  *VttToken   `json:"token,omitempty"`
+	Tokens *[]VttToken `json:"tokens,omitempty"`
+}
+
+// VttEffect A condition, a spell's effect, a curse, anything the table tracks on a character or a marker.
+type VttEffect struct {
+	AddedAt *time.Time          `json:"added_at,omitempty"`
+	AddedBy *openapi_types.UUID `json:"added_by,omitempty"`
+
+	// Concentration Held up by its source's concentration.
+	Concentration *bool               `json:"concentration,omitempty"`
+	Condition     *VttEffectCondition `json:"condition,omitempty"`
+	Duration      *struct {
+		Amount *int                   `json:"amount,omitempty"`
+		Unit   *VttEffectDurationUnit `json:"unit,omitempty"`
+	} `json:"duration,omitempty"`
+	Id openapi_types.UUID `json:"id"`
+
+	// Key Shown first on the token.
+	Key               *bool               `json:"key,omitempty"`
+	Kind              VttEffectKind       `json:"kind"`
+	Name              string              `json:"name"`
+	Polarity          VttEffectPolarity   `json:"polarity"`
+	SourceCharacterId *openapi_types.UUID `json:"source_character_id,omitempty"`
+
+	// Visibility owner: the DMs and whoever may edit the character (a marker's controlling character).
+	Visibility VttEffectVisibility `json:"visibility"`
+}
+
+// VttEffectCondition defines model for VttEffect.Condition.
+type VttEffectCondition string
+
+// VttEffectDurationUnit defines model for VttEffect.Duration.Unit.
+type VttEffectDurationUnit string
+
+// VttEffectKind defines model for VttEffect.Kind.
+type VttEffectKind string
+
+// VttEffectPolarity defines model for VttEffect.Polarity.
+type VttEffectPolarity string
+
+// VttEffectVisibility owner: the DMs and whoever may edit the character (a marker's controlling character).
+type VttEffectVisibility string
+
+// VttEncounter defines model for VttEncounter.
+type VttEncounter struct {
+	// Combatants In order. A player gets the ones they have seen, a hidden one as they last saw it.
+	Combatants []VttCombatant     `json:"combatants"`
+	Id         openapi_types.UUID `json:"id"`
+
+	// Round 0 while initiative is rolled.
+	Round   int                `json:"round"`
+	SceneId openapi_types.UUID `json:"scene_id"`
+
+	// TurnCombatantId Whose turn it is; null in round 0, when that combatant left during its turn, or for a player who hasn't seen that combatant.
+	TurnCombatantId *openapi_types.UUID `json:"turn_combatant_id"`
+
+	// TurnSeq Send it as `from` with turn.next and turn.previous.
+	TurnSeq *int64 `json:"turn_seq"`
 }
 
 // VttMemberScene defines model for VttMemberScene.
@@ -2058,21 +2545,27 @@ type VttScene struct {
 	CampaignId        openapi_types.UUID    `json:"campaign_id"`
 	CellPx            float32               `json:"cell_px"`
 	CreatedAt         *time.Time            `json:"created_at,omitempty"`
-	GridDistance      float32               `json:"grid_distance"`
-	GridOffsetX       float32               `json:"grid_offset_x"`
-	GridOffsetY       float32               `json:"grid_offset_y"`
-	GridType          VttSceneGridType      `json:"grid_type"`
-	GridUnits         string                `json:"grid_units"`
-	HeightCells       int                   `json:"height_cells"`
-	Id                openapi_types.UUID    `json:"id"`
-	Name              string                `json:"name"`
+
+	// DeletedAt In the trash list only. When it was trashed.
+	DeletedAt    *time.Time         `json:"deleted_at,omitempty"`
+	GridDistance float32            `json:"grid_distance"`
+	GridOffsetX  float32            `json:"grid_offset_x"`
+	GridOffsetY  float32            `json:"grid_offset_y"`
+	GridType     VttSceneGridType   `json:"grid_type"`
+	GridUnits    string             `json:"grid_units"`
+	HeightCells  int                `json:"height_cells"`
+	Id           openapi_types.UUID `json:"id"`
+	Name         string             `json:"name"`
 
 	// ParentId Null for players too (the tree is DM-only).
-	ParentId   *openapi_types.UUID `json:"parent_id"`
-	Settings   VttSceneSettings    `json:"settings"`
-	SortOrder  int                 `json:"sort_order"`
-	UpdatedAt  *time.Time          `json:"updated_at,omitempty"`
-	WidthCells int                 `json:"width_cells"`
+	ParentId  *openapi_types.UUID `json:"parent_id"`
+	Settings  VttSceneSettings    `json:"settings"`
+	SortOrder int                 `json:"sort_order"`
+
+	// StartSavedAt DMs only (null for players). When its start layout was saved; null when it has none, so it can't be reset.
+	StartSavedAt *time.Time `json:"start_saved_at"`
+	UpdatedAt    *time.Time `json:"updated_at,omitempty"`
+	WidthCells   int        `json:"width_cells"`
 }
 
 // VttSceneGridType defines model for VttScene.GridType.
@@ -2118,8 +2611,10 @@ type VttSceneList struct {
 
 // VttSceneSettings defines model for VttSceneSettings.
 type VttSceneSettings struct {
-	GridColor   *string  `json:"grid_color,omitempty"`
-	GridOpacity *float32 `json:"grid_opacity,omitempty"`
+	// ArrivalZone Where arriving characters are placed, and where players place their own (the table's arrival setting). Null: around the scene's middle, and anywhere for players.
+	ArrivalZone *VttCellRect `json:"arrival_zone"`
+	GridColor   *string      `json:"grid_color,omitempty"`
+	GridOpacity *float32     `json:"grid_opacity,omitempty"`
 
 	// TokenReveal How a hostile marker shows up for players when the DM doesn't name it for them: just its number ("#3"), or its own name.
 	TokenReveal *VttSceneSettingsTokenReveal `json:"token_reveal,omitempty"`
@@ -2133,6 +2628,9 @@ type VttState struct {
 	// ActiveSceneId DMs only.
 	ActiveSceneId *openapi_types.UUID `json:"active_scene_id"`
 
+	// Encounter The scene's fight as the caller may see it; null when none is running.
+	Encounter *VttEncounter `json:"encounter"`
+
 	// Members DMs only. The players moved off the active scene, and where to.
 	Members *[]VttMemberScene `json:"members,omitempty"`
 	Role    VttStateRole      `json:"role"`
@@ -2141,12 +2639,57 @@ type VttState struct {
 	Scene *VttScene `json:"scene"`
 
 	// Seq Stream from here (`?after=`).
-	Seq    int64      `json:"seq"`
-	Tokens []VttToken `json:"tokens"`
+	Seq      int64             `json:"seq"`
+	Settings *VttTableSettings `json:"settings,omitempty"`
+	Tokens   []VttToken        `json:"tokens"`
+
+	// UserId The caller's id at the table, as events name them (actor_id, a ping's user_id).
+	UserId openapi_types.UUID `json:"user_id"`
 }
 
 // VttStateRole defines model for VttState.Role.
 type VttStateRole string
+
+// VttTableSettings defines model for VttTableSettings.
+type VttTableSettings struct {
+	// Arrival dm (default): the DM places characters. auto: a player's characters without a token on a scene are placed in its arrival zone when they arrive (the scene is shown to everyone, or the DM moves them there). players: players place their own characters' tokens, in the arrival zone when the scene has one.
+	Arrival VttTableSettingsArrival `json:"arrival"`
+
+	// MarkerHealth What players see of markers' hit points: the cue (default), or a locked bar.
+	MarkerHealth *VttTableSettingsMarkerHealth `json:"marker_health,omitempty"`
+
+	// Summons players: players place and remove markers controlled by characters they edit. Default dms.
+	Summons VttTableSettingsSummons `json:"summons"`
+
+	// SummonsPerCharacter A character's summons per scene. Default 8.
+	SummonsPerCharacter int `json:"summons_per_character"`
+}
+
+// VttTableSettingsArrival dm (default): the DM places characters. auto: a player's characters without a token on a scene are placed in its arrival zone when they arrive (the scene is shown to everyone, or the DM moves them there). players: players place their own characters' tokens, in the arrival zone when the scene has one.
+type VttTableSettingsArrival string
+
+// VttTableSettingsMarkerHealth What players see of markers' hit points: the cue (default), or a locked bar.
+type VttTableSettingsMarkerHealth string
+
+// VttTableSettingsSummons players: players place and remove markers controlled by characters they edit. Default dms.
+type VttTableSettingsSummons string
+
+// VttTableSettingsPatch defines model for VttTableSettingsPatch.
+type VttTableSettingsPatch struct {
+	Arrival             *VttTableSettingsPatchArrival      `json:"arrival,omitempty"`
+	MarkerHealth        *VttTableSettingsPatchMarkerHealth `json:"marker_health,omitempty"`
+	Summons             *VttTableSettingsPatchSummons      `json:"summons,omitempty"`
+	SummonsPerCharacter *int                               `json:"summons_per_character,omitempty"`
+}
+
+// VttTableSettingsPatchArrival defines model for VttTableSettingsPatch.Arrival.
+type VttTableSettingsPatchArrival string
+
+// VttTableSettingsPatchMarkerHealth defines model for VttTableSettingsPatch.MarkerHealth.
+type VttTableSettingsPatchMarkerHealth string
+
+// VttTableSettingsPatchSummons defines model for VttTableSettingsPatch.Summons.
+type VttTableSettingsPatchSummons string
 
 // VttToken A token as the caller may see it. For players, name and disposition are what the DM chose to show (player_name, player_disposition), the true ones are never sent, and a token with a hidden name has no image. DMs also get player_name and player_disposition.
 type VttToken struct {
@@ -2155,10 +2698,16 @@ type VttToken struct {
 	CharacterId           *openapi_types.UUID `json:"character_id"`
 	ControllerCharacterId *openapi_types.UUID `json:"controller_character_id"`
 	Disposition           VttTokenDisposition `json:"disposition"`
-	Id                    openapi_types.UUID  `json:"id"`
-	ImageUrl              *string             `json:"image_url"`
-	Kind                  VttTokenKind        `json:"kind"`
-	Layer                 VttTokenLayer       `json:"layer"`
+
+	// Health A character token's hit points and conditions, once anyone changed them or opened its card. Numbers for the DMs and whoever may edit the character; other players get the cue only. Its armor class for whoever may see its sheet.
+	Health   *VttTokenHealth    `json:"health,omitempty"`
+	Id       openapi_types.UUID `json:"id"`
+	ImageUrl *string            `json:"image_url"`
+	Kind     VttTokenKind       `json:"kind"`
+	Layer    VttTokenLayer      `json:"layer"`
+
+	// MonsterId DMs only: the catalog monster it was placed from (monster.place).
+	MonsterId *openapi_types.UUID `json:"monster_id,omitempty"`
 
 	// Name What to label it with; may be empty (show the number only).
 	Name string `json:"name"`
@@ -2172,6 +2721,9 @@ type VttToken struct {
 	// PlayerName DMs only.
 	PlayerName *string            `json:"player_name"`
 	SceneId    openapi_types.UUID `json:"scene_id"`
+
+	// SeenBy Not seen by everyone: only the DMs and whoever plays it (sent only to them). Absent: everyone who may see its layer.
+	SeenBy *VttTokenSeenBy `json:"seen_by,omitempty"`
 
 	// SizeCells 0.5 Tiny
 	SizeCells float32 `json:"size_cells"`
@@ -2189,6 +2741,37 @@ type VttTokenKind string
 
 // VttTokenLayer defines model for VttToken.Layer.
 type VttTokenLayer string
+
+// VttTokenSeenBy Not seen by everyone: only the DMs and whoever plays it (sent only to them). Absent: everyone who may see its layer.
+type VttTokenSeenBy string
+
+// VttTokenHealth A character token's hit points and conditions, once anyone changed them or opened its card. Numbers for the DMs and whoever may edit the character; other players get the cue only. Its armor class for whoever may see its sheet.
+type VttTokenHealth struct {
+	// ArmorClass For whoever may see its sheet; kept from the last read of it.
+	ArmorClass *int `json:"armor_class,omitempty"`
+
+	// ConcentratingOn The spell the character concentrates on.
+	ConcentratingOn *string `json:"concentrating_on,omitempty"`
+
+	// Cue bloodied: half its hit points or fewer. hidden: a marker whose health the table keeps from players. Empty while its maximum isn't known.
+	Cue VttTokenHealthCue `json:"cue"`
+
+	// DeathSaves A downed character's, for the DMs and whoever may edit it.
+	DeathSaves *struct {
+		Failures  *int `json:"failures,omitempty"`
+		Successes *int `json:"successes,omitempty"`
+	} `json:"death_saves,omitempty"`
+
+	// Effects The effects this viewer may see.
+	Effects    *[]VttEffect `json:"effects,omitempty"`
+	Exhaustion int          `json:"exhaustion"`
+	HpCurrent  *int         `json:"hp_current,omitempty"`
+	HpMax      *int         `json:"hp_max,omitempty"`
+	HpTemp     *int         `json:"hp_temp,omitempty"`
+}
+
+// VttTokenHealthCue bloodied: half its hit points or fewer. hidden: a marker whose health the table keeps from players. Empty while its maximum isn't known.
+type VttTokenHealthCue string
 
 // CharacterId defines model for CharacterId.
 type CharacterId = openapi_types.UUID
@@ -2695,6 +3278,42 @@ type ReadItemBySlugsParams struct {
 	Fields *Fields `form:"fields,omitempty" json:"fields,omitempty"`
 }
 
+// BulkLoadMonstersMultipartBody defines parameters for BulkLoadMonsters.
+type BulkLoadMonstersMultipartBody struct {
+	File openapi_types.File `json:"file"`
+}
+
+// QueryMonstersParams defines parameters for QueryMonsters.
+type QueryMonstersParams struct {
+	// Name Name(s) to filter on (separated by commas ","), case-insensitive substring.
+	Name *Name `form:"name,omitempty" json:"name,omitempty"`
+
+	// Filter AG Grid filter model as JSON, e.g. {"level":{"filterType":"number","type":"lessThanOrEqual","filter":3}}
+	Filter *Filter `form:"filter,omitempty" json:"filter,omitempty"`
+
+	// Sort AG Grid sort model as JSON, e.g. [{"colId":"level","sort":"asc"}]
+	Sort *Sort `form:"sort,omitempty" json:"sort,omitempty"`
+
+	// Limit Page size; 0 returns every match.
+	Limit  *Limit  `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *Offset `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// Fields Comma-separated fields to return (id is always included). Leave it off for every field.
+	Fields *Fields `form:"fields,omitempty" json:"fields,omitempty"`
+}
+
+// ReadMonsterParams defines parameters for ReadMonster.
+type ReadMonsterParams struct {
+	// Fields Comma-separated fields to return (id is always included). Leave it off for every field.
+	Fields *Fields `form:"fields,omitempty" json:"fields,omitempty"`
+}
+
+// ReadMonsterBySlugsParams defines parameters for ReadMonsterBySlugs.
+type ReadMonsterBySlugsParams struct {
+	// Fields Comma-separated fields to return (id is always included). Leave it off for every field.
+	Fields *Fields `form:"fields,omitempty" json:"fields,omitempty"`
+}
+
 // BulkLoadSourcesMultipartBody defines parameters for BulkLoadSources.
 type BulkLoadSourcesMultipartBody struct {
 	File openapi_types.File `json:"file"`
@@ -2859,6 +3478,9 @@ type StreamVttEventsParams struct {
 type ReadVttStateParams struct {
 	// Scene The scene (DMs any; players only the one they're on). Default the caller's current scene.
 	Scene *openapi_types.UUID `form:"scene,omitempty" json:"scene,omitempty"`
+
+	// MinSeq The state must include this seq: the seq of the event the caller is reloading for (scene.reset, scene.activated, member.moved). Without it, a read replica that's behind can answer from before that event, and the caller would replay it and reload again.
+	MinSeq *int64 `form:"min_seq,omitempty" json:"min_seq,omitempty"`
 }
 
 // CreateBackgroundJSONRequestBody defines body for CreateBackground for application/json ContentType.
@@ -2999,6 +3621,18 @@ type UpdateItemJSONRequestBody = ItemPatch
 // ReplaceItemJSONRequestBody defines body for ReplaceItem for application/json ContentType.
 type ReplaceItemJSONRequestBody = ItemFields
 
+// CreateMonsterJSONRequestBody defines body for CreateMonster for application/json ContentType.
+type CreateMonsterJSONRequestBody = MonsterFields
+
+// BulkLoadMonstersMultipartRequestBody defines body for BulkLoadMonsters for multipart/form-data ContentType.
+type BulkLoadMonstersMultipartRequestBody BulkLoadMonstersMultipartBody
+
+// UpdateMonsterJSONRequestBody defines body for UpdateMonster for application/json ContentType.
+type UpdateMonsterJSONRequestBody = MonsterPatch
+
+// ReplaceMonsterJSONRequestBody defines body for ReplaceMonster for application/json ContentType.
+type ReplaceMonsterJSONRequestBody = MonsterFields
+
 // CreateSourceJSONRequestBody defines body for CreateSource for application/json ContentType.
 type CreateSourceJSONRequestBody = SourceFields
 
@@ -3061,6 +3695,9 @@ type SetVttMemberSceneJSONRequestBody = VttSceneChoice
 
 // CreateVttSceneJSONRequestBody defines body for CreateVttScene for application/json ContentType.
 type CreateVttSceneJSONRequestBody = VttSceneFields
+
+// UpdateVttTableSettingsJSONRequestBody defines body for UpdateVttTableSettings for application/json ContentType.
+type UpdateVttTableSettingsJSONRequestBody = VttTableSettingsPatch
 
 // UpdateVttSceneJSONRequestBody defines body for UpdateVttScene for application/json ContentType.
 type UpdateVttSceneJSONRequestBody = VttSceneFields
@@ -3397,6 +4034,30 @@ type ServerInterface interface {
 	// One entry by its source's slug and its own (phb_2024/blinded)
 	// (GET /api/v1/items/{source_slug}/{slug})
 	ReadItemBySlugs(w http.ResponseWriter, r *http.Request, sourceSlug string, slug string, params ReadItemBySlugsParams)
+	// Create; a (source, slug) that's taken is a 409
+	// (POST /api/v1/monsters)
+	CreateMonster(w http.ResponseWriter, r *http.Request)
+	// Create or update from a file (an ETL _all.json), keyed on (source, slug); all or nothing
+	// (POST /api/v1/monsters/bulk)
+	BulkLoadMonsters(w http.ResponseWriter, r *http.Request)
+	// By name then newest edition, after sort
+	// (GET /api/v1/monsters/query)
+	QueryMonsters(w http.ResponseWriter, r *http.Request, params QueryMonstersParams)
+	// Soft delete. Returns the id
+	// (DELETE /api/v1/monsters/{entity_id})
+	DeleteMonster(w http.ResponseWriter, r *http.Request, entityId EntityId)
+
+	// (GET /api/v1/monsters/{entity_id})
+	ReadMonster(w http.ResponseWriter, r *http.Request, entityId EntityId, params ReadMonsterParams)
+	// Change some fields; null clears an optional field
+	// (PATCH /api/v1/monsters/{entity_id})
+	UpdateMonster(w http.ResponseWriter, r *http.Request, entityId EntityId)
+	// Replace; fields left out go back to their defaults
+	// (PUT /api/v1/monsters/{entity_id})
+	ReplaceMonster(w http.ResponseWriter, r *http.Request, entityId EntityId)
+	// One entry by its source's slug and its own (phb_2024/blinded)
+	// (GET /api/v1/monsters/{source_slug}/{slug})
+	ReadMonsterBySlugs(w http.ResponseWriter, r *http.Request, sourceSlug string, slug string, params ReadMonsterBySlugsParams)
 	// Create a source (a slug, or a name or short name in the same edition, that's taken is a 409)
 	// (POST /api/v1/sources)
 	CreateSource(w http.ResponseWriter, r *http.Request)
@@ -3505,6 +4166,9 @@ type ServerInterface interface {
 	// Move everyone to a scene (DMs); null takes the table down. Players the DM had moved elsewhere come too
 	// (PUT /api/v1/vtt/campaigns/{entity_id}/active-scene)
 	SetVttActiveScene(w http.ResponseWriter, r *http.Request, entityId EntityId)
+	// A character's card as the caller may see it (members)
+	// (GET /api/v1/vtt/campaigns/{entity_id}/characters/{character_id})
+	ReadVttCharacter(w http.ResponseWriter, r *http.Request, entityId EntityId, characterId CharacterId)
 	// Do something at the table; everyone sees it on their stream
 	// (POST /api/v1/vtt/campaigns/{entity_id}/commands)
 	PostVttCommand(w http.ResponseWriter, r *http.Request, entityId EntityId)
@@ -3520,15 +4184,30 @@ type ServerInterface interface {
 	// Create a scene, last among its siblings (DMs). It isn't shown to players until it's activated
 	// (POST /api/v1/vtt/campaigns/{entity_id}/scenes)
 	CreateVttScene(w http.ResponseWriter, r *http.Request, entityId EntityId)
+	// How characters get onto scenes, and whether players place summons (DMs). Only the fields sent change
+	// (PATCH /api/v1/vtt/campaigns/{entity_id}/settings)
+	UpdateVttTableSettings(w http.ResponseWriter, r *http.Request, entityId EntityId)
 	// A scene and its tokens as the caller may see them, and the seq to stream from
 	// (GET /api/v1/vtt/campaigns/{entity_id}/state)
 	ReadVttState(w http.ResponseWriter, r *http.Request, entityId EntityId, params ReadVttStateParams)
+	// The campaign's scenes in the trash, newest first (DMs). Each has deleted_at; a subtree trashed together shares it
+	// (GET /api/v1/vtt/campaigns/{entity_id}/trash)
+	ListVttTrash(w http.ResponseWriter, r *http.Request, entityId EntityId)
 	// Move the scene and everything under it to the trash (DMs). A 409 while anyone is on one of them
 	// (DELETE /api/v1/vtt/scenes/{entity_id})
 	DeleteVttScene(w http.ResponseWriter, r *http.Request, entityId EntityId)
 	// Change some fields, or move the scene in the tree (DMs). A move under its own subtree is a 422
 	// (PATCH /api/v1/vtt/scenes/{entity_id})
 	UpdateVttScene(w http.ResponseWriter, r *http.Request, entityId EntityId)
+	// Put the scene back to its start layout (DMs). A 409 when it has none
+	// (POST /api/v1/vtt/scenes/{entity_id}/reset)
+	ResetVttScene(w http.ResponseWriter, r *http.Request, entityId EntityId)
+	// Bring a scene back from the trash, with the scenes under it trashed with it and their tokens (DMs)
+	// (POST /api/v1/vtt/scenes/{entity_id}/restore)
+	RestoreVttScene(w http.ResponseWriter, r *http.Request, entityId EntityId)
+	// Save where the scene's tokens are now as its start layout, replacing the last one (DMs)
+	// (PUT /api/v1/vtt/scenes/{entity_id}/start)
+	SaveVttSceneStart(w http.ResponseWriter, r *http.Request, entityId EntityId)
 
 	// (GET /health/live)
 	HealthLive(w http.ResponseWriter, r *http.Request)
@@ -4195,6 +4874,53 @@ func (_ Unimplemented) ReadItemBySlugs(w http.ResponseWriter, r *http.Request, s
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// Create; a (source, slug) that's taken is a 409
+// (POST /api/v1/monsters)
+func (_ Unimplemented) CreateMonster(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Create or update from a file (an ETL _all.json), keyed on (source, slug); all or nothing
+// (POST /api/v1/monsters/bulk)
+func (_ Unimplemented) BulkLoadMonsters(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// By name then newest edition, after sort
+// (GET /api/v1/monsters/query)
+func (_ Unimplemented) QueryMonsters(w http.ResponseWriter, r *http.Request, params QueryMonstersParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Soft delete. Returns the id
+// (DELETE /api/v1/monsters/{entity_id})
+func (_ Unimplemented) DeleteMonster(w http.ResponseWriter, r *http.Request, entityId EntityId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// (GET /api/v1/monsters/{entity_id})
+func (_ Unimplemented) ReadMonster(w http.ResponseWriter, r *http.Request, entityId EntityId, params ReadMonsterParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Change some fields; null clears an optional field
+// (PATCH /api/v1/monsters/{entity_id})
+func (_ Unimplemented) UpdateMonster(w http.ResponseWriter, r *http.Request, entityId EntityId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Replace; fields left out go back to their defaults
+// (PUT /api/v1/monsters/{entity_id})
+func (_ Unimplemented) ReplaceMonster(w http.ResponseWriter, r *http.Request, entityId EntityId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// One entry by its source's slug and its own (phb_2024/blinded)
+// (GET /api/v1/monsters/{source_slug}/{slug})
+func (_ Unimplemented) ReadMonsterBySlugs(w http.ResponseWriter, r *http.Request, sourceSlug string, slug string, params ReadMonsterBySlugsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // Create a source (a slug, or a name or short name in the same edition, that's taken is a 409)
 // (POST /api/v1/sources)
 func (_ Unimplemented) CreateSource(w http.ResponseWriter, r *http.Request) {
@@ -4406,6 +5132,12 @@ func (_ Unimplemented) SetVttActiveScene(w http.ResponseWriter, r *http.Request,
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// A character's card as the caller may see it (members)
+// (GET /api/v1/vtt/campaigns/{entity_id}/characters/{character_id})
+func (_ Unimplemented) ReadVttCharacter(w http.ResponseWriter, r *http.Request, entityId EntityId, characterId CharacterId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // Do something at the table; everyone sees it on their stream
 // (POST /api/v1/vtt/campaigns/{entity_id}/commands)
 func (_ Unimplemented) PostVttCommand(w http.ResponseWriter, r *http.Request, entityId EntityId) {
@@ -4436,9 +5168,21 @@ func (_ Unimplemented) CreateVttScene(w http.ResponseWriter, r *http.Request, en
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// How characters get onto scenes, and whether players place summons (DMs). Only the fields sent change
+// (PATCH /api/v1/vtt/campaigns/{entity_id}/settings)
+func (_ Unimplemented) UpdateVttTableSettings(w http.ResponseWriter, r *http.Request, entityId EntityId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // A scene and its tokens as the caller may see them, and the seq to stream from
 // (GET /api/v1/vtt/campaigns/{entity_id}/state)
 func (_ Unimplemented) ReadVttState(w http.ResponseWriter, r *http.Request, entityId EntityId, params ReadVttStateParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The campaign's scenes in the trash, newest first (DMs). Each has deleted_at; a subtree trashed together shares it
+// (GET /api/v1/vtt/campaigns/{entity_id}/trash)
+func (_ Unimplemented) ListVttTrash(w http.ResponseWriter, r *http.Request, entityId EntityId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -4451,6 +5195,24 @@ func (_ Unimplemented) DeleteVttScene(w http.ResponseWriter, r *http.Request, en
 // Change some fields, or move the scene in the tree (DMs). A move under its own subtree is a 422
 // (PATCH /api/v1/vtt/scenes/{entity_id})
 func (_ Unimplemented) UpdateVttScene(w http.ResponseWriter, r *http.Request, entityId EntityId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Put the scene back to its start layout (DMs). A 409 when it has none
+// (POST /api/v1/vtt/scenes/{entity_id}/reset)
+func (_ Unimplemented) ResetVttScene(w http.ResponseWriter, r *http.Request, entityId EntityId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Bring a scene back from the trash, with the scenes under it trashed with it and their tokens (DMs)
+// (POST /api/v1/vtt/scenes/{entity_id}/restore)
+func (_ Unimplemented) RestoreVttScene(w http.ResponseWriter, r *http.Request, entityId EntityId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Save where the scene's tokens are now as its start layout, replacing the last one (DMs)
+// (PUT /api/v1/vtt/scenes/{entity_id}/start)
+func (_ Unimplemented) SaveVttSceneStart(w http.ResponseWriter, r *http.Request, entityId EntityId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -9241,6 +10003,305 @@ func (siw *ServerInterfaceWrapper) ReadItemBySlugs(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// CreateMonster operation middleware
+func (siw *ServerInterfaceWrapper) CreateMonster(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateMonster(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// BulkLoadMonsters operation middleware
+func (siw *ServerInterfaceWrapper) BulkLoadMonsters(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.BulkLoadMonsters(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// QueryMonsters operation middleware
+func (siw *ServerInterfaceWrapper) QueryMonsters(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params QueryMonstersParams
+
+	// ------------- Optional query parameter "name" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "name", r.URL.Query(), &params.Name)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "filter" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "filter", r.URL.Query(), &params.Filter)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "filter", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "sort" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "sort", r.URL.Query(), &params.Sort)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sort", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "limit", r.URL.Query(), &params.Limit)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "offset", r.URL.Query(), &params.Offset)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "fields" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "fields", r.URL.Query(), &params.Fields)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "fields", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.QueryMonsters(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteMonster operation middleware
+func (siw *ServerInterfaceWrapper) DeleteMonster(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "entity_id" -------------
+	var entityId EntityId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "entity_id", chi.URLParam(r, "entity_id"), &entityId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "entity_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteMonster(w, r, entityId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReadMonster operation middleware
+func (siw *ServerInterfaceWrapper) ReadMonster(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "entity_id" -------------
+	var entityId EntityId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "entity_id", chi.URLParam(r, "entity_id"), &entityId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "entity_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReadMonsterParams
+
+	// ------------- Optional query parameter "fields" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "fields", r.URL.Query(), &params.Fields)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "fields", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReadMonster(w, r, entityId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateMonster operation middleware
+func (siw *ServerInterfaceWrapper) UpdateMonster(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "entity_id" -------------
+	var entityId EntityId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "entity_id", chi.URLParam(r, "entity_id"), &entityId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "entity_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateMonster(w, r, entityId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReplaceMonster operation middleware
+func (siw *ServerInterfaceWrapper) ReplaceMonster(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "entity_id" -------------
+	var entityId EntityId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "entity_id", chi.URLParam(r, "entity_id"), &entityId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "entity_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReplaceMonster(w, r, entityId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReadMonsterBySlugs operation middleware
+func (siw *ServerInterfaceWrapper) ReadMonsterBySlugs(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "source_slug" -------------
+	var sourceSlug string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "source_slug", chi.URLParam(r, "source_slug"), &sourceSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "source_slug", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "slug" -------------
+	var slug string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", chi.URLParam(r, "slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slug", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReadMonsterBySlugsParams
+
+	// ------------- Optional query parameter "fields" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "fields", r.URL.Query(), &params.Fields)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "fields", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReadMonsterBySlugs(w, r, sourceSlug, slug, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // CreateSource operation middleware
 func (siw *ServerInterfaceWrapper) CreateSource(w http.ResponseWriter, r *http.Request) {
 
@@ -10562,6 +11623,46 @@ func (siw *ServerInterfaceWrapper) SetVttActiveScene(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// ReadVttCharacter operation middleware
+func (siw *ServerInterfaceWrapper) ReadVttCharacter(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "entity_id" -------------
+	var entityId EntityId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "entity_id", chi.URLParam(r, "entity_id"), &entityId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "entity_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "character_id" -------------
+	var characterId CharacterId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "character_id", chi.URLParam(r, "character_id"), &characterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "character_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReadVttCharacter(w, r, entityId, characterId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // PostVttCommand operation middleware
 func (siw *ServerInterfaceWrapper) PostVttCommand(w http.ResponseWriter, r *http.Request) {
 
@@ -10758,6 +11859,37 @@ func (siw *ServerInterfaceWrapper) CreateVttScene(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// UpdateVttTableSettings operation middleware
+func (siw *ServerInterfaceWrapper) UpdateVttTableSettings(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "entity_id" -------------
+	var entityId EntityId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "entity_id", chi.URLParam(r, "entity_id"), &entityId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "entity_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateVttTableSettings(w, r, entityId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ReadVttState operation middleware
 func (siw *ServerInterfaceWrapper) ReadVttState(w http.ResponseWriter, r *http.Request) {
 
@@ -10789,8 +11921,47 @@ func (siw *ServerInterfaceWrapper) ReadVttState(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	// ------------- Optional query parameter "min_seq" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "min_seq", r.URL.Query(), &params.MinSeq)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "min_seq", Err: err})
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ReadVttState(w, r, entityId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListVttTrash operation middleware
+func (siw *ServerInterfaceWrapper) ListVttTrash(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "entity_id" -------------
+	var entityId EntityId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "entity_id", chi.URLParam(r, "entity_id"), &entityId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "entity_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListVttTrash(w, r, entityId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -10853,6 +12024,99 @@ func (siw *ServerInterfaceWrapper) UpdateVttScene(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateVttScene(w, r, entityId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ResetVttScene operation middleware
+func (siw *ServerInterfaceWrapper) ResetVttScene(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "entity_id" -------------
+	var entityId EntityId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "entity_id", chi.URLParam(r, "entity_id"), &entityId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "entity_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ResetVttScene(w, r, entityId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RestoreVttScene operation middleware
+func (siw *ServerInterfaceWrapper) RestoreVttScene(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "entity_id" -------------
+	var entityId EntityId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "entity_id", chi.URLParam(r, "entity_id"), &entityId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "entity_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RestoreVttScene(w, r, entityId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SaveVttSceneStart operation middleware
+func (siw *ServerInterfaceWrapper) SaveVttSceneStart(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "entity_id" -------------
+	var entityId EntityId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "entity_id", chi.URLParam(r, "entity_id"), &entityId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "entity_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SaveVttSceneStart(w, r, entityId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11334,6 +12598,30 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/api/v1/items/{source_slug}/{slug}", wrapper.ReadItemBySlugs)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/monsters", wrapper.CreateMonster)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/monsters/bulk", wrapper.BulkLoadMonsters)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/monsters/query", wrapper.QueryMonsters)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/api/v1/monsters/{entity_id}", wrapper.DeleteMonster)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/monsters/{entity_id}", wrapper.ReadMonster)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/api/v1/monsters/{entity_id}", wrapper.UpdateMonster)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/api/v1/monsters/{entity_id}", wrapper.ReplaceMonster)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/monsters/{source_slug}/{slug}", wrapper.ReadMonsterBySlugs)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/sources", wrapper.CreateSource)
 	})
 	r.Group(func(r chi.Router) {
@@ -11442,6 +12730,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/api/v1/vtt/campaigns/{entity_id}/active-scene", wrapper.SetVttActiveScene)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/vtt/campaigns/{entity_id}/characters/{character_id}", wrapper.ReadVttCharacter)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/vtt/campaigns/{entity_id}/commands", wrapper.PostVttCommand)
 	})
 	r.Group(func(r chi.Router) {
@@ -11457,13 +12748,28 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/api/v1/vtt/campaigns/{entity_id}/scenes", wrapper.CreateVttScene)
 	})
 	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/api/v1/vtt/campaigns/{entity_id}/settings", wrapper.UpdateVttTableSettings)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/vtt/campaigns/{entity_id}/state", wrapper.ReadVttState)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/vtt/campaigns/{entity_id}/trash", wrapper.ListVttTrash)
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/api/v1/vtt/scenes/{entity_id}", wrapper.DeleteVttScene)
 	})
 	r.Group(func(r chi.Router) {
 		r.Patch(options.BaseURL+"/api/v1/vtt/scenes/{entity_id}", wrapper.UpdateVttScene)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/vtt/scenes/{entity_id}/reset", wrapper.ResetVttScene)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/vtt/scenes/{entity_id}/restore", wrapper.RestoreVttScene)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/api/v1/vtt/scenes/{entity_id}/start", wrapper.SaveVttSceneStart)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/health/live", wrapper.HealthLive)
@@ -11478,340 +12784,420 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 // Base64 encoded, gzipped, json marshaled Swagger object
 var swaggerSpec = []string{
 
-	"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",
+	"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",
 }
 
 // GetSwagger returns the content of the embedded swagger specification file

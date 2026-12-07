@@ -75,5 +75,17 @@ func validBaseConfig() *Config {
 			Enabled: true,
 			Path:    "/metrics",
 		},
+		Tabletop: TabletopConfig{
+			LogKeepDays:    90,
+			LogMonthsAhead: 3,
+			TrashKeepDays:  30,
+			Heartbeat:      20_000_000_000,
+			StreamMaxAge:   1_800_000_000_000,
+			StreamRetryMin: 2_000_000_000,
+			StreamRetryMax: 10_000_000_000,
+			CheckInterval:  20_000_000_000,
+			PingBurst:      10,
+			PingsPerSecond: 5,
+		},
 	}
 }

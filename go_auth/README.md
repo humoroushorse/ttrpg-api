@@ -43,7 +43,7 @@ This service acts as a bridge between your applications and Keycloak:
 
 ### Prerequisites
 
-- Go 1.21+
+- Go 1.27.4 (older installs download it: `GOTOOLCHAIN=auto`)
 - Keycloak instance running (default: http://localhost:8080)
 - Keycloak realm configured (default: "ttrpg")
 

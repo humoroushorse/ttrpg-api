@@ -1,6 +1,6 @@
 module github.com/humoroushorse/go_auth/pkg/auth
 
-go 1.21
+go 1.27.4
 
 require (
 	github.com/golang-jwt/jwt/v5 v5.2.0

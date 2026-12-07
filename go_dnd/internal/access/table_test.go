@@ -65,23 +65,27 @@ func TestMoveToken(t *testing.T) {
 	tokens := map[string]Token{
 		"ezmerelda":          {Layer: LayerTokens, CharacterID: ptr(ezmerelda)},
 		"ezmerelda, dm only": {Layer: LayerDM, CharacterID: ptr(ezmerelda)},
+		"ezmerelda, hidden":  {Layer: LayerTokens, CharacterID: ptr(ezmerelda), SeenBy: SeenByPlayersOfIt},
+		"lurking spy":        {Layer: LayerTokens, SeenBy: SeenByPlayersOfIt},
 		"her raven":          {Layer: LayerTokens, ControllerCharacterID: ptr(ezmerelda)},
 		"ireena":             {Layer: LayerTokens, CharacterID: ptr(ireena)},
 		"ireena's wolf":      {Layer: LayerTokens, ControllerCharacterID: ptr(ireena)},
 		"goblin":             {Layer: LayerTokens},
 		"ambush":             {Layer: LayerDM},
 	}
-	all := []string{"ezmerelda", "ezmerelda, dm only", "her raven", "ireena", "ireena's wolf", "goblin", "ambush"}
+	all := []string{"ezmerelda", "ezmerelda, dm only", "ezmerelda, hidden", "lurking spy", "her raven", "ireena",
+		"ireena's wolf", "goblin", "ambush"}
 	// who may move what
 	table := map[string][]string{
 		"owner":    all,
 		"dm":       all,
-		"player":   {"ezmerelda", "her raven"},
-		"friend":   {"ezmerelda", "her raven"},
+		"player":   {"ezmerelda", "ezmerelda, dm only", "ezmerelda, hidden", "her raven"},
+		"friend":   {"ezmerelda", "ezmerelda, dm only", "ezmerelda, hidden", "her raven"},
 		"other":    {"ireena", "ireena's wolf"},
 		"outsider": nil,
 	}
-	hidden := map[string]bool{"ezmerelda, dm only": true, "ambush": true}
+	// from the players who don't play them; a token is never hidden from whoever plays it
+	hidden := map[string]bool{"ezmerelda, dm only": true, "ezmerelda, hidden": true, "lurking spy": true, "ambush": true}
 	for name, p := range tablePeople {
 		c := CampaignFrom(campaign, p.id, ownerID, role(p.role), nil)
 		editable := EditableCharacters(p.id, characterFacts(p.id))
@@ -90,14 +94,15 @@ func TestMoveToken(t *testing.T) {
 			if got := c.CanMoveToken(token, editable); got != want {
 				t.Errorf("%s moves %s = %v, want %v", name, label, got, want)
 			}
-			if want := p.role == DM || (p.role == Player && !hidden[label]); c.TokenVisible(token) != want {
-				t.Errorf("%s sees %s = %v, want %v", name, label, c.TokenVisible(token), want)
+			sees := p.role == DM || (p.role == Player && (!hidden[label] || want))
+			if got := c.TokenVisible(token, editable); got != sees {
+				t.Errorf("%s sees %s = %v, want %v", name, label, got, sees)
 			}
 			err := c.RequireMoveToken(token, editable)
 			wantStatus := 0
 			switch {
 			case want:
-			case p.role == None, hidden[label]:
+			case p.role == None, !sees:
 				wantStatus = http.StatusNotFound // nothing to see
 			default:
 				wantStatus = http.StatusForbidden
@@ -137,6 +142,48 @@ func TestSceneVisible(t *testing.T) {
 			if want != (err == nil) || (!want && status(err) != http.StatusNotFound) {
 				t.Errorf("%s on %v: RequireScene(%s) = %v, want nil or a 404", tc.who, tc.current, scene, err)
 			}
+		}
+	}
+}
+
+func TestPlaceTokens(t *testing.T) {
+	off, own, summons := TablePlacement{}, TablePlacement{OwnCharacters: true}, TablePlacement{Summons: true}
+	cases := []struct {
+		who     string
+		p       TablePlacement
+		place   bool // Ezmerelda's own token
+		summon  bool // a marker Ezmerelda controls
+		noOwner bool // a marker nobody controls
+	}{
+		{"owner", off, true, true, true},
+		{"dm", off, true, true, true},
+		{"player", off, false, false, false},
+		{"player", own, true, false, false},
+		{"friend", own, true, false, false}, // an editor places her too
+		{"other", own, false, false, false},
+		{"player", summons, false, true, false},
+		{"other", summons, false, false, false},
+		{"outsider", TablePlacement{OwnCharacters: true, Summons: true}, false, false, false},
+	}
+	for _, tc := range cases {
+		p := tablePeople[tc.who]
+		c := CampaignFrom(campaign, p.id, ownerID, role(p.role), nil)
+		editable := EditableCharacters(p.id, characterFacts(p.id))
+		if got := c.CanPlaceCharacter(ezmerelda, editable, tc.p); got != tc.place {
+			t.Errorf("%s %+v placing Ezmerelda: %v, want %v", tc.who, tc.p, got, tc.place)
+		}
+		if got := c.CanSummon(ptr(ezmerelda), editable, tc.p); got != tc.summon {
+			t.Errorf("%s %+v summoning for Ezmerelda: %v, want %v", tc.who, tc.p, got, tc.summon)
+		}
+		if got := c.CanSummon(nil, editable, tc.p); got != tc.noOwner {
+			t.Errorf("%s %+v placing a marker nobody controls: %v, want %v", tc.who, tc.p, got, tc.noOwner)
+		}
+		err := c.RequirePlaceCharacter(ezmerelda, editable, tc.p)
+		if (err == nil) != tc.place {
+			t.Errorf("%s %+v: RequirePlaceCharacter %v, want allowed %v", tc.who, tc.p, err, tc.place)
+		}
+		if tc.who == "outsider" && status(err) != http.StatusNotFound {
+			t.Errorf("an outsider should get a 404, got %v", err)
 		}
 	}
 }

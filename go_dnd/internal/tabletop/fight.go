@@ -1,0 +1,296 @@
+package tabletop
+
+import (
+	"errors"
+	"slices"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/humoroushorse/go_dnd/internal/httpx"
+	db "github.com/humoroushorse/go_dnd/internal/repository/tabletop"
+)
+
+// fight leaves out combatants whose token isn't shown (a soft-deleted character's).
+type fight struct {
+	encounter  db.DndVttEncounter
+	combatants []db.DndVttCombatant
+	tokens     map[uuid.UUID]TokenRecord
+	// by token: both d20s of a roll with advantage or disadvantage in this command, for its event
+	dice map[uuid.UUID][2]int32
+}
+
+// loadFight is nil when no fight is running.
+func (c *command) loadFight() (*fight, error) {
+	enc, err := c.q.SceneEncounter(c.ctx, db.SceneEncounterParams{SceneID: c.scene.ID, CampaignID: c.scene.CampaignID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	rows, err := c.q.Combatants(c.ctx, db.CombatantsParams{UserID: uuid.Nil, EncounterID: enc.ID})
+	if err != nil {
+		return nil, err
+	}
+	tokens, err := c.q.SceneTokens(c.ctx, c.scene.ID)
+	if err != nil {
+		return nil, err
+	}
+	f := &fight{encounter: enc, tokens: make(map[uuid.UUID]TokenRecord, len(tokens))}
+	for _, t := range tokens {
+		f.tokens[t.ID] = tokenRecordFromList(t)
+	}
+	for _, r := range rows {
+		if _, ok := f.tokens[r.TokenID]; ok {
+			f.combatants = append(f.combatants, combatantFromRow(r))
+		}
+	}
+	return f, nil
+}
+
+func combatantFromRow(r db.CombatantsRow) db.DndVttCombatant {
+	return db.DndVttCombatant{ID: r.ID, EncounterID: r.EncounterID, TokenID: r.TokenID, Initiative: r.Initiative,
+		InitiativeBonus: r.InitiativeBonus, Roll: r.Roll, Sort: r.Sort, ReactionUsed: r.ReactionUsed,
+		HiddenSnapshot: r.HiddenSnapshot, CreatedAt: r.CreatedAt, CreatedBy: r.CreatedBy, UpdatedAt: r.UpdatedAt,
+		UpdatedBy: r.UpdatedBy}
+}
+
+func (c *command) requireFight() (*fight, error) {
+	f, err := c.loadFight()
+	if err == nil && f == nil {
+		err = httpx.Conflict("no fight is running on this scene")
+	}
+	return f, err
+}
+
+func (f *fight) turn() Turn {
+	t := Turn{Round: f.encounter.Round, CombatantID: f.encounter.TurnCombatantID}
+	if f.encounter.TurnSort != nil {
+		t.Sort = *f.encounter.TurnSort
+	}
+	return t
+}
+
+func (f *fight) slots() []Slot {
+	out := make([]Slot, len(f.combatants))
+	for i, cb := range f.combatants {
+		out[i] = Slot{ID: cb.ID, Sort: cb.Sort}
+	}
+	return out
+}
+
+func (f *fight) ids() []uuid.UUID {
+	out := make([]uuid.UUID, len(f.combatants))
+	for i, cb := range f.combatants {
+		out[i] = cb.ID
+	}
+	return out
+}
+
+func (f *fight) index(id uuid.UUID) int {
+	return slices.IndexFunc(f.combatants, func(cb db.DndVttCombatant) bool { return cb.ID == id })
+}
+
+func (f *fight) ofToken(tokenID uuid.UUID) int {
+	return slices.IndexFunc(f.combatants, func(cb db.DndVttCombatant) bool { return cb.TokenID == tokenID })
+}
+
+func (f *fight) inFight(id uuid.UUID) bool { return f.index(id) >= 0 }
+
+func (f *fight) slot(i int) *Slot {
+	return &Slot{ID: f.combatants[i].ID, Sort: f.combatants[i].Sort}
+}
+
+// anchorFor: the caster's turn when it's in the fight, else the current one, else none (a round's start).
+func (f *fight) anchorFor(source *uuid.UUID) *Slot {
+	if source != nil {
+		for i, cb := range f.combatants {
+			if tok := f.tokens[cb.TokenID]; tok.CharacterID != nil && *tok.CharacterID == *source {
+				return f.slot(i)
+			}
+		}
+	}
+	if id := f.encounter.TurnCombatantID; id != nil {
+		if i := f.index(*id); i >= 0 {
+			return f.slot(i)
+		}
+	}
+	return nil
+}
+
+func (f *fight) record(cb db.DndVttCombatant) CombatantRecord {
+	tok := f.tokens[cb.TokenID]
+	out := combatantRecord(cb, tok)
+	if dice, ok := f.dice[cb.TokenID]; ok {
+		out.Dice = dice[:]
+	}
+	return out
+}
+
+func (f *fight) encounterRecord() EncounterRecord {
+	e := f.encounter
+	return EncounterRecord{ID: e.ID, SceneID: e.SceneID, Round: e.Round, TurnCombatantID: e.TurnCombatantID, TurnSeq: e.TurnSeq}
+}
+
+func rankOf(cb db.DndVttCombatant) *Rank {
+	if cb.Initiative == nil {
+		return nil
+	}
+	return &Rank{Initiative: *cb.Initiative, Bonus: cb.InitiativeBonus}
+}
+
+// place moves combatants[i] by its initiative; the others keep their places, a DM's drags too.
+func (f *fight) place(i int) {
+	moving := f.combatants[i]
+	rest := slices.Delete(slices.Clone(f.combatants), i, i+1)
+	ranked := make([]Ranked, len(rest))
+	for j, cb := range rest {
+		ranked[j] = Ranked{ID: cb.ID, Rank: rankOf(cb)}
+	}
+	f.combatants = slices.Insert(rest, placeByRank(ranked, rankOf(moving), tiebreak), moving)
+}
+
+// saveOrder: a combatant not inserted yet gets its sort in memory only.
+func (c *command) saveOrder(f *fight, before []Slot) error {
+	slots, turn := reorder(before, f.ids(), f.turn())
+	ids, sorts := make([]uuid.UUID, len(slots)), make([]int32, len(slots))
+	for i, s := range slots {
+		ids[i], sorts[i] = s.ID, s.Sort
+		f.combatants[i].Sort = s.Sort
+	}
+	if err := c.q.SetCombatantSorts(c.ctx, db.SetCombatantSortsParams{By: c.userID, EncounterID: f.encounter.ID,
+		Ids: ids, Sorts: sorts}); err != nil {
+		return err
+	}
+	now := f.turn()
+	if f.encounter.Round == 0 || (now.Sort == turn.Sort && sameID(now.CombatantID, turn.CombatantID)) {
+		return nil
+	}
+	return c.setTurn(f, turn, f.encounter.TurnSeq)
+}
+
+func sameID(a, b *uuid.UUID) bool {
+	return (a == nil && b == nil) || (a != nil && b != nil && *a == *b)
+}
+
+func (c *command) setTurn(f *fight, t Turn, seq *int64) error {
+	var sort *int32
+	if t.Round > 0 {
+		s := t.Sort
+		sort = &s
+	}
+	enc, err := c.q.SetEncounterTurn(c.ctx, db.SetEncounterTurnParams{ID: f.encounter.ID, CampaignID: f.encounter.CampaignID,
+		Round: t.Round, TurnCombatantID: t.CombatantID, TurnSort: sort, TurnSeq: seq, By: c.userID})
+	if err == nil {
+		f.encounter = enc
+	}
+	return err
+}
+
+func (c *command) writeCombatant(f *fight, i int) error {
+	cb := f.combatants[i]
+	row, err := c.q.UpdateCombatant(c.ctx, db.UpdateCombatantParams{ID: cb.ID, EncounterID: cb.EncounterID,
+		Initiative: cb.Initiative, InitiativeBonus: cb.InitiativeBonus, Roll: cb.Roll, ReactionUsed: cb.ReactionUsed,
+		HiddenSnapshot: cb.HiddenSnapshot, By: c.userID})
+	if err == nil {
+		row.Sort = cb.Sort // the order is written by saveOrder
+		f.combatants[i] = row
+	}
+	return err
+}
+
+// plays: DMs anything; players their characters and the summons those control.
+func (c *command) plays(tok TokenRecord) bool {
+	return c.who.CanMoveToken(accessToken(tok), c.viewer.Editable)
+}
+
+// combatant: one the caller can't see is a 404.
+func (c *command) combatant(f *fight, key string) (int, error) {
+	var id uuid.UUID
+	if present, err := c.f.decode(key, &id, false); err != nil || !present {
+		return -1, firstErr(err, httpx.Unprocessable("%s: field required", key))
+	}
+	i := f.index(id)
+	if i < 0 || !c.who.TokenVisible(accessToken(f.tokens[f.combatants[i].TokenID]), c.viewer.Editable) {
+		return -1, httpx.NotFound("Combatant %s not found", id)
+	}
+	return i, nil
+}
+
+// Ways to roll initiative: one d20, or two keeping the higher or the lower.
+const (
+	RollNormal       = "normal"
+	RollAdvantage    = "advantage"
+	RollDisadvantage = "disadvantage"
+)
+
+// rollMode is the command's mode (normal when left out).
+func (c *command) rollMode() (string, error) {
+	mode := RollNormal
+	if _, err := c.f.decode("mode", &mode, false); err != nil {
+		return "", err
+	}
+	return mode, oneOf("mode", mode, RollNormal, RollAdvantage, RollDisadvantage)
+}
+
+// roll: d20 plus the sheet's bonus for a character, the DM's for a marker. With advantage or disadvantage,
+// two d20s keeping the higher or the lower; the fight keeps both for the event.
+func (c *command) roll(f *fight, cb *db.DndVttCombatant, tok TokenRecord, mode string) error {
+	bonus := cb.InitiativeBonus
+	if tok.CharacterID != nil {
+		stats, err := c.sheetStats(*tok.CharacterID)
+		if err != nil {
+			return err
+		}
+		bonus = int32(min(max(stats.Initiative, -50), 50))
+	}
+	d20 := rollD20()
+	if mode == RollAdvantage || mode == RollDisadvantage {
+		other := rollD20()
+		if f.dice == nil {
+			f.dice = map[uuid.UUID][2]int32{}
+		}
+		f.dice[cb.TokenID] = [2]int32{d20, other}
+		if (mode == RollAdvantage) == (other > d20) {
+			d20 = other
+		}
+	}
+	total := min(max(d20+bonus, -100), 100)
+	cb.Roll, cb.Initiative, cb.InitiativeBonus = &d20, &total, bonus
+	return nil
+}
+
+func (c *command) encounterEvent(typ string, payload any) (Event, error) {
+	return c.event(draft{typ: typ, audience: AudienceAll, payload: payload})
+}
+
+func (c *command) recordKnown(combatantID *uuid.UUID) error {
+	return c.q.RecordKnownCombatants(c.ctx, db.RecordKnownCombatantsParams{By: c.userID, SceneID: c.scene.ID,
+		CampaignID: c.scene.CampaignID, CombatantID: combatantID})
+}
+
+func (c *command) bonusAllowed(dm bool, tok TokenRecord, bonus int32) error {
+	switch {
+	case !dm:
+		return httpx.Forbidden("only the campaign's DMs set an initiative bonus")
+	case tok.CharacterID != nil:
+		return httpx.Unprocessable("initiative_bonus: a character's comes from its sheet")
+	case bonus < -50 || bonus > 50:
+		return httpx.Unprocessable("initiative_bonus must be -50 to 50")
+	}
+	return nil
+}
+
+func (c *command) updatedPayload(f *fight, changed []uuid.UUID, order bool) encounterUpdatedPayload {
+	p := encounterUpdatedPayload{EncounterID: f.encounter.ID}
+	for _, id := range changed {
+		if i := f.index(id); i >= 0 {
+			p.Combatants = append(p.Combatants, f.record(f.combatants[i]))
+		}
+	}
+	if order {
+		p.Order = f.ids()
+	}
+	return p
+}

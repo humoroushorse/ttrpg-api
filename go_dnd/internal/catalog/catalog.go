@@ -36,6 +36,8 @@ type Entity struct {
 	Table *table.Table
 	// BareSlug strips the ETL's type prefix from slugs ("condition:blinded" -> "blinded").
 	BareSlug bool
+	// PrepareRow reshapes an ETL row before it's checked (a monster's flat fields into stat_block)
+	PrepareRow func(doc map[string]any)
 }
 
 // Handler holds what every entity's routes need.
@@ -321,6 +323,9 @@ func (e Entity) prepareRow(index int, doc map[string]any, sources *SourceIndex) 
 		}
 	}
 	doc["source_id"] = source.ID
+	if e.PrepareRow != nil {
+		e.PrepareRow(doc)
+	}
 	if _, ok := doc["dnd_version"]; !ok {
 		doc["dnd_version"] = source.DndVersion
 	}
