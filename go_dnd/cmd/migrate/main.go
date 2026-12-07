@@ -14,9 +14,12 @@ import (
 
 func main() {
 	var (
-		dbURL          = flag.String("db", os.Getenv("DATABASE_URL"), "Database URL")
-		migrationsPath = flag.String("path", "./migrations", "Path to migrations directory")
-		schema         = flag.String("schema", "", "Schema that holds the version table, created if missing (dnd_vtt for ./migrations_vtt)")
+		dbURL = flag.String("db", os.Getenv("DATABASE_URL"), "Database URL")
+		// The defaults are the only migrations go_dnd applies to the shared database. ./migrations, the
+		// mirror of py_dnd's Alembic schema, is for scratch databases only, through the golang-migrate CLI
+		// (migrations/README.md); this command doesn't default to it, so running it bare can't apply it.
+		migrationsPath = flag.String("path", "./migrations_vtt", "Path to migrations directory")
+		schema         = flag.String("schema", "dnd_vtt", "Schema that holds the version table, created if missing")
 		action         = flag.String("action", "up", "Migration action: up, down (the last one), version")
 	)
 	flag.Parse()
@@ -29,7 +32,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("Failed to connect to database: %v", err)
 	}
-	defer db.Close()
+	defer db.Close() //nolint:errcheck // the process exits next
 
 	ctx := context.Background()
 	target := database.Target{Path: *migrationsPath, Schema: *schema}

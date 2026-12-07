@@ -1,11 +1,14 @@
-FROM golang:1.24-alpine AS builder
+FROM golang:1.27.4-alpine AS builder
 
 RUN apk add --no-cache git make
 
 WORKDIR /workspace
 
-COPY go.work go.work.sum* ./
-COPY go_auth go_auth
+# Build from go_dnd's own go.mod. go.work lists every Go module in ttrpg-api, and the image has only
+# these two, so workspace mode would fail; go.mod's replace finds go_auth/pkg/auth.
+ENV GOWORK=off
+
+COPY go_auth/pkg/auth go_auth/pkg/auth
 COPY go_dnd go_dnd
 
 WORKDIR /workspace/go_dnd
@@ -22,7 +25,7 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
     -o /build/bin/migrate \
     cmd/migrate/main.go
 
-FROM alpine:3.18
+FROM alpine:3.24.4
 
 RUN apk add --no-cache ca-certificates tzdata && update-ca-certificates
 
@@ -32,7 +35,10 @@ WORKDIR /app
 
 COPY --from=builder /build/bin/dnd-server /app/dnd-server
 COPY --from=builder /build/bin/migrate /app/migrate
-COPY --from=builder /workspace/go_dnd/migrations /app/migrations
+# Only the tabletop's migrations (schema dnd_vtt), which go_dnd applies: /app/migrate -db "$URL"
+# (its defaults are this directory and schema). go_dnd/migrations, the mirror of py_dnd's Alembic schema,
+# stays out of the image: it must never run against the shared database (migrations/README.md).
+COPY --from=builder /workspace/go_dnd/migrations_vtt /app/migrations_vtt
 
 RUN chown -R appuser:appuser /app
 

@@ -60,6 +60,7 @@ func TestCampaignPermissions(t *testing.T) {
 		ViewTable:         {"owner", "dm", "player"},
 		ManageScenes:      {"owner", "dm"},
 		PlaceTokens:       {"owner", "dm"},
+		RunFights:         {"owner", "dm"},
 	}
 	for action, allowed := range table {
 		for name, c := range people {

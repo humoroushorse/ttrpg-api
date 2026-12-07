@@ -25,6 +25,7 @@ tags:
 - name: Background
 - name: Feat
 - name: Item
+- name: Monster
 - name: Characters
 - name: Class Spell List
 - name: Tabletop
@@ -1797,6 +1798,207 @@ paths:
       summary: One entry by its source's slug and its own (phb_2024/blinded)
       tags:
       - Item
+  /api/v1/monsters:
+    post:
+      operationId: createMonster
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MonsterFields'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Monster'
+          description: As stored
+        '401':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+      summary: Create; a (source, slug) that's taken is a 409
+      tags:
+      - Monster
+  /api/v1/monsters/bulk:
+    post:
+      operationId: bulkLoadMonsters
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              properties:
+                file:
+                  format: binary
+                  type: string
+              required:
+              - file
+              type: object
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BulkLoadResponse'
+          description: What happened to each row
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+      summary: Create or update from a file (an ETL _all.json), keyed on (source, slug); all or nothing
+      tags:
+      - Monster
+  /api/v1/monsters/query:
+    get:
+      operationId: queryMonsters
+      parameters:
+      - $ref: '#/components/parameters/Name'
+      - $ref: '#/components/parameters/Filter'
+      - $ref: '#/components/parameters/Sort'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Offset'
+      - $ref: '#/components/parameters/Fields'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/GenericListResponse'
+                - properties:
+                    entities:
+                      items:
+                        $ref: '#/components/schemas/Monster'
+                      type: array
+                  type: object
+          description: A page (fields left out by ?fields= are absent)
+        '422':
+          $ref: '#/components/responses/Error'
+      summary: By name then newest edition, after sort
+      tags:
+      - Monster
+  /api/v1/monsters/{entity_id}:
+    delete:
+      operationId: deleteMonster
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                format: uuid
+                type: string
+          description: The id
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+      summary: Soft delete. Returns the id
+      tags:
+      - Monster
+    get:
+      operationId: readMonster
+      parameters:
+      - $ref: '#/components/parameters/Fields'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Monster'
+          description: One entry
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+      tags:
+      - Monster
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    patch:
+      operationId: updateMonster
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MonsterPatch'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Monster'
+          description: As stored
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+      summary: Change some fields; null clears an optional field
+      tags:
+      - Monster
+    put:
+      operationId: replaceMonster
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MonsterFields'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Monster'
+          description: As stored
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+      summary: Replace; fields left out go back to their defaults
+      tags:
+      - Monster
+  /api/v1/monsters/{source_slug}/{slug}:
+    get:
+      operationId: readMonsterBySlugs
+      parameters:
+      - in: path
+        name: source_slug
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: slug
+        required: true
+        schema:
+          type: string
+      - $ref: '#/components/parameters/Fields'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Monster'
+          description: One entry
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+      summary: One entry by its source's slug and its own (phb_2024/blinded)
+      tags:
+      - Monster
   /api/v1/species:
     post:
       operationId: createSpecies
@@ -3999,6 +4201,111 @@ paths:
           $ref: '#/components/responses/Error'
         '409':
           $ref: '#/components/responses/Error'
+  /api/v1/vtt/campaigns/{entity_id}/trash:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    get:
+      tags:
+      - Tabletop
+      operationId: listVttTrash
+      summary: The campaign's scenes in the trash, newest first (DMs). Each has deleted_at; a subtree trashed together
+        shares it
+      description: Kept TABLE_TRASH_KEEP_DAYS (default 30) days, then deleted for good with their tokens.
+      responses:
+        '200':
+          description: The trashed scenes
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - entities
+                - keep_days
+                properties:
+                  entities:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/VttScene'
+                  keep_days:
+                    type: integer
+                    description: How long a trashed scene can be restored.
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /api/v1/vtt/scenes/{entity_id}/restore:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    post:
+      tags:
+      - Tabletop
+      operationId: restoreVttScene
+      summary: Bring a scene back from the trash, with the scenes under it trashed with it and their tokens (DMs)
+      description: A scene whose parent is still in the trash comes back at the top level. Other DMs get scene.restored.
+      responses:
+        '200':
+          description: The scene
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VttScene'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /api/v1/vtt/scenes/{entity_id}/start:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    put:
+      tags:
+      - Tabletop
+      operationId: saveVttSceneStart
+      summary: Save where the scene's tokens are now as its start layout, replacing the last one (DMs)
+      description: Every token on the scene, DM layer included, with its name, number, disposition and spot. Other
+        DMs get scene.start_saved. Players never see the start layout.
+      responses:
+        '200':
+          description: The scene, with start_saved_at
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VttScene'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /api/v1/vtt/scenes/{entity_id}/reset:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    post:
+      tags:
+      - Tabletop
+      operationId: resetVttScene
+      summary: Put the scene back to its start layout (DMs). A 409 when it has none
+      description: Tokens placed since the start was saved go, removed ones come back under their own ids, and every
+        token goes back to its spot (moved onto the scene if it has shrunk since). Tokens of characters that left
+        the campaign stay gone. Everyone on the scene gets scene.reset and loads it again.
+      responses:
+        '200':
+          description: The event's seq
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VttCommandResult'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
   /api/v1/vtt/campaigns/{entity_id}/active-scene:
     parameters:
     - $ref: '#/components/parameters/EntityId'
@@ -4021,6 +4328,36 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/VttCommandResult'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /api/v1/vtt/campaigns/{entity_id}/settings:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    patch:
+      tags:
+      - Tabletop
+      operationId: updateVttTableSettings
+      summary: How characters get onto scenes, and whether players place summons (DMs). Only the fields sent change
+      description: Everyone gets table.updated with the new settings.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VttTableSettingsPatch'
+      responses:
+        '200':
+          description: The settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VttTableSettings'
         '401':
           $ref: '#/components/responses/Error'
         '403':
@@ -4059,6 +4396,30 @@ paths:
           $ref: '#/components/responses/Error'
         '422':
           $ref: '#/components/responses/Error'
+  /api/v1/vtt/campaigns/{entity_id}/characters/{character_id}:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    - $ref: '#/components/parameters/CharacterId'
+    get:
+      tags:
+      - Tabletop
+      operationId: readVttCharacter
+      summary: A character's card as the caller may see it (members)
+      description: Hit points in numbers for the DMs and whoever may edit the character, a cue for other players;
+        the sheet's numbers (AC, speed, passive Perception) for whoever may see its sheet. When the sheet's maximum
+        or armor class differs from the one kept for the token's HP bar and AC shield, they're kept again and everyone
+        gets character.updated.
+      responses:
+        '200':
+          description: The card
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VttCharacterCard'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
   /api/v1/vtt/campaigns/{entity_id}/state:
     parameters:
     - $ref: '#/components/parameters/EntityId'
@@ -4074,6 +4435,15 @@ paths:
         schema:
           type: string
           format: uuid
+      - name: min_seq
+        in: query
+        description: 'The state must include this seq: the seq of the event the caller is reloading for (scene.reset,
+          scene.activated, member.moved). Without it, a read replica that''s behind can answer from before that
+          event, and the caller would replay it and reload again.'
+        schema:
+          type: integer
+          format: int64
+          minimum: 0
       responses:
         '200':
           description: The table
@@ -4094,8 +4464,25 @@ paths:
       operationId: postVttCommand
       summary: Do something at the table; everyone sees it on their stream
       description: '`token.move` (DMs any token; players their characters'' tokens and the markers those characters
-        control), `token.add`, `token.update` and `token.remove` (DMs), and `ping` (anyone, not saved). Every command
-        names its `scene_id`. A `command_id` already applied answers with that event''s seq and changes nothing.'
+        control), `token.add`, `token.update` and `token.remove` (DMs), `party.place` (DMs: every character without
+        a token on the scene gets one in its arrival zone), `monster.place` (DMs: monster_id, count, x, y, layer,
+        hit_points; an SRD monster the campaign''s rules allow, as hostile numbered markers, the first at x, y and
+        the rest in the nearest free cells), `ping` (anyone, not saved), and the play commands on a character (character_id)
+        or a marker (token_id): `health.update` (damage, heal, hp_current (null: full), hp_temp, exhaustion, death_successes,
+        death_failures; a marker''s hp_max and armor_class), `health.undo` (the last change in 15 minutes), `effect.add`
+        (effect_kind, condition or name, polarity, key, concentration, source_character_id, duration_amount, duration_unit,
+        visibility), `effect.remove` (effect_id) and `concentration.drop` (character_id: the caster), and the fight
+        on the scene: `encounter.start` (token_ids, roll_markers), `encounter.end`, `combatant.add` (token_id, roll,
+        mode, initiative_bonus), `combatant.remove` (combatant_id), `initiative.roll` (combatant_ids, mode), `initiative.sort`
+        (DMs: the order by initiative, ties as they were), `combatant.update` (combatant_id, initiative, initiative_bonus,
+        before_combatant_id, reaction_used), `turn.next` and `turn.previous` (from: the encounter''s turn_seq; another
+        turn now is a 409). Players add, roll once for and remove what they play, mark its reaction and end its
+        turn; the DMs run the rest. DMs do any; players what they play, and effect.add on anything they see on their
+        scene with their character as the source. Players may also `token.add` their own characters when the table''s
+        arrival is `players` (kind, character_id, x, y; inside the arrival zone), and add and remove markers controlled
+        by a character they edit when summons is `players` (kind, controller_character_id, name, image_url, size_cells,
+        x, y; up to summons_per_character a scene). Every command names its `scene_id`. A `command_id` already applied
+        answers with its first event''s seq and changes nothing.'
       requestBody:
         required: true
         content:
@@ -4104,7 +4491,8 @@ paths:
               $ref: '#/components/schemas/VttCommand'
       responses:
         '200':
-          description: The event's seq (null for a ping), and the token for token.add and token.update
+          description: The event's seq (the last one's for party.place and monster.place; null for a ping, or when
+            nothing changed), the token for token.add and token.update, and the tokens for monster.place
           content:
             application/json:
               schema:
@@ -5389,6 +5777,202 @@ components:
     ItemPatch:
       additionalProperties: true
       description: Only the fields to change (any of ItemFields).
+      type: object
+    Monster:
+      description: As the API returns it. ?fields= leaves the other fields out.
+      properties:
+        alignment:
+          nullable: true
+          type: string
+        armor_class:
+          nullable: true
+          type: integer
+        armor_class_text:
+          nullable: true
+          type: string
+        challenge_rating:
+          nullable: true
+          type: string
+        created_at:
+          format: date-time
+          type: string
+        created_by:
+          format: uuid
+          nullable: true
+          type: string
+        creature_subtypes:
+          items:
+            type: string
+          type: array
+        creature_type:
+          type: string
+        description:
+          description: Also accepted as description_html.
+          type: string
+        dnd_version:
+          type: string
+        dnd_version_year:
+          type: integer
+        hit_dice:
+          nullable: true
+          type: string
+        hit_points:
+          nullable: true
+          type: integer
+        hit_points_text:
+          nullable: true
+          type: string
+        id:
+          format: uuid
+          type: string
+        initiative_bonus:
+          nullable: true
+          type: integer
+        initiative_score:
+          nullable: true
+          type: integer
+        is_homebrew:
+          type: boolean
+        is_srd:
+          type: boolean
+        is_summon:
+          type: boolean
+        is_unearthed_arcana:
+          type: boolean
+        marks:
+          items:
+            type: string
+          type: array
+        name:
+          type: string
+        passive_perception:
+          nullable: true
+          type: integer
+        proficiency_bonus:
+          nullable: true
+          type: integer
+        size:
+          items:
+            type: string
+          type: array
+        slug:
+          type: string
+        source:
+          $ref: '#/components/schemas/SourceRef'
+        source_id:
+          format: uuid
+          type: string
+        stat_block:
+          additionalProperties: true
+          type: object
+        token_url:
+          nullable: true
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+        updated_by:
+          format: uuid
+          nullable: true
+          type: string
+        xp:
+          nullable: true
+          type: integer
+      type: object
+    MonsterFields:
+      additionalProperties: false
+      description: Every field a client writes. Unknown keys are a 422.
+      properties:
+        alignment:
+          nullable: true
+          type: string
+        armor_class:
+          nullable: true
+          type: integer
+        armor_class_text:
+          nullable: true
+          type: string
+        challenge_rating:
+          nullable: true
+          type: string
+        creature_subtypes:
+          items:
+            type: string
+          type: array
+        creature_type:
+          type: string
+        description:
+          description: Also accepted as description_html.
+          type: string
+        dnd_version:
+          type: string
+        dnd_version_year:
+          type: integer
+        hit_dice:
+          nullable: true
+          type: string
+        hit_points:
+          nullable: true
+          type: integer
+        hit_points_text:
+          nullable: true
+          type: string
+        initiative_bonus:
+          nullable: true
+          type: integer
+        initiative_score:
+          nullable: true
+          type: integer
+        is_homebrew:
+          type: boolean
+        is_srd:
+          type: boolean
+        is_summon:
+          type: boolean
+        is_unearthed_arcana:
+          type: boolean
+        marks:
+          items:
+            type: string
+          type: array
+        name:
+          type: string
+        passive_perception:
+          nullable: true
+          type: integer
+        proficiency_bonus:
+          nullable: true
+          type: integer
+        size:
+          items:
+            type: string
+          type: array
+        slug:
+          type: string
+        source_id:
+          format: uuid
+          type: string
+        stat_block:
+          additionalProperties: true
+          type: object
+        token_url:
+          nullable: true
+          type: string
+        xp:
+          nullable: true
+          type: integer
+      required:
+      - source_id
+      - slug
+      - name
+      - dnd_version
+      - dnd_version_year
+      - description
+      - creature_type
+      type: object
+    MonsterPatch:
+      additionalProperties: true
+      description: Only the fields to change (any of MonsterFields).
       type: object
     Species:
       description: As the API returns it. ?fields= leaves the other fields out.
@@ -7256,6 +7840,94 @@ components:
           minimum: 0
           maximum: 1
           default: 0.25
+        arrival_zone:
+          nullable: true
+          description: 'Where arriving characters are placed, and where players place their own (the table''s arrival
+            setting). Null: around the scene''s middle, and anywhere for players.'
+          allOf:
+          - $ref: '#/components/schemas/VttCellRect'
+    VttCellRect:
+      type: object
+      required:
+      - x
+      - y
+      - width
+      - height
+      additionalProperties: false
+      description: Whole cells from the scene's top-left.
+      properties:
+        x:
+          type: integer
+          minimum: 0
+        y:
+          type: integer
+          minimum: 0
+        width:
+          type: integer
+          minimum: 1
+          maximum: 500
+        height:
+          type: integer
+          minimum: 1
+          maximum: 500
+    VttTableSettings:
+      type: object
+      required:
+      - arrival
+      - summons
+      - summons_per_character
+      properties:
+        arrival:
+          type: string
+          enum:
+          - dm
+          - auto
+          - players
+          description: 'dm (default): the DM places characters. auto: a player''s characters without a token on
+            a scene are placed in its arrival zone when they arrive (the scene is shown to everyone, or the DM moves
+            them there). players: players place their own characters'' tokens, in the arrival zone when the scene
+            has one.'
+        summons:
+          type: string
+          enum:
+          - dms
+          - players
+          description: 'players: players place and remove markers controlled by characters they edit. Default dms.'
+        summons_per_character:
+          type: integer
+          minimum: 1
+          maximum: 20
+          description: A character's summons per scene. Default 8.
+        marker_health:
+          type: string
+          enum:
+          - cue
+          - hidden
+          description: 'What players see of markers'' hit points: the cue (default), or a locked bar.'
+    VttTableSettingsPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        arrival:
+          type: string
+          enum:
+          - dm
+          - auto
+          - players
+        summons:
+          type: string
+          enum:
+          - dms
+          - players
+        summons_per_character:
+          type: integer
+          minimum: 1
+          maximum: 20
+        marker_health:
+          type: string
+          enum:
+          - cue
+          - hidden
     VttScene:
       type: object
       required:
@@ -7314,6 +7986,16 @@ components:
           type: string
         settings:
           $ref: '#/components/schemas/VttSceneSettings'
+        start_saved_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: DMs only (null for players). When its start layout was saved; null when it has none, so it
+            can't be reset.
+        deleted_at:
+          type: string
+          format: date-time
+          description: In the trash list only. When it was trashed.
         created_at:
           type: string
           format: date-time
@@ -7426,6 +8108,190 @@ components:
           type: string
           nullable: true
           description: DMs only.
+        monster_id:
+          type: string
+          format: uuid
+          description: 'DMs only: the catalog monster it was placed from (monster.place).'
+        seen_by:
+          type: string
+          enum:
+          - players_of_it
+          description: 'Not seen by everyone: only the DMs and whoever plays it (sent only to them). Absent: everyone
+            who may see its layer.'
+        health:
+          $ref: '#/components/schemas/VttTokenHealth'
+    VttTokenHealth:
+      type: object
+      required:
+      - cue
+      - conditions
+      - exhaustion
+      description: A character token's hit points and conditions, once anyone changed them or opened its card. Numbers
+        for the DMs and whoever may edit the character; other players get the cue only. Its armor class for whoever
+        may see its sheet.
+      properties:
+        hp_current:
+          type: integer
+        hp_max:
+          type: integer
+        hp_temp:
+          type: integer
+        armor_class:
+          type: integer
+          description: For whoever may see its sheet; kept from the last read of it.
+        cue:
+          type: string
+          enum:
+          - healthy
+          - wounded
+          - bloodied
+          - down
+          - hidden
+          - ''
+          description: 'bloodied: half its hit points or fewer. hidden: a marker whose health the table keeps from
+            players. Empty while its maximum isn''t known.'
+        effects:
+          type: array
+          description: The effects this viewer may see.
+          items:
+            $ref: '#/components/schemas/VttEffect'
+        exhaustion:
+          type: integer
+          minimum: 0
+          maximum: 6
+        death_saves:
+          type: object
+          description: A downed character's, for the DMs and whoever may edit it.
+          properties:
+            successes:
+              type: integer
+              minimum: 0
+              maximum: 3
+            failures:
+              type: integer
+              minimum: 0
+              maximum: 3
+        concentrating_on:
+          type: string
+          description: The spell the character concentrates on.
+    VttEffect:
+      type: object
+      required:
+      - id
+      - name
+      - kind
+      - polarity
+      - visibility
+      description: A condition, a spell's effect, a curse, anything the table tracks on a character or a marker.
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        kind:
+          type: string
+          enum:
+          - condition
+          - spell
+          - custom
+        condition:
+          type: string
+          enum:
+          - blinded
+          - charmed
+          - deafened
+          - frightened
+          - grappled
+          - incapacitated
+          - invisible
+          - paralyzed
+          - petrified
+          - poisoned
+          - prone
+          - restrained
+          - stunned
+          - unconscious
+        polarity:
+          type: string
+          enum:
+          - good
+          - bad
+          - neutral
+        key:
+          type: boolean
+          description: Shown first on the token.
+        concentration:
+          type: boolean
+          description: Held up by its source's concentration.
+        source_character_id:
+          type: string
+          format: uuid
+        duration:
+          type: object
+          properties:
+            amount:
+              type: integer
+              minimum: 1
+              maximum: 999
+            unit:
+              type: string
+              enum:
+              - rounds
+              - minutes
+              - hours
+              - days
+        visibility:
+          type: string
+          enum:
+          - all
+          - owner
+          - dms
+          description: 'owner: the DMs and whoever may edit the character (a marker''s controlling character).'
+        added_by:
+          type: string
+          format: uuid
+        added_at:
+          type: string
+          format: date-time
+    VttCharacterCard:
+      type: object
+      required:
+      - character_id
+      - health
+      - can_edit
+      - can_view_sheet
+      properties:
+        character_id:
+          type: string
+          format: uuid
+        health:
+          $ref: '#/components/schemas/VttTokenHealth'
+        stats:
+          type: object
+          nullable: true
+          description: The sheet's numbers, for whoever may see its sheet.
+          properties:
+            armor_class:
+              type: integer
+            max_hp:
+              type: integer
+            speed:
+              type: integer
+              description: Walking speed
+              in feet.: null
+            passive_perception:
+              type: integer
+            initiative:
+              type: integer
+            size:
+              type: string
+        can_edit:
+          type: boolean
+          description: The caller may change its hit points, death saves and effects (health.update, health.undo,
+            effect.add, effect.remove).
+        can_view_sheet:
+          type: boolean
     VttMemberScene:
       type: object
       required:
@@ -7441,10 +8307,15 @@ components:
     VttState:
       type: object
       required:
+      - user_id
       - role
       - seq
       - tokens
       properties:
+        user_id:
+          type: string
+          format: uuid
+          description: The caller's id at the table, as events name them (actor_id, a ping's user_id).
         role:
           type: string
           enum:
@@ -7473,6 +8344,119 @@ components:
           description: DMs only. The players moved off the active scene, and where to.
           items:
             $ref: '#/components/schemas/VttMemberScene'
+        settings:
+          $ref: '#/components/schemas/VttTableSettings'
+        encounter:
+          nullable: true
+          description: The scene's fight as the caller may see it; null when none is running.
+          allOf:
+          - $ref: '#/components/schemas/VttEncounter'
+    VttEncounter:
+      type: object
+      required:
+      - id
+      - scene_id
+      - round
+      - turn_combatant_id
+      - turn_seq
+      - combatants
+      properties:
+        id:
+          type: string
+          format: uuid
+        scene_id:
+          type: string
+          format: uuid
+        round:
+          type: integer
+          description: 0 while initiative is rolled.
+        turn_combatant_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: Whose turn it is; null in round 0, when that combatant left during its turn, or for a player
+            who hasn't seen that combatant.
+        turn_seq:
+          type: integer
+          format: int64
+          nullable: true
+          description: Send it as `from` with turn.next and turn.previous.
+        combatants:
+          type: array
+          description: In order. A player gets the ones they have seen, a hidden one as they last saw it.
+          items:
+            $ref: '#/components/schemas/VttCombatant'
+    VttCombatant:
+      type: object
+      required:
+      - id
+      - token_id
+      - initiative
+      - rolled
+      - reaction_used
+      - hidden
+      - can_act
+      properties:
+        id:
+          type: string
+          format: uuid
+        token_id:
+          type: string
+          format: uuid
+        initiative:
+          type: integer
+          nullable: true
+          description: A character's for everyone; a marker's for the DMs and whoever plays it.
+        rolled:
+          type: boolean
+        roll:
+          type: integer
+          description: The d20; the DMs and whoever plays it.
+        dice:
+          type: array
+          items:
+            type: integer
+          description: Both d20s, on the event that rolled them with advantage or disadvantage (the kept one is
+            roll).
+        initiative_bonus:
+          type: integer
+          description: The DMs and whoever plays it.
+        reaction_used:
+          type: boolean
+        hidden:
+          type: boolean
+          description: On the DM layer.
+        look:
+          description: A player's view of a hidden combatant they knew, as they last saw its token.
+          type: object
+          properties:
+            kind:
+              type: string
+              enum:
+              - character
+              - marker
+            character_id:
+              type: string
+              format: uuid
+              nullable: true
+            name:
+              type: string
+            number:
+              type: integer
+              nullable: true
+            disposition:
+              type: string
+              enum:
+              - party
+              - friendly
+              - neutral
+              - hostile
+            image_url:
+              type: string
+              nullable: true
+        can_act:
+          type: boolean
+          description: The caller may roll for it, mark its reaction and end its turn.
     VttCommand:
       type: object
       required:
@@ -7490,7 +8474,23 @@ components:
           - token.add
           - token.update
           - token.remove
+          - party.place
+          - monster.place
           - ping
+          - health.update
+          - health.undo
+          - effect.add
+          - effect.remove
+          - concentration.drop
+          - encounter.start
+          - encounter.end
+          - combatant.add
+          - combatant.remove
+          - initiative.roll
+          - initiative.sort
+          - combatant.update
+          - turn.next
+          - turn.previous
         command_id:
           type: string
           format: uuid
@@ -7559,6 +8559,173 @@ components:
           enum:
           - tokens
           - dm
+        damage:
+          type: integer
+          minimum: 0
+        heal:
+          type: integer
+          minimum: 0
+        hp_current:
+          type: integer
+          nullable: true
+          minimum: 0
+        hp_temp:
+          type: integer
+          minimum: 0
+        hp_max:
+          type: integer
+          nullable: true
+          minimum: 1
+          description: A marker's.
+        armor_class:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: A marker's.
+        exhaustion:
+          type: integer
+          minimum: 0
+          maximum: 6
+        death_successes:
+          type: integer
+          minimum: 0
+          maximum: 3
+        death_failures:
+          type: integer
+          minimum: 0
+          maximum: 3
+        effect_id:
+          type: string
+          format: uuid
+        effect_kind:
+          type: string
+          enum:
+          - condition
+          - spell
+          - custom
+        condition:
+          type: string
+        polarity:
+          type: string
+          enum:
+          - good
+          - bad
+          - neutral
+        key:
+          type: boolean
+        concentration:
+          type: boolean
+        source_character_id:
+          type: string
+          format: uuid
+          nullable: true
+        duration_amount:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 999
+        duration_unit:
+          type: string
+          enum:
+          - rounds
+          - minutes
+          - hours
+          - days
+        visibility:
+          type: string
+          enum:
+          - all
+          - owner
+          - dms
+        ends_at:
+          type: string
+          enum:
+          - start
+          - end
+          description: 'effect.add in a fight: at the start (default) or end of a turn.'
+        ends_on_combatant_id:
+          type: string
+          format: uuid
+          description: 'effect.add in a fight: whose turn; default the caster''s, else the current one.'
+        token_ids:
+          type: array
+          maxItems: 100
+          items:
+            type: string
+            format: uuid
+          description: 'encounter.start: who fights; default every token players see, except characters whose player
+            is on another scene.'
+        roll_markers:
+          type: boolean
+          description: 'encounter.start: roll markers nobody controls at once (default true).'
+        roll:
+          type: boolean
+          description: 'combatant.add: roll at once.'
+        mode:
+          type: string
+          enum:
+          - normal
+          - advantage
+          - disadvantage
+          description: 'initiative.roll, combatant.add: one d20 (default), or two keeping the higher or the lower.'
+        initiative_bonus:
+          type: integer
+          minimum: -50
+          maximum: 50
+          description: A marker's (DMs).
+        combatant_id:
+          type: string
+          format: uuid
+        combatant_ids:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: string
+            format: uuid
+        initiative:
+          type: integer
+          nullable: true
+          minimum: -100
+          maximum: 100
+          description: 'combatant.update (DMs): the total, set outright; null: not rolled.'
+        before_combatant_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: 'combatant.update (DMs): move before it; null: last.'
+        reaction_used:
+          type: boolean
+        from:
+          type: integer
+          format: int64
+          description: 'turn.next, turn.previous: the encounter''s turn_seq you saw.'
+        seen_by:
+          type: string
+          enum:
+          - everyone
+          - players_of_it
+          description: 'token.update (DMs): who sees it besides the DMs. A token is never hidden from whoever plays
+            it, on either layer.'
+        monster_id:
+          type: string
+          format: uuid
+          description: 'monster.place: a monster with is_srd.'
+        count:
+          type: integer
+          minimum: 1
+          maximum: 20
+          description: 'monster.place: how many (default 1).'
+        srd_only:
+          type: boolean
+          description: 'monster.place: false takes a monster outside the SRD, only where TABLE_ALLOW_NON_SRD is
+            on (by default in development only; a 403 elsewhere).'
+        hit_points:
+          type: string
+          enum:
+          - average
+          - rolled
+          description: 'monster.place: the stat block''s average (default), or rolled from its hit dice for each.'
     VttCommandResult:
       type: object
       required:
@@ -7571,11 +8738,23 @@ components:
           description: Null for a ping.
         token:
           $ref: '#/components/schemas/VttToken'
+        tokens:
+          type: array
+          items:
+            $ref: '#/components/schemas/VttToken'
     VttEvent:
       type: object
-      description: 'The data of each stream event. Types: scene.created, scene.updated, scene.trashed, scene.activated,
-        member.moved, member.updated, member.left, token.added, token.updated, token.moved, token.removed, campaign.deleted;
-        ping (no seq).'
+      description: 'The data of each stream event. Types: scene.created, scene.updated, scene.trashed, scene.restored
+        (DMs; payload {scene_ids}), scene.activated, scene.start_saved (DMs; payload {start_saved_at, tokens}),
+        scene.reset (payload {}; load the scene again), table.updated (payload {settings}), character.updated (payload
+        {character_id, health}; to each viewer only when what they see of it changes), member.moved, member.updated,
+        member.left, token.added, token.updated, token.moved, token.removed, token.can_move (payload {tokens: [{token_id,
+        can_move}]}, when who may move them changed), encounter.started (payload {encounter}), encounter.updated
+        (payload {encounter_id, combatants, removed, order?}: order is every known combatant''s id when it changed),
+        encounter.turned (payload {encounter_id, round, turn_combatant_id, turn_seq, back, reaction_cleared?, reaction_restored?,
+        ended: [{character_id or token_id, effect_id, name}]}), encounter.ended (payload {encounter_id, rounds}),
+        campaign.deleted; ping and combatant.down (DMs: a marker in the fight at 0 hit points, payload {combatant_id,
+        token_id}), live with no seq.'
       required:
       - type
       - payload

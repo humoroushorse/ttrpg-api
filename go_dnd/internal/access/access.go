@@ -113,6 +113,7 @@ const (
 	ViewTable    CampaignAction = "open the campaign's table"
 	ManageScenes CampaignAction = "create, change or delete scenes, or move players between them"
 	PlaceTokens  CampaignAction = "add, change or remove tokens"
+	RunFights    CampaignAction = "run a fight"
 )
 
 // Can reports whether the caller may take the action.
@@ -123,7 +124,8 @@ func (c Campaign) Can(a CampaignAction) bool {
 		return member
 	case Leave:
 		return member && !c.Owner // the owner is a permanent DM
-	case EditCampaign, ManageDMs, ManageInvites, RemoveMember, ApproveExceptions, Give, ManageScenes, PlaceTokens:
+	case EditCampaign, ManageDMs, ManageInvites, RemoveMember, ApproveExceptions, Give, ManageScenes, PlaceTokens,
+		RunFights:
 		return c.Role == DM
 	case DeleteCampaign:
 		return c.Owner

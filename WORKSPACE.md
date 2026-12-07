@@ -1,6 +1,7 @@
 # Go Workspace Configuration
 
-This repository uses Go workspaces (Go 1.18+) to manage multiple Go modules for local development.
+This repository uses Go workspaces to manage multiple Go modules for local development. Every module is on
+Go 1.27.4.
 
 ## Overview
 
@@ -31,13 +32,19 @@ The workspace includes two Go modules:
 The `go.work` file at the root configures the workspace:
 
 ```go
-go 1.21
+go 1.27.4
 
 use (
-    ./go_auth
-    ./go_sprint
+	./go_auth
+	./go_auth/pkg/auth
+	./go_dnd
+	./go_sprint
 )
 ```
+
+Every module's `go.mod` names the same version (`go 1.27.4`), and so does every Dockerfile's builder image
+(`golang:1.27.4-alpine`). Upgrade them together: `go work edit -go=X`, `go mod edit -go=X` in each module, and
+the `FROM golang:` lines. With an older Go installed, `go` downloads the right one itself (`GOTOOLCHAIN=auto`).
 
 With this setup:
 - Both modules can reference each other locally
@@ -144,7 +151,7 @@ GoLand automatically detects `go.work` files and configures the workspace.
 - name: Setup Go
   uses: actions/setup-go@v4
   with:
-    go-version: '1.21'
+    go-version-file: go.work
 
 - name: Build and Test
   run: |
@@ -156,21 +163,18 @@ GoLand automatically detects `go.work` files and configures the workspace.
 
 ### Docker Builds
 
-For Docker builds, you may need to copy both modules:
+Images build from the service's own `go.mod`, not the workspace: an image holds only its service and
+`go_auth/pkg/auth`, and `go.work` lists every module, so workspace mode would fail to find the rest. Each
+`go.mod` has a `replace` for `go_auth/pkg/auth`, so it must list every dependency itself; check with
+`GOWORK=off go build ./...` and `GOWORK=off go mod tidy -diff` in the module. Build from `ttrpg-api/`:
+`docker build -f go_dnd/Dockerfile .` (go_auth's image builds from `go_auth/`).
 
 ```dockerfile
-# Build stage
-FROM golang:1.21-alpine AS builder
+FROM golang:1.27.4-alpine AS builder
 WORKDIR /workspace
-
-# Copy workspace configuration
-COPY go.work go.work
-
-# Copy both modules
-COPY go_auth/ go_auth/
-COPY go_sprint/ go_sprint/
-
-# Build specific service
+ENV GOWORK=off
+COPY go_auth/pkg/auth go_auth/pkg/auth
+COPY go_sprint go_sprint
 WORKDIR /workspace/go_sprint
 RUN go build -o /app/server cmd/server/main.go
 ```

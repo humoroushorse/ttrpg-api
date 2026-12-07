@@ -47,6 +47,7 @@ LOADS = [
             ("backgrounds", "backgrounds"),
             ("classes", "classes"),
             ("subclasses", "subclasses"),
+            ("monsters", "monsters"),
         ]
         for year in YEARS
     ],

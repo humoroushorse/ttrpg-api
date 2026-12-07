@@ -19,9 +19,11 @@ for that campaign, and unsubscribes when the last one closes. Nothing subscribes
     it.
   - Subscribers deliver events in `seq` order. A gap means they read the missing ones from the log; a
     `seq` they already sent is dropped. Losing a message only delays it.
-- `dnd.campaign.{campaign_id}.table.live_sent`: a ping (later a throttled drag preview). Never saved, no
-  `seq`; a lost one is just gone.
-  - Payload: `{timestamp, trace_id, project_id, user_id, scene_id, kind: "ping", cell: {x, y}}`.
+- `dnd.campaign.{campaign_id}.table.live_sent`: a ping, or `combatant.down` (a marker in a fight dropped to
+  0 hit points: a prompt for the DMs, audience `dms`); later a throttled drag preview. Never saved, no `seq`;
+  a lost one is just gone.
+  - Payload: `{timestamp, trace_id, project_id, user_id, scene_id, kind: "ping", cell: {x, y}}`, or for
+    `combatant.down` the event with `audience: "dms"` and payload `{combatant_id, token_id}`.
 
 ## go_sprint
 

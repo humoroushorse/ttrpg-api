@@ -7,162 +7,23 @@ each step checks what every one of them was sent (and wasn't), not just the HTTP
     DND_API_A=http://localhost:8014/api/v1  DND_API_B=http://localhost:8015/api/v1   (the defaults)
 
 Both instances need the same NATS and database. It creates the campaign "Table check <time>", three
-characters and some scenes, and deletes the campaign at the end.
+characters and some scenes, and deletes the campaign at the end. The fight is in encounters_check.py, monsters
+in monsters_check.py, and what they share in checklib.py.
 """
 
-import http.cookiejar
 import json
 import os
-import queue
 import sys
-import threading
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
 import uuid
+
+import checklib
+from checklib import Stream, User, expect, got, not_got, status, typed
+from encounters_check import SECRETS, check_encounters
+from monsters_check import MONSTER_SECRETS, check_monsters
 
 POD_A = os.environ.get('DND_API_A', 'http://localhost:8014/api/v1')
 POD_B = os.environ.get('DND_API_B', 'http://localhost:8015/api/v1')
-PASSWORD = os.environ['TTRPG_PASSWORD']
-failures = 0
-
-
-class User:
-    def __init__(self, name, base):
-        self.name, self.base = name, base
-        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-        form = urllib.parse.urlencode({'username': name, 'password': PASSWORD}).encode()
-        self.opener.open(urllib.request.Request(f'{base}/auth/session/token', data=form, method='POST',
-                                                headers={'Content-Type': 'application/x-www-form-urlencoded'}), timeout=20)
-
-    def call(self, method, path, body=None):
-        """(status, parsed body)"""
-        data = json.dumps(body).encode() if body is not None else None
-        req = urllib.request.Request(f'{self.base}{path}', data=data, method=method,
-                                     headers={'Content-Type': 'application/json'} if data else {})
-        try:
-            with self.opener.open(req, timeout=20) as res:
-                return res.status, json.loads(res.read() or b'null')
-        except urllib.error.HTTPError as e:
-            raw = e.read()
-            try:
-                return e.code, json.loads(raw)
-            except ValueError:
-                return e.code, raw.decode()[:200]
-
-
-class Stream:
-    """An open event stream, read in a thread. Every event it got stays in .seen."""
-
-    opened = []  # every stream, for the check that no player was ever sent a secret
-
-    def __init__(self, user, cid, after=None, last_event_id=None):
-        Stream.opened.append(self)
-        self.user, self.q, self.seen, self.pending, self.text = user, queue.Queue(), [], [], []
-        url = f'{user.base}/vtt/campaigns/{cid}/events' + ('' if after is None else f'?after={after}')
-        headers = {'Accept': 'text/event-stream'}
-        if last_event_id is not None:
-            headers['Last-Event-ID'] = str(last_event_id)
-        self.res = user.opener.open(urllib.request.Request(url, headers=headers), timeout=60)
-        self.headers = dict(self.res.headers)
-        self.closed = threading.Event()
-        threading.Thread(target=self._read, daemon=True).start()
-
-    def _read(self):
-        frame = {}
-        try:
-            for raw in self.res:
-                line = raw.decode().rstrip('\r\n')
-                self.text.append(line)
-                if line == '':
-                    if 'event' in frame:
-                        frame['data'] = json.loads(frame.get('data', 'null'))
-                        self.q.put(frame)
-                    frame = {}
-                elif not line.startswith(':'):
-                    key, _, value = line.partition(':')
-                    frame[key] = value[1:] if value.startswith(' ') else value
-        except Exception:  # closed by us, or the server ended it
-            pass
-        self.closed.set()
-        self.q.put(None)
-
-    def _pull(self, timeout):
-        try:
-            e = self.q.get(timeout=timeout)
-        except queue.Empty:
-            return False
-        if e is not None:
-            self.seen.append(e)
-            self.pending.append(e)
-        return e is not None
-
-    def next(self, match, timeout=5):
-        """The first event (not taken yet) that matches, waiting up to timeout."""
-        deadline = time.time() + timeout
-        while True:
-            for i, e in enumerate(self.pending):
-                if match(e):
-                    return self.pending.pop(i)
-            left = deadline - time.time()
-            if left <= 0 or (not self._pull(left) and self.closed.is_set() and self.q.empty()):
-                return None
-
-    def none(self, match, wait=0.6):
-        """True when nothing matching arrives within wait."""
-        return self.next(match, wait) is None
-
-    def ended(self, timeout=5):
-        return self.closed.wait(timeout)
-
-    def close(self):
-        try:
-            self.res.close()
-        except Exception:
-            pass
-
-    def everything(self):
-        return '\n'.join(self.text)
-
-
-def typed(t, **want):
-    def match(e):
-        if e.get('event') != t:
-            return False
-        payload = (e['data'] or {}).get('payload') or {}
-        token = payload.get('token') or {}
-        for key, value in want.items():
-            have = payload.get(key, token.get(key, (e['data'] or {}).get(key)))
-            if have != value:
-                return False
-        return True
-    return match
-
-
-def expect(label, got, want):
-    global failures
-    ok = got == want
-    failures += 0 if ok else 1
-    print(f'  {"ok  " if ok else "FAIL"} {label}: {got}{"" if ok else f" (want {want})"}')
-
-
-def status(user, method, path, want, label, body=None):
-    code, out = user.call(method, path, body)
-    expect(f'{user.name} {label}', code, want)
-    if code != want and isinstance(out, dict):
-        print(f'        {out.get("detail")}')
-    return out
-
-
-def got(stream, label, match, timeout=5):
-    e = stream.next(match, timeout)
-    expect(f'{stream.user.name} is sent {label}', e is not None, True)
-    return e
-
-
-def not_got(stream, label, match, wait=0.6):
-    expect(f'{stream.user.name} isn\'t sent {label}', stream.none(match, wait), True)
 
 
 def main():
@@ -185,6 +46,7 @@ def main():
     status(out, 'GET', f'{vtt}/scenes', 404, 'lists the scenes (not in the campaign)')
     st = status(p2, 'GET', f'{vtt}/state', 200, 'reads the state')
     expect('no scene yet', (st.get('scene'), st.get('seq')), (None, 0))
+    expect('the state names the caller as events do', st.get('user_id'), members['ttrpg_user2'])
     status(p2, 'POST', f'{vtt}/scenes', 403, 'creates a scene', {'name': 'x', 'width_cells': 5, 'height_cells': 5})
     status(dm, 'POST', f'{vtt}/scenes', 422, 'creates a scene with no size', {'name': 'x'})
 
@@ -209,6 +71,14 @@ def main():
     s_p1 = Stream(p1, cid, after=p1.call('GET', f'{vtt}/state')[1]['seq'])
     expect('stream headers', (s_dm.headers.get('Content-Type'), s_dm.headers.get('Cache-Control'), s_dm.headers.get('X-Accel-Buffering')),
            ('text/event-stream', 'no-cache, no-transform', 'no'))
+    def retry_ms(s, timeout=2):
+        deadline = time.time() + timeout
+        while not s.text and time.time() < deadline:
+            time.sleep(0.02)
+        key, _, value = (s.text[0] if s.text else '').partition(':')
+        return int(value) if key == 'retry' else None
+    expect('each stream asks for a random reconnect wait (TABLE_STREAM_RETRY_MIN to _MAX, 2 to 10 s by default)',
+           all(w is not None and 2000 <= w <= 10000 for w in map(retry_ms, (s_dm, s_p2, s_p1))), True)
     status(out, 'GET', f'{vtt}/events?after=0', 404, 'opens the stream (not in the campaign)')
     status(p2, 'GET', f'{vtt}/events', 422, 'opens the stream without a seq')
 
@@ -220,6 +90,11 @@ def main():
     listed = status(p2, 'GET', f'{vtt}/scenes', 200, 'lists the scenes')
     expect('a player sees only the tavern, outside the tree', [(e['name'], e['parent_id']) for e in listed['entities']], [('Blood on the Vine', None)])
     expect('the scene is in the player\'s state', p2.call('GET', f'{vtt}/state')[1]['scene']['name'], 'Blood on the Vine')
+    now = p2.call('GET', f'{vtt}/state')[1]['seq']
+    expect('a state asked to include the latest seq does',
+           status(p2, 'GET', f'{vtt}/state?min_seq={now}', 200, 'reads the state with min_seq').get('seq', -1) >= now, True)
+    status(p2, 'GET', f'{vtt}/state?min_seq=-1', 422, 'reads the state with a negative min_seq')
+    status(dm, 'GET', f'{vtt}/state?scene={uuid.uuid4()}', 404, 'opens a scene that doesn\'t exist (checked on the primary too)')
 
     print('tokens')
     sid = tavern['id']
@@ -286,6 +161,33 @@ def main():
     got(s_p2, 'it gone', typed('token.removed', token_id=ambush['id']))
     command(dm, 409, 'gives the second spawn the first one\'s number', type='token.update', token_id=spawn2['id'], number=1)
 
+    print('start layout and reset')
+    status(p2, 'PUT', f'/vtt/scenes/{sid}/start', 403, 'saves the start layout')
+    status(out, 'PUT', f'/vtt/scenes/{sid}/start', 404, 'saves the start layout (not in the campaign)')
+    status(dm, 'POST', f'/vtt/scenes/{sid}/reset', 409, 'resets a scene with no start saved')
+    saved = status(dm, 'PUT', f'/vtt/scenes/{sid}/start', 200, 'saves the tavern as it is now as its start')
+    expect('the scene says when', saved.get('start_saved_at') is not None, True)
+    got(s_dm, 'scene.start_saved with all six tokens, the hidden one too', typed('scene.start_saved', scene_id=sid, tokens=6))
+    not_got(s_p2, 'scene.start_saved', typed('scene.start_saved'))
+    expect('players don\'t see whether a scene has a start', p2.call('GET', f'{vtt}/scenes')[1]['entities'][0].get('start_saved_at'), None)
+    command(p2, 200, 'moves Ezmerelda off her start', type='token.move', token_id=t2['id'], x=1, y=1)
+    command(dm, 200, 'moves the spawn', type='token.move', token_id=spawn['id'], x=1, y=10)
+    command(dm, 200, 'removes the second spawn', type='token.remove', token_id=spawn2['id'])
+    command(dm, 200, 'places a goblin after the start', type='token.add', kind='marker', name='Goblin', disposition='hostile', x=15, y=10)
+    status(p2, 'POST', f'/vtt/scenes/{sid}/reset', 403, 'resets the scene')
+    status(out, 'POST', f'/vtt/scenes/{sid}/reset', 404, 'resets the scene (not in the campaign)')
+    status(dm, 'POST', f'/vtt/scenes/{sid}/reset', 200, 'resets the tavern')
+    for s in (s_dm, s_p2, s_p1):
+        got(s, 'scene.reset', typed('scene.reset', scene_id=sid))
+    back = {t['id']: t for t in dm.call('GET', f'{vtt}/state')[1]['tokens']}
+    expect('the start\'s six tokens are back under their ids, the goblin gone',
+           sorted(back) == sorted([t2['id'], t1['id'], spawn['id'], spawn2['id'], ambush['id'], raven['id']]), True)
+    expect('each where it started', [(back[i]['x'], back[i]['y']) for i in (t2['id'], spawn['id'], raven['id'])],
+           [(6, 6), (9, 5), (3.5, 3.5)])
+    expect('the removed spawn came back as itself', (back[spawn2['id']]['number'], back[spawn2['id']]['name']), (2, 'Vampire Spawn'))
+    expect('the hidden one is back, still hidden from players',
+           ambush['id'] in {t['id'] for t in p2.call('GET', f'{vtt}/state')[1]['tokens']}, False)
+
     print('reconnecting replays what was missed')
     last = max(int(e['id']) for e in s_p2.seen if 'id' in e)
     s_p2.close()
@@ -320,6 +222,140 @@ def main():
     expect('the crypt goes to the trash', status(dm, 'DELETE', f'/vtt/scenes/{crypt["id"]}', 200, 'trashes the crypt'), [crypt['id']])
     expect('three scenes left', len(dm.call('GET', f'{vtt}/scenes')[1]['entities']), 3)
 
+    print('the trash')
+    status(p2, 'GET', f'{vtt}/trash', 403, 'lists the trash')
+    trash = status(dm, 'GET', f'{vtt}/trash', 200, 'lists the trash')
+    expect('the crypt is in it, with when, and how long it\'s kept',
+           ([s['name'] for s in trash['entities']], bool(trash['entities'] and trash['entities'][0].get('deleted_at')), trash.get('keep_days')),
+           (['Crypt'], True, 30))
+    status(p2, 'POST', f'/vtt/scenes/{crypt["id"]}/restore', 403, 'restores the crypt')
+    status(dm, 'POST', f'/vtt/scenes/{tavern["id"]}/restore', 404, 'restores a scene that isn\'t in the trash')
+    back = status(dm, 'POST', f'/vtt/scenes/{crypt["id"]}/restore', 200, 'restores the crypt')
+    expect('it\'s back under Barovia, with its skeleton', (back.get('parent_id'), back.get('deleted_at'),
+           [t['name'] for t in dm.call('GET', f'{vtt}/state?scene={crypt["id"]}')[1]['tokens']]),
+           (barovia['id'], None, ['Skeleton']))
+    got(s_dm, 'scene.restored', typed('scene.restored', scene_id=crypt['id']))
+    not_got(s_p2, 'scene.restored', typed('scene.restored'))
+    expect('four scenes again, the trash empty', (len(dm.call('GET', f'{vtt}/scenes')[1]['entities']),
+           dm.call('GET', f'{vtt}/trash')[1]['entities']), (4, []))
+    status(dm, 'PATCH', f'/vtt/scenes/{crypt["id"]}', 200, 'changes the crypt\'s map, grid color and reveal', {
+        'background_sources': [{'url': 'https://example.test/crypt.webp'}], 'settings': {'grid_color': '#ffffff', 'token_reveal': 'names'}})
+    crypt_now = [s for s in dm.call('GET', f'{vtt}/scenes')[1]['entities'] if s['id'] == crypt['id']][0]
+    expect('only what was sent changed', (crypt_now['background_sources'], crypt_now['settings']),
+           ([{'url': 'https://example.test/crypt.webp'}],
+            {'token_reveal': 'names', 'grid_color': '#ffffff', 'grid_opacity': 0.25, 'arrival_zone': None}))
+
+    print('who places tokens: arrival and summons')
+    vid = village['id']
+    expect('the table starts DM-placed, no player summons', p2.call('GET', f'{vtt}/state')[1].get('settings'),
+           {'arrival': 'dm', 'summons': 'dms', 'summons_per_character': 8, 'marker_health': 'cue'})
+    status(p2, 'PATCH', f'{vtt}/settings', 403, 'changes the table\'s settings', {'arrival': 'players'})
+    status(dm, 'PATCH', f'/vtt/scenes/{vid}', 200, 'gives the village a 2 × 2 arrival zone',
+           {'settings': {'arrival_zone': {'x': 1, 'y': 1, 'width': 2, 'height': 2}}})
+    status(dm, 'PATCH', f'/vtt/scenes/{vid}', 422, 'gives it a zone off the grid', {'settings': {'arrival_zone': {'x': -1, 'y': 0, 'width': 2, 'height': 2}}})
+    command(p2, 403, 'places Ezmerelda while the DM places characters', scene_id=vid, type='token.add', kind='character', character_id=ezmerelda, x=1, y=1)
+    status(dm, 'PATCH', f'{vtt}/settings', 200, 'lets players place their own and their summons, two each',
+           {'arrival': 'players', 'summons': 'players', 'summons_per_character': 2})
+    got(s_p2, 'table.updated', typed('table.updated'))
+    command(p2, 422, 'places Ezmerelda outside the arrival zone', scene_id=vid, type='token.add', kind='character', character_id=ezmerelda, x=10, y=10)
+    command(p2, 403, 'places Ezmerelda with a name', scene_id=vid, type='token.add', kind='character', character_id=ezmerelda, x=1, y=1, name='x')
+    own = command(p2, 200, 'places Ezmerelda in the zone', scene_id=vid, type='token.add', kind='character', character_id=ezmerelda, x=1, y=1).get('token', {})
+    expect('her own token, movable by her', (own.get('character_id'), own.get('can_move')), (ezmerelda, True))
+    command(p2, 403, 'places Ismark', scene_id=vid, type='token.add', kind='character', character_id=ismark, x=2, y=1)
+    wolf = command(p2, 200, 'summons a wolf for Ezmerelda', scene_id=vid, type='token.add', kind='marker', name='Wolf', controller_character_id=ezmerelda, x=5, y=5).get('token', {})
+    expect('a summon is on the party\'s side and theirs to move', (wolf.get('disposition'), wolf.get('can_move'), wolf.get('number')), ('party', True, None))
+    command(p2, 200, 'summons a second', scene_id=vid, type='token.add', kind='marker', name='Wolf', controller_character_id=ezmerelda, x=6, y=5)
+    command(p2, 409, 'summons a third (the table allows two)', scene_id=vid, type='token.add', kind='marker', name='Wolf', controller_character_id=ezmerelda, x=7, y=5)
+    command(p2, 403, 'summons one that nobody controls', scene_id=vid, type='token.add', kind='marker', name='Wolf', x=7, y=5)
+    command(p2, 403, 'summons one shown to others under another name', scene_id=vid, type='token.add', kind='marker', name='Wolf', controller_character_id=ezmerelda, player_name='Dog', x=7, y=5)
+    command(p2, 200, 'dismisses a wolf', scene_id=vid, type='token.remove', token_id=wolf['id'])
+    command(p2, 403, 'removes Ezmerelda\'s own token', scene_id=vid, type='token.remove', token_id=own['id'])
+
+    status(dm, 'PATCH', f'{vtt}/settings', 200, 'places arriving characters automatically', {'arrival': 'auto'})
+    status(dm, 'PUT', f'{vtt}/members/{members["ttrpg_user"]}/scene', 200, 'moves ttrpg_user to the crypt', {'scene_id': crypt['id']})
+    got(s_dm, 'Ismark placed in the crypt as ttrpg_user arrives', lambda e: e.get('event') == 'token.added'
+        and (e['data'] or {}).get('scene_id') == crypt['id'] and (e['data']['payload'].get('token') or {}).get('character_id') == ismark)
+    placed = command(dm, 200, 'places the party in the village', scene_id=vid, type='party.place')
+    village_tokens = {t.get('character_id'): t for t in dm.call('GET', f'{vtt}/state?scene={vid}')[1]['tokens'] if t.get('character_id')}
+    expect('Ismark joins Ezmerelda in the zone; she stays where she was', (placed.get('seq') is not None,
+           (village_tokens.get(ismark, {}).get('x'), village_tokens.get(ismark, {}).get('y')),
+           (village_tokens.get(ezmerelda, {}).get('x'), village_tokens.get(ezmerelda, {}).get('y'))),
+           (True, (2, 1), (1, 1)))
+    expect('placing the party again places nobody', command(dm, 200, 'places the party again', scene_id=vid, type='party.place').get('seq'), None)
+
+    print('hit points, effects, concentration')
+    card = status(p2, 'GET', f'{vtt}/characters/{ezmerelda}', 200, 'opens Ezmerelda\'s card')
+    expect('her own: numbers, the sheet, and she may change them',
+           (card.get('can_edit'), card.get('stats') is not None, (card.get('health') or {}).get('hp_max', 0) >= 1), (True, True, True))
+    top = card['health']['hp_max']
+    kept = got(s_dm, 'the maximum and AC kept for the token', typed('character.updated', character_id=ezmerelda))
+    expect('the DM sees her AC', kept is not None and 'armor_class' in kept['data']['payload']['health'], True)
+    other = status(p2, 'GET', f'{vtt}/characters/{ismark}', 200, 'opens Ismark\'s card')
+    expect('someone else\'s: a cue, no numbers, no sheet (party sheets are summary)',
+           (other.get('can_edit'), other.get('stats'), 'hp_current' in (other.get('health') or {})), (False, None, False))
+    status(out, 'GET', f'{vtt}/characters/{ezmerelda}', 404, 'opens a card (not in the campaign)')
+
+    def play(user, want, label, **body):
+        return command(user, want, label, scene_id=vid, **body)
+    play(p2, 403, 'damages Ismark', type='health.update', character_id=ismark, damage=1)
+    play(p2, 200, 'gets 2 temporary hit points', type='health.update', character_id=ezmerelda, hp_temp=2)
+    play(p2, 200, 'takes 3 damage', type='health.update', character_id=ezmerelda, damage=3)
+    mine = got(s_p2, 'their own numbers', lambda e: e.get('event') == 'character.updated'
+               and (e['data']['payload'].get('health') or {}).get('hp_temp') == 0
+               and (e['data']['payload'].get('health') or {}).get('hp_current') != top)
+    expect('the temporary 2 went first, then 1 hit point',
+           ((mine or {}).get('data') or {}).get('payload', {}).get('health', {}).get('hp_current'), max(top - 1, 0))
+    cue = got(s_p1, 'a cue for Ezmerelda, without numbers', typed('character.updated', character_id=ezmerelda))
+    expect('another player\'s copy has no numbers and no AC',
+           cue is not None and ('hp_current' in json.dumps(cue['data']) or 'armor_class' in json.dumps(cue['data'])), False)
+    play(p2, 200, 'undoes the damage', type='health.undo', character_id=ezmerelda)
+    undone = [t for t in p2.call('GET', f'{vtt}/state')[1]['tokens'] if t.get('character_id') == ezmerelda][0].get('health') or {}
+    expect('back to full, with the 2 temporary', (undone.get('hp_current'), undone.get('hp_temp')), (top, 2))
+
+    play(p2, 422, 'gives her a made-up condition', type='effect.add', character_id=ezmerelda, effect_kind='condition', condition='cursed')
+    play(p2, 200, 'is knocked prone', type='effect.add', character_id=ezmerelda, effect_kind='condition', condition='prone')
+    got(s_p1, 'the condition', lambda e: e.get('event') == 'character.updated'
+        and [x['name'] for x in e['data']['payload']['health']['effects']] == ['Prone'])
+    play(p2, 403, 'adds an effect only the DMs see', type='effect.add', character_id=ezmerelda, name='Secret', visibility='dms')
+    play(dm, 200, 'curses her where only DMs see', type='effect.add', character_id=ezmerelda, name='Curse of Strahd', polarity='bad', visibility='dms')
+    not_got(s_p2, 'the DM\'s curse', lambda e: 'Curse of Strahd' in json.dumps(e.get('data')))
+    play(p2, 403, 'blesses Ismark as Ismark', type='effect.add', character_id=ismark, effect_kind='spell', name='Bless',
+         source_character_id=ismark, concentration=True)
+    play(p2, 200, 'blesses Ismark as Ezmerelda, on concentration', type='effect.add', character_id=ismark, effect_kind='spell',
+         name='Bless', polarity='good', source_character_id=ezmerelda, concentration=True, duration_amount=1, duration_unit='minutes')
+    play(p2, 200, 'blesses herself too', type='effect.add', character_id=ezmerelda, effect_kind='spell', name='Bless',
+         polarity='good', source_character_id=ezmerelda, concentration=True)
+    ez = (p2.call('GET', f'{vtt}/characters/{ezmerelda}')[1].get('health') or {})
+    expect('she concentrates on Bless', ez.get('concentrating_on'), 'Bless')
+    play(p2, 200, 'starts Hex instead: Bless ends on both', type='effect.add', character_id=ismark, effect_kind='spell',
+         name='Hex', polarity='bad', source_character_id=ezmerelda, concentration=True)
+    names = lambda cid: sorted(e['name'] for e in (dm.call('GET', f'{vtt}/characters/{cid}')[1].get('health') or {}).get('effects', []))
+    expect('Ismark has only Hex, Ezmerelda her own effects', (names(ismark), names(ezmerelda)), (['Hex'], ['Curse of Strahd', 'Prone']))
+    play(p2, 200, 'drops concentration', type='concentration.drop', character_id=ezmerelda)
+    expect('Hex is gone, and so is her concentration', (names(ismark), (p2.call('GET', f'{vtt}/characters/{ezmerelda}')[1].get('health') or {}).get('concentrating_on')),
+           ([], None))
+
+    goblin = command(dm, 200, 'places a goblin in the village', scene_id=vid, type='token.add', kind='marker', name='Goblin',
+                     disposition='hostile', x=12, y=12)['token']
+    play(dm, 422, 'damages it before it has hit points', type='health.update', token_id=goblin['id'], damage=1)
+    play(dm, 200, 'gives it 7 hit points and AC 15', type='health.update', token_id=goblin['id'], hp_max=7, armor_class=15)
+    play(p2, 403, 'damages the goblin', type='health.update', token_id=goblin['id'], damage=1)
+    play(dm, 200, 'hits it for 1', type='health.update', token_id=goblin['id'], damage=1)
+    seen = [t for t in p2.call('GET', f'{vtt}/state')[1]['tokens'] if t['id'] == goblin['id']][0].get('health') or {}
+    expect('a player sees the goblin\'s cue, not its numbers or AC', (seen.get('cue'), 'hp_current' in seen, 'armor_class' in seen),
+           ('wounded', False, False))
+    status(dm, 'PATCH', f'{vtt}/settings', 200, 'hides enemies\' health from players', {'marker_health': 'hidden'})
+    seen = [t for t in p2.call('GET', f'{vtt}/state')[1]['tokens'] if t['id'] == goblin['id']][0].get('health') or {}
+    expect('now a locked bar', seen.get('cue'), 'hidden')
+    play(p2, 200, 'puts Faerie Fire on the goblin as Ezmerelda', type='effect.add', token_id=goblin['id'], effect_kind='spell',
+         name='Faerie Fire', polarity='bad', source_character_id=ezmerelda)
+    play(dm, 200, 'heals the goblin fully', type='health.update', token_id=goblin['id'], heal=100)
+    play(dm, 200, 'removes it', type='token.remove', token_id=goblin['id'])
+
+    check_encounters({'vtt': vtt, 'scene_id': vid, 'campaign_id': cid}, dm, p2, s_dm, s_p2, s_p1, ezmerelda, command,
+                     other_pod=User('ttrpg_user2', POD_A))
+    check_monsters({'vtt': vtt, 'scene_id': vid}, dm, p2, s_dm, s_p2, command)
+
     print('roles')
     status(dm, 'PATCH', f'/campaigns/{cid}/members/{members["ttrpg_user2"]}', 200, 'makes ttrpg_user2 a DM', {'role': 'dm'})
     got(s_p2, 'a reload as their new role', typed('reload'))
@@ -347,7 +383,8 @@ def main():
     as_player = [s for s in Stream.opened if s.user.name != 'ttrpg_dm' and s is not dm_stream_of_p2]
     expect('player streams that were sent tokens at all (so the next check means something)',
            sum('token.added' in s.everything() for s in as_player) >= 2, True)
-    secrets = ('Vampire Spawn', 'Ambush', 'Skeleton', 'previous_scene_id', 'player_name', 'player_disposition')
+    secrets = ('Vampire Spawn', 'Ambush', 'Skeleton', 'previous_scene_id', 'player_name', 'player_disposition', *SECRETS,
+               *MONSTER_SECRETS)
     leaked = sorted({f'{s.user.name}: {x}' for s in as_player for x in secrets if x in s.everything()})
     expect('true names or DM-only fields in a player\'s stream', leaked, [])
 
@@ -356,8 +393,8 @@ def main():
     got(s_dm, 'campaign.deleted', typed('campaign.deleted'))
     expect('the DM\'s stream ends', s_dm.ended(), True)
 
-    print('ALL AS EXPECTED' if not failures else f'{failures} unexpected')
-    return 1 if failures else 0
+    print('ALL AS EXPECTED' if not checklib.failures else f'{checklib.failures} unexpected')
+    return 1 if checklib.failures else 0
 
 
 if __name__ == '__main__':

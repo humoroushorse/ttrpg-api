@@ -1,7 +1,7 @@
 # Multi-stage Dockerfile for go_sprint service
 
 # Build stage
-FROM golang:1.24-alpine AS builder
+FROM golang:1.27.4-alpine AS builder
 
 # Install build dependencies
 RUN apk add --no-cache git make
@@ -9,11 +9,12 @@ RUN apk add --no-cache git make
 # Set working directory
 WORKDIR /workspace
 
-# Copy workspace files
-COPY go.work go.work.sum* ./
+# Build from go_sprint's own go.mod. go.work lists every Go module in ttrpg-api, and the image has
+# only these two, so workspace mode would fail; go.mod's replace finds go_auth/pkg/auth.
+ENV GOWORK=off
 
-# Copy go_auth module (dependency)
-COPY go_auth go_auth
+# Copy the go_auth/pkg/auth module (dependency)
+COPY go_auth/pkg/auth go_auth/pkg/auth
 
 # Copy go_sprint
 COPY go_sprint go_sprint
@@ -37,7 +38,7 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
     cmd/migrate/main.go
 
 # Runtime stage
-FROM alpine:3.18
+FROM alpine:3.24.4
 
 # Install runtime dependencies
 RUN apk add --no-cache \

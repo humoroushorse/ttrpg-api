@@ -12,6 +12,7 @@ from py_dnd.features.core.router import router as core_router
 from py_dnd.features.feats.router import router as feat_router
 from py_dnd.features.glossary.router import router as glossary_router
 from py_dnd.features.items.router import router as item_router
+from py_dnd.features.monsters.router import router as monster_router
 from py_dnd.features.sources.router import router as source_router
 from py_dnd.features.species.router import router as species_router
 from py_dnd.features.spells.router import router as spell_router
@@ -32,6 +33,7 @@ public_routes.include_router(spell_router, prefix="/spells", tags=["Spell"])
 public_routes.include_router(condition_router, prefix="/conditions", tags=["Condition"])
 public_routes.include_router(glossary_router, prefix="/glossary", tags=["Glossary"])
 public_routes.include_router(item_router, prefix="/items", tags=["Item"])
+public_routes.include_router(monster_router, prefix="/monsters", tags=["Monster"])
 public_routes.include_router(feat_router, prefix="/feats", tags=["Feat"])
 public_routes.include_router(species_router, prefix="/species", tags=["Species"])
 public_routes.include_router(background_router, prefix="/backgrounds", tags=["Background"])

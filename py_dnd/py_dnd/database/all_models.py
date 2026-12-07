@@ -16,6 +16,7 @@ from py_dnd.features.conditions.models import Condition  # noqa: F401
 from py_dnd.features.feats.models import Feat  # noqa: F401
 from py_dnd.features.glossary.models import GlossaryEntry  # noqa: F401
 from py_dnd.features.items.models import Item  # noqa: F401
+from py_dnd.features.monsters.models import Monster  # noqa: F401
 from py_dnd.features.sources.models import Source  # noqa: F401
 from py_dnd.features.species.models import Species  # noqa: F401
 from py_dnd.features.spells.models import Spell  # noqa: F401

@@ -1,6 +1,7 @@
 package tabletop
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 
 	api "github.com/humoroushorse/go_dnd/api/generated"
 	"github.com/humoroushorse/go_dnd/internal/access"
@@ -19,16 +21,9 @@ import (
 	"github.com/humoroushorse/go_dnd/pkg/logging"
 )
 
-const (
-	// a comment this often keeps proxies from closing an idle stream (Cloudflare gives up at 100 s)
-	heartbeat = 20 * time.Second
-	// streams end after this (plus up to maxAgeJitter) even with a longer session, so a tab re-checks
-	// its access now and then, and a deploy's reconnects spread out
-	maxAge       = 30 * time.Minute
-	maxAgeJitter = 5 * time.Minute
-	// replaying more than this means the tab is better off loading the state again
-	replayLimit = 1000
-)
+// replaying more than this means the tab is better off loading the state again. The heartbeat and the
+// stream's lifetime come from config (TABLE_STREAM_HEARTBEAT, TABLE_STREAM_MAX_AGE).
+const replayLimit = 1000
 
 // StreamVttEvents is GET /vtt/campaigns/{entity_id}/events: server-sent events for the whole campaign,
 // built for the caller. It replays what they missed from the log (from the primary), then follows the
@@ -68,6 +63,11 @@ func (h *TableRoutes) StreamVttEvents(w http.ResponseWriter, r *http.Request, id
 		return
 	}
 	viewer := NewViewer(userID, who, st.ActiveSceneID, st.MemberSceneID, characters)
+	viewer.Table = parseTableSettings(st.Settings)
+	if err := h.loadKnownCombatants(ctx, viewer, id, true); err != nil {
+		writeError(w, r, err)
+		return
+	}
 
 	// the server's read and write timeouts would cut the stream: clear them for this response only
 	rc := http.NewResponseController(w)
@@ -82,7 +82,10 @@ func (h *TableRoutes) StreamVttEvents(w http.ResponseWriter, r *http.Request, id
 	header.Set("X-Accel-Buffering", "no") // nginx ingress: don't buffer
 	w.WriteHeader(http.StatusOK)
 	s := &sse{w: w, rc: rc}
-	s.raw("retry: 3000\n\n")
+	// a random wait per stream: when a pod shuts down, its streams (about 5k at peak) come back spread
+	// over the range instead of all at once, each costing a handful of queries on the primary
+	retry := h.cfg.StreamRetryMin + rand.N(h.cfg.StreamRetryMax-h.cfg.StreamRetryMin+1)
+	s.raw(fmt.Sprintf("retry: %d\n\n", retry.Milliseconds()))
 
 	switch {
 	case after > st.LastSeq:
@@ -117,11 +120,18 @@ func (h *TableRoutes) StreamVttEvents(w http.ResponseWriter, r *http.Request, id
 				viewer.SetCharacters(rows)
 			}
 		}
-		outs, effect := viewer.Apply(e)
+		scene := viewer.Current()
+		outs, action := viewer.Apply(e)
+		// arriving wrote their rows for the new scene's fight
+		if now := viewer.Current(); !sameID(scene, now) {
+			if err := h.loadKnownCombatants(ctx, viewer, id, false); err != nil {
+				logger.Warn("table stream couldn't load the fight's known combatants", "error", err)
+			}
+		}
 		for _, o := range outs {
 			s.send(o)
 		}
-		switch effect {
+		switch action {
 		case ReloadAndClose:
 			s.send(reloadMessage("your role changed"))
 			return false
@@ -138,13 +148,14 @@ func (h *TableRoutes) StreamVttEvents(w http.ResponseWriter, r *http.Request, id
 	}
 	s.flush()
 
-	age := maxAge + rand.N(maxAgeJitter)
+	// up to a sixth longer than the max age, so a deploy's reconnects spread out
+	age := h.cfg.StreamMaxAge + rand.N(h.cfg.StreamMaxAge/6+1)
 	if expires, ok := sessionExpiry(r); ok {
 		age = min(age, time.Until(expires))
 	}
 	end := time.NewTimer(age)
 	defer end.Stop()
-	beat := time.NewTicker(heartbeat)
+	beat := time.NewTicker(h.cfg.Heartbeat)
 	defer beat.Stop()
 	for s.err == nil {
 		select {
@@ -253,4 +264,30 @@ func (s *sse) flush() {
 			s.err = err
 		}
 	}
+}
+
+// loadKnownCombatants: on connect it first records the ones visible now, so a reload or a new tab
+// remembers them.
+func (h *TableRoutes) loadKnownCombatants(ctx context.Context, v *Viewer, campaignID uuid.UUID, connecting bool) error {
+	v.KnownCombatants = map[uuid.UUID]bool{}
+	scene := v.Current()
+	if v.DM() || scene == nil {
+		return nil
+	}
+	q := db.New(h.master)
+	if connecting {
+		userID := v.UserID
+		if err := q.RecordKnownCombatants(ctx, db.RecordKnownCombatantsParams{By: userID, SceneID: *scene,
+			CampaignID: campaignID, UserID: &userID}); err != nil {
+			return err
+		}
+	}
+	ids, err := q.KnownCombatants(ctx, db.KnownCombatantsParams{UserID: v.UserID, SceneID: *scene, CampaignID: campaignID})
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		v.KnownCombatants[id] = true
+	}
+	return nil
 }

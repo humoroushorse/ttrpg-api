@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/humoroushorse/go_dnd/internal/access"
 	db "github.com/humoroushorse/go_dnd/internal/repository/tabletop"
 )
 
@@ -18,7 +19,13 @@ import (
 // caller's transaction and published after it commits.
 type Table struct {
 	hub *Hub
+	// the sheet's numbers for a character (SetCharacterStats)
+	stats StatsFunc
 }
+
+// SetCharacterStats hands the table the characters package's sheet numbers (AC, maximum hit points),
+// which it can't import. Call it at startup, before serving.
+func (t *Table) SetCharacterStats(fn StatsFunc) { t.stats = fn }
 
 // NewTable returns a Table that publishes through hub.
 func NewTable(hub *Hub) *Table { return &Table{hub: hub} }
@@ -112,14 +119,26 @@ func charactersLeaving(ctx context.Context, q *db.Queries, campaignID, by uuid.U
 	if err != nil {
 		return nil, err
 	}
-	var events []Event
+	// soft-deleted characters' tokens stay, hidden, so they stay in their fights too
+	var leaving []uuid.UUID
+	for _, tok := range tokens {
+		if tok.IsCharacter && controllers {
+			leaving = append(leaving, tok.ID)
+		}
+	}
+	events, err := tokenLeavingFight(ctx, q, campaignID, by, nil, leaving)
+	if err != nil {
+		return nil, err
+	}
 	for _, tok := range tokens {
 		sceneID := tok.SceneID
 		var d draft
 		switch {
 		case tok.IsCharacter:
-			d = draft{typ: TokenRemoved, audience: layerAudience(tok.Layer), sceneID: &sceneID,
-				payload: removePayload{TokenID: tok.ID, Layer: tok.Layer}}
+			at := access.Token{ID: tok.ID, Layer: tok.Layer, CharacterID: tok.CharacterID,
+				ControllerCharacterID: tok.ControllerCharacterID, SeenBy: tok.SeenBy}
+			d = draft{typ: TokenRemoved, audience: tokenAudience(at), sceneID: &sceneID,
+				payload: removePayload{TokenID: tok.ID, Layer: tok.Layer, Sight: sightOf(at)}}
 		case controllers:
 			row, err := q.SceneToken(ctx, db.SceneTokenParams{ID: tok.ID, CampaignID: campaignID})
 			if err != nil {
@@ -128,7 +147,7 @@ func charactersLeaving(ctx context.Context, q *db.Queries, campaignID, by uuid.U
 			record := tokenRecord(row)
 			// the foreign key clears it when the character's link goes, later in this transaction
 			record.ControllerCharacterID = nil
-			d = draft{typ: TokenUpdated, audience: layerAudience(tok.Layer), sceneID: &sceneID,
+			d = draft{typ: TokenUpdated, audience: tokenAudience(accessToken(tokenRecord(row))), sceneID: &sceneID,
 				payload: tokenPayload{Token: record}}
 		default:
 			continue
@@ -140,6 +159,28 @@ func charactersLeaving(ctx context.Context, q *db.Queries, campaignID, by uuid.U
 		events = append(events, e)
 	}
 	return events, nil
+}
+
+// CharacterAccessChanged logs, in tx, that who may edit a character changed (an editor added or
+// removed, a transfer accepted), so open streams reload their can_move facts and players get the new
+// can_move for its tokens. Logged even when the character has no tokens yet, so a token placed later
+// isn't built from stale facts. Call it before changing the editors or the owner, then Publish after
+// commit.
+func (t *Table) CharacterAccessChanged(ctx context.Context, tx pgx.Tx, campaignID, characterID, by uuid.UUID) ([]Event, error) {
+	q := db.New(tx)
+	if _, err := lock(ctx, q, campaignID, by); err != nil {
+		return nil, err
+	}
+	rows, err := q.TokensOfCharacters(ctx, db.TokensOfCharactersParams{CampaignID: campaignID, Ids: []uuid.UUID{characterID}})
+	if err != nil {
+		return nil, err
+	}
+	p := accessPayload{CharacterID: characterID, Tokens: make([]accessChangedToken, len(rows))}
+	for i, r := range rows {
+		p.Tokens[i] = accessChangedToken{ID: r.ID, SceneID: r.SceneID, Layer: r.Layer, SeenBy: r.SeenBy, IsCharacter: r.IsCharacter}
+	}
+	e, err := appendEvent(ctx, q, campaignID, by, nil, draft{typ: CharacterAccessChanged, audience: AudienceAll, payload: p})
+	return []Event{e}, err
 }
 
 // MemberUpdated logs a member's new role; their streams reload as it.

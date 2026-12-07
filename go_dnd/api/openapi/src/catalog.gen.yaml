@@ -1011,6 +1011,276 @@
         "description": "Only the fields to change (any of ItemFields).",
         "type": "object"
       },
+      "Monster": {
+        "description": "As the API returns it. ?fields= leaves the other fields out.",
+        "properties": {
+          "alignment": {
+            "nullable": true,
+            "type": "string"
+          },
+          "armor_class": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "armor_class_text": {
+            "nullable": true,
+            "type": "string"
+          },
+          "challenge_rating": {
+            "nullable": true,
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "created_by": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
+          "creature_subtypes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "creature_type": {
+            "type": "string"
+          },
+          "description": {
+            "description": "Also accepted as description_html.",
+            "type": "string"
+          },
+          "dnd_version": {
+            "type": "string"
+          },
+          "dnd_version_year": {
+            "type": "integer"
+          },
+          "hit_dice": {
+            "nullable": true,
+            "type": "string"
+          },
+          "hit_points": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "hit_points_text": {
+            "nullable": true,
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "initiative_bonus": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "initiative_score": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "is_homebrew": {
+            "type": "boolean"
+          },
+          "is_srd": {
+            "type": "boolean"
+          },
+          "is_summon": {
+            "type": "boolean"
+          },
+          "is_unearthed_arcana": {
+            "type": "boolean"
+          },
+          "marks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "passive_perception": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "proficiency_bonus": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "size": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SourceRef"
+          },
+          "source_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "stat_block": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "token_url": {
+            "nullable": true,
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "updated_by": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
+          "xp": {
+            "nullable": true,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "MonsterFields": {
+        "additionalProperties": false,
+        "description": "Every field a client writes. Unknown keys are a 422.",
+        "properties": {
+          "alignment": {
+            "nullable": true,
+            "type": "string"
+          },
+          "armor_class": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "armor_class_text": {
+            "nullable": true,
+            "type": "string"
+          },
+          "challenge_rating": {
+            "nullable": true,
+            "type": "string"
+          },
+          "creature_subtypes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "creature_type": {
+            "type": "string"
+          },
+          "description": {
+            "description": "Also accepted as description_html.",
+            "type": "string"
+          },
+          "dnd_version": {
+            "type": "string"
+          },
+          "dnd_version_year": {
+            "type": "integer"
+          },
+          "hit_dice": {
+            "nullable": true,
+            "type": "string"
+          },
+          "hit_points": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "hit_points_text": {
+            "nullable": true,
+            "type": "string"
+          },
+          "initiative_bonus": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "initiative_score": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "is_homebrew": {
+            "type": "boolean"
+          },
+          "is_srd": {
+            "type": "boolean"
+          },
+          "is_summon": {
+            "type": "boolean"
+          },
+          "is_unearthed_arcana": {
+            "type": "boolean"
+          },
+          "marks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "passive_perception": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "proficiency_bonus": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "size": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "source_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "stat_block": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "token_url": {
+            "nullable": true,
+            "type": "string"
+          },
+          "xp": {
+            "nullable": true,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source_id",
+          "slug",
+          "name",
+          "dnd_version",
+          "dnd_version_year",
+          "description",
+          "creature_type"
+        ],
+        "type": "object"
+      },
+      "MonsterPatch": {
+        "additionalProperties": true,
+        "description": "Only the fields to change (any of MonsterFields).",
+        "type": "object"
+      },
       "Species": {
         "description": "As the API returns it. ?fields= leaves the other fields out.",
         "properties": {
@@ -3362,6 +3632,343 @@
         ]
       }
     },
+    "/api/v1/monsters": {
+      "post": {
+        "operationId": "createMonster",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MonsterFields"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Monster"
+                }
+              }
+            },
+            "description": "As stored"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Create; a (source, slug) that's taken is a 409",
+        "tags": [
+          "Monster"
+        ]
+      }
+    },
+    "/api/v1/monsters/bulk": {
+      "post": {
+        "operationId": "bulkLoadMonsters",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkLoadResponse"
+                }
+              }
+            },
+            "description": "What happened to each row"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Create or update from a file (an ETL _all.json), keyed on (source, slug); all or nothing",
+        "tags": [
+          "Monster"
+        ]
+      }
+    },
+    "/api/v1/monsters/query": {
+      "get": {
+        "operationId": "queryMonsters",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Name"
+          },
+          {
+            "$ref": "#/components/parameters/Filter"
+          },
+          {
+            "$ref": "#/components/parameters/Sort"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Offset"
+          },
+          {
+            "$ref": "#/components/parameters/Fields"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/GenericListResponse"
+                    },
+                    {
+                      "properties": {
+                        "entities": {
+                          "items": {
+                            "$ref": "#/components/schemas/Monster"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A page (fields left out by ?fields= are absent)"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "By name then newest edition, after sort",
+        "tags": [
+          "Monster"
+        ]
+      }
+    },
+    "/api/v1/monsters/{entity_id}": {
+      "delete": {
+        "operationId": "deleteMonster",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "format": "uuid",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The id"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Soft delete. Returns the id",
+        "tags": [
+          "Monster"
+        ]
+      },
+      "get": {
+        "operationId": "readMonster",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Fields"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Monster"
+                }
+              }
+            },
+            "description": "One entry"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "tags": [
+          "Monster"
+        ]
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/EntityId"
+        }
+      ],
+      "patch": {
+        "operationId": "updateMonster",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MonsterPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Monster"
+                }
+              }
+            },
+            "description": "As stored"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Change some fields; null clears an optional field",
+        "tags": [
+          "Monster"
+        ]
+      },
+      "put": {
+        "operationId": "replaceMonster",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MonsterFields"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Monster"
+                }
+              }
+            },
+            "description": "As stored"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Replace; fields left out go back to their defaults",
+        "tags": [
+          "Monster"
+        ]
+      }
+    },
+    "/api/v1/monsters/{source_slug}/{slug}": {
+      "get": {
+        "operationId": "readMonsterBySlugs",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Fields"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Monster"
+                }
+              }
+            },
+            "description": "One entry"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "One entry by its source's slug and its own (phb_2024/blinded)",
+        "tags": [
+          "Monster"
+        ]
+      }
+    },
     "/api/v1/species": {
       "post": {
         "operationId": "createSpecies",
@@ -4061,6 +4668,9 @@
     },
     {
       "name": "Item"
+    },
+    {
+      "name": "Monster"
     }
   ]
 }

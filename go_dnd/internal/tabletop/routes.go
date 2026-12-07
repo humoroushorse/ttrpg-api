@@ -15,6 +15,7 @@ import (
 	"github.com/humoroushorse/go_dnd/internal/httpx"
 	"github.com/humoroushorse/go_dnd/internal/identity"
 	db "github.com/humoroushorse/go_dnd/internal/repository/tabletop"
+	"github.com/humoroushorse/go_dnd/pkg/config"
 )
 
 // TableRoutes serves /api/v1/vtt.
@@ -23,12 +24,13 @@ type TableRoutes struct {
 	users           *identity.Resolver
 	table           *Table
 	pings           *pingLimiter
+	cfg             config.TabletopConfig
 }
 
 // NewRoutes reads from replica, writes through master, and publishes through table.
-func NewRoutes(master, replica *pgxpool.Pool, users *identity.Resolver, table *Table) *TableRoutes {
-	return &TableRoutes{master: master, replica: replica, users: users, table: table,
-		pings: &pingLimiter{buckets: map[uuid.UUID]*bucket{}}}
+func NewRoutes(master, replica *pgxpool.Pool, users *identity.Resolver, table *Table, cfg config.TabletopConfig) *TableRoutes {
+	return &TableRoutes{master: master, replica: replica, users: users, table: table, cfg: cfg,
+		pings: &pingLimiter{buckets: map[uuid.UUID]*bucket{}, burst: float64(cfg.PingBurst), perSec: float64(cfg.PingsPerSecond)}}
 }
 
 // require is who the caller is to the campaign, or the error when they may not take the action.
@@ -109,17 +111,14 @@ func (h *TableRoutes) write(ctx context.Context, campaignID uuid.UUID, a access.
 type pingLimiter struct {
 	mu      sync.Mutex
 	buckets map[uuid.UUID]*bucket
+	// TABLE_PING_BURST, TABLE_PINGS_PER_SECOND
+	burst, perSec float64
 }
 
 type bucket struct {
 	tokens float64
 	at     time.Time
 }
-
-const (
-	pingBurst  = 10
-	pingPerSec = 5
-)
 
 func (l *pingLimiter) allow(userID uuid.UUID, now time.Time) bool {
 	l.mu.Lock()
@@ -133,10 +132,10 @@ func (l *pingLimiter) allow(userID uuid.UUID, now time.Time) bool {
 	}
 	b := l.buckets[userID]
 	if b == nil {
-		b = &bucket{tokens: pingBurst, at: now}
+		b = &bucket{tokens: l.burst, at: now}
 		l.buckets[userID] = b
 	}
-	b.tokens = min(pingBurst, b.tokens+now.Sub(b.at).Seconds()*pingPerSec)
+	b.tokens = min(l.burst, b.tokens+now.Sub(b.at).Seconds()*l.perSec)
 	b.at = now
 	if b.tokens < 1 {
 		return false

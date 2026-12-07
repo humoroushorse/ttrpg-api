@@ -16,7 +16,7 @@ type ErrorResponse struct {
 func respondJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(body)
+	_ = json.NewEncoder(w).Encode(body) // the status is sent; a failed write means the client left
 }
 
 func respondError(w http.ResponseWriter, r *http.Request, status int, code, msg string) {

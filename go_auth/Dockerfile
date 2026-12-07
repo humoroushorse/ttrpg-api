@@ -1,7 +1,7 @@
 # Multi-stage Dockerfile for go_auth service
 
 # Build stage
-FROM golang:1.23-alpine AS builder
+FROM golang:1.27.4-alpine AS builder
 
 # Install build dependencies
 RUN apk add --no-cache git make
@@ -25,7 +25,7 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
     cmd/server/main.go
 
 # Runtime stage
-FROM alpine:3.18
+FROM alpine:3.24.4
 
 # Install runtime dependencies
 RUN apk add --no-cache \
