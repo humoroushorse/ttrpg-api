@@ -88,6 +88,8 @@ class Spell(MixinVttSpell, MixinBookeeping, MixinSoftDelete, DndSchemaBase):
     difficulty_class_type: Mapped[str | None] = mapped_column(default=None, nullable=True)
     stat_blocks: Mapped[list[dict[str, Any]] | None] = mapped_column(default=None)
     is_homebrew: Mapped[bool] = mapped_column(server_default="false", nullable=False)
+    # versions of one spell share it (bigbys-hand, bigby-s-hand); see version_key_of
+    version_key: Mapped[str] = mapped_column(nullable=False, index=True)
     # relationships
     # joined: every read returns the source, and an async session can't lazy-load it later
     source: Mapped[Source] = relationship(Source, lazy="joined", innerjoin=True)

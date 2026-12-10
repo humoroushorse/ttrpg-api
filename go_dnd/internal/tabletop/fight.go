@@ -52,8 +52,8 @@ func (c *command) loadFight() (*fight, error) {
 func combatantFromRow(r db.CombatantsRow) db.DndVttCombatant {
 	return db.DndVttCombatant{ID: r.ID, EncounterID: r.EncounterID, TokenID: r.TokenID, Initiative: r.Initiative,
 		InitiativeBonus: r.InitiativeBonus, Roll: r.Roll, Sort: r.Sort, ReactionUsed: r.ReactionUsed,
-		HiddenSnapshot: r.HiddenSnapshot, CreatedAt: r.CreatedAt, CreatedBy: r.CreatedBy, UpdatedAt: r.UpdatedAt,
-		UpdatedBy: r.UpdatedBy}
+		HiddenSnapshot: r.HiddenSnapshot, MovedAway: r.MovedAway, CreatedAt: r.CreatedAt, CreatedBy: r.CreatedBy,
+		UpdatedAt: r.UpdatedAt, UpdatedBy: r.UpdatedBy}
 }
 
 func (c *command) requireFight() (*fight, error) {
@@ -76,6 +76,17 @@ func (f *fight) slots() []Slot {
 	out := make([]Slot, len(f.combatants))
 	for i, cb := range f.combatants {
 		out[i] = Slot{ID: cb.ID, Sort: cb.Sort}
+	}
+	return out
+}
+
+// turnSlots: the order turns go round, without those moved to Away.
+func (f *fight) turnSlots() []Slot {
+	out := make([]Slot, 0, len(f.combatants))
+	for _, cb := range f.combatants {
+		if !cb.MovedAway {
+			out = append(out, Slot{ID: cb.ID, Sort: cb.Sort})
+		}
 	}
 	return out
 }
@@ -192,7 +203,7 @@ func (c *command) writeCombatant(f *fight, i int) error {
 	cb := f.combatants[i]
 	row, err := c.q.UpdateCombatant(c.ctx, db.UpdateCombatantParams{ID: cb.ID, EncounterID: cb.EncounterID,
 		Initiative: cb.Initiative, InitiativeBonus: cb.InitiativeBonus, Roll: cb.Roll, ReactionUsed: cb.ReactionUsed,
-		HiddenSnapshot: cb.HiddenSnapshot, By: c.userID})
+		HiddenSnapshot: cb.HiddenSnapshot, MovedAway: cb.MovedAway, By: c.userID})
 	if err == nil {
 		row.Sort = cb.Sort // the order is written by saveOrder
 		f.combatants[i] = row

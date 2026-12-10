@@ -49,11 +49,7 @@ paths:
         `source` (source slugs) and `classes` (class slugs whose spell list has the spell).
       parameters:
       - $ref: '#/components/parameters/Name'
-      - name: versions_of
-        in: query
-        description: A slug; every printing of that spell across sources and editions. Hyphens are
-          ignored, so bigbys-hand (2014) also finds bigby-s-hand (2024).
-        schema: {type: string}
+      - $ref: '#/components/parameters/VersionsOf'
       - $ref: '#/components/parameters/Filter'
       - $ref: '#/components/parameters/Sort'
       - $ref: '#/components/parameters/Limit'
@@ -173,6 +169,35 @@ paths:
               schema: {type: string, format: uuid}
         '401': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
+  /api/v1/spells/versions/{slug}:
+    get:
+      tags: [Spells]
+      operationId: readSpellVersions
+      summary: The version to show (?source=, ?edition=; else official, then newest) and every version
+      parameters:
+      - name: slug
+        in: path
+        required: true
+        schema: {type: string}
+      - $ref: '#/components/parameters/VersionSource'
+      - $ref: '#/components/parameters/VersionEdition'
+      responses:
+        '200':
+          description: The version and every version of it
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [entry, versions]
+                properties:
+                  entry:
+                    $ref: '#/components/schemas/Spell'
+                  versions:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CatalogVersion'
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
   /api/v1/spells/{source_slug}/{slug}:
     get:
       tags: [Spells]
@@ -227,6 +252,7 @@ components:
         is_ritual: {type: boolean, default: false}
         is_unearthed_arcana: {type: boolean, default: false}
         is_homebrew: {type: boolean, default: false}
+        version_key: {type: string, description: "Versions of one spell share it. Left out, it's the slug without hyphens."}
         casting_time: {type: string}
         range: {type: string}
         has_verbal_component: {type: boolean, default: false}
@@ -269,6 +295,7 @@ components:
         is_ritual: {type: boolean}
         is_unearthed_arcana: {type: boolean}
         is_homebrew: {type: boolean}
+        version_key: {type: string}
         casting_time: {type: string}
         range: {type: string}
         has_verbal_component: {type: boolean}

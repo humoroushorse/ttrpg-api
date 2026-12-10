@@ -47,6 +47,9 @@ type Column struct {
 	Kind Kind
 	// NoSort rejects ?sort= on this column.
 	NoSort bool
+	// SortSQL is what ?sort= orders by when it isn't SQL (a challenge rating as a number); one expression,
+	// since the direction is added after it.
+	SortSQL string
 	// SetType is the SQL element type set values are sent as ("text" by default, "int").
 	SetType string
 	// SetCondition replaces `SQL = ANY(values)` for set columns that need a join or a subquery.
@@ -144,11 +147,15 @@ func Parse(columns Columns, filterJSON, sortJSON string, args *Args) (Query, err
 			if !ok || column.NoSort {
 				return q, httpx.Unprocessable("Can't sort on '%s'. Sortable: %s", item.ColID, strings.Join(columns.names(true), ", "))
 			}
+			by := column.SQL
+			if column.SortSQL != "" {
+				by = column.SortSQL
+			}
 			switch item.Sort {
 			case "asc":
-				q.OrderBy = append(q.OrderBy, column.SQL+" ASC NULLS LAST")
+				q.OrderBy = append(q.OrderBy, by+" ASC NULLS LAST")
 			case "desc":
-				q.OrderBy = append(q.OrderBy, column.SQL+" DESC NULLS LAST")
+				q.OrderBy = append(q.OrderBy, by+" DESC NULLS LAST")
 			default:
 				return q, httpx.Unprocessable("?sort= is invalid: %d.sort must be 'asc' or 'desc'", i)
 			}

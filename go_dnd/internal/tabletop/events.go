@@ -103,6 +103,8 @@ type TokenRecord struct {
 	// hit points, effects and the rest: a character's (once anyone changed them or opened its card) or
 	// a marker's own
 	Play *PlayState `json:"play,omitempty"`
+	// the scenes the players of its character are on (away.go); null: it never looks away
+	PlayersAt []uuid.UUID `json:"players_at"`
 }
 
 func tokenRecord(r db.SceneTokenRow) TokenRecord {
@@ -110,7 +112,7 @@ func tokenRecord(r db.SceneTokenRow) TokenRecord {
 		ControllerCharacterID: r.ControllerCharacterID, Name: r.Name, CharacterName: r.CharacterName,
 		PlayerName: r.PlayerName, Number: r.Number, Disposition: r.Disposition, PlayerDisposition: r.PlayerDisposition,
 		ImageURL: r.ImageUrl, CharacterPortrait: r.CharacterPortrait, X: r.X, Y: r.Y, SizeCells: r.SizeCells, Layer: r.Layer,
-		SeenBy: r.SeenBy, MonsterID: r.MonsterID}
+		SeenBy: r.SeenBy, MonsterID: r.MonsterID, PlayersAt: r.PlayersAt}
 	switch {
 	// hp_temp is NOT NULL in the table, so it's null here only when the character has no state row
 	case r.CharacterID != nil && r.HpTemp != nil:
@@ -209,6 +211,9 @@ type (
 		Layer       string    `json:"layer"`
 		SeenBy      string    `json:"seen_by,omitempty"`
 		IsCharacter bool      `json:"is_character"`
+		// a token hidden from players: what a player who now plays it is sent (token.added). Absent in
+		// events logged before it was added
+		Record *TokenRecord `json:"record,omitempty"`
 	}
 	canMoveChange struct {
 		TokenID uuid.UUID `json:"token_id"`

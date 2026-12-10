@@ -34,6 +34,7 @@ func columns(own ...table.Col) []table.Col {
 		{Name: "is_homebrew", Type: table.Bool, Grid: grid.Boolean},
 		{Name: "marks", Type: table.TextArray},
 		{Name: "description", Type: table.Text, Required: true, Aliases: []string{"description_html"}, Grid: grid.Text},
+		catalog.VersionKey,
 	}
 	cols = append(cols, own...)
 	return append(cols,

@@ -161,7 +161,7 @@ func checkEntry(ctx context.Context, q *db.Queries, st charState, category strin
 		return err
 	}
 	ok, why := st.rules.Allows(rules.Entry{Category: category, Year: int(e.DndVersionYear), UnearthedArcana: e.IsUnearthedArcana,
-		SourceSlug: e.SourceSlug, BaseEditionHasIt: e.BaseHasSlug})
+		SourceSlug: e.SourceSlug, BaseEditionHasIt: e.BaseHasVersion})
 	switch {
 	case ok:
 		return nil
@@ -198,7 +198,7 @@ func Violations(ctx context.Context, q *db.Queries, characterID uuid.UUID, ruleS
 			continue
 		}
 		ok, why := ruleSet.Allows(rules.Entry{Category: p.Category, Year: int(p.DndVersionYear), UnearthedArcana: p.IsUnearthedArcana,
-			SourceSlug: p.SourceSlug, BaseEditionHasIt: p.BaseHasSlug})
+			SourceSlug: p.SourceSlug, BaseEditionHasIt: p.BaseHasVersion})
 		if !ok {
 			issues = append(issues, Issue{Category: p.Category, ID: p.RefID, Name: p.Name, Reason: why})
 		}

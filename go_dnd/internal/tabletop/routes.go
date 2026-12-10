@@ -24,13 +24,15 @@ type TableRoutes struct {
 	users           *identity.Resolver
 	table           *Table
 	pings           *pingLimiter
+	measureDrags    *pingLimiter
 	cfg             config.TabletopConfig
 }
 
 // NewRoutes reads from replica, writes through master, and publishes through table.
 func NewRoutes(master, replica *pgxpool.Pool, users *identity.Resolver, table *Table, cfg config.TabletopConfig) *TableRoutes {
 	return &TableRoutes{master: master, replica: replica, users: users, table: table, cfg: cfg,
-		pings: &pingLimiter{buckets: map[uuid.UUID]*bucket{}, burst: float64(cfg.PingBurst), perSec: float64(cfg.PingsPerSecond)}}
+		pings:        &pingLimiter{buckets: map[uuid.UUID]*bucket{}, burst: float64(cfg.PingBurst), perSec: float64(cfg.PingsPerSecond)},
+		measureDrags: &pingLimiter{buckets: map[uuid.UUID]*bucket{}, burst: measureDragBurst, perSec: measureDragsPerSecond}}
 }
 
 // require is who the caller is to the campaign, or the error when they may not take the action.

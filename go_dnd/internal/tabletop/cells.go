@@ -41,22 +41,52 @@ func (o *occupancy) free(x, y, size int) bool {
 	return true
 }
 
-// spot is where a new token of size whole cells goes: the free spot nearest the zone's middle, inside
-// the zone (cut to the scene) if one fits, else anywhere on the scene. Without a zone, nearest the
-// scene's middle. False when the scene has no room. A full scan: a 500 × 500 scene is 250k cells, a few
-// milliseconds, and the usual 30 × 30 a few microseconds.
+// spot is spotIn for a rectangular zone (nil: none).
 func (o *occupancy) spot(zone *CellRect, size int) (int, int, bool) {
-	size = max(size, 1)
-	area := CellRect{Width: o.width, Height: o.height}
+	var runs []CellRun
 	if zone != nil {
-		x0, y0 := max(zone.X, 0), max(zone.Y, 0)
-		x1, y1 := min(zone.X+zone.Width, o.width), min(zone.Y+zone.Height, o.height)
-		if x1 > x0 && y1 > y0 {
-			area = CellRect{X: x0, Y: y0, Width: x1 - x0, Height: y1 - y0}
+		for y := zone.Y; y < zone.Y+zone.Height; y++ {
+			runs = append(runs, CellRun{int32(y), int32(zone.X), int32(zone.X + zone.Width - 1)})
 		}
 	}
-	mx, my := float64(area.X)+float64(area.Width)/2, float64(area.Y)+float64(area.Height)/2
-	if x, y, ok := o.nearestIn(area, mx, my, size); ok {
+	return o.spotIn(runs, size)
+}
+
+// spotIn is where a new token of size whole cells goes: the free spot nearest the middle of the zone's cells on
+// the scene, its whole footprint inside them, if one fits, else nearest that middle anywhere on the scene. Without
+// a zone (or none of it on the scene), nearest the scene's middle. False when the scene has no room. A full scan:
+// a 500 × 500 scene is 250k cells, a few milliseconds, and the usual 30 × 30 a few microseconds.
+func (o *occupancy) spotIn(zone []CellRun, size int) (int, int, bool) {
+	size = max(size, 1)
+	in := make([]bool, o.width*o.height)
+	box := CellRect{X: o.width, Y: o.height}
+	right, bottom, onScene := -1, -1, false
+	for _, r := range zone {
+		y := int(r[0])
+		if y < 0 || y >= o.height {
+			continue
+		}
+		for x := max(int(r[1]), 0); x <= min(int(r[2]), o.width-1); x++ {
+			in[y*o.width+x], onScene = true, true
+			box.X, box.Y, right, bottom = min(box.X, x), min(box.Y, y), max(right, x), max(bottom, y)
+		}
+	}
+	if !onScene {
+		return o.nearest(float64(o.width)/2, float64(o.height)/2, size)
+	}
+	box.Width, box.Height = right-box.X+1, bottom-box.Y+1
+	mx, my := float64(box.X)+float64(box.Width)/2, float64(box.Y)+float64(box.Height)/2
+	inside := func(x, y int) bool {
+		for cy := y; cy < y+size; cy++ {
+			for cx := x; cx < x+size; cx++ {
+				if !in[cy*o.width+cx] {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	if x, y, ok := o.nearestWhere(box, mx, my, size, inside); ok {
 		return x, y, true
 	}
 	return o.nearest(mx, my, size)
@@ -68,10 +98,15 @@ func (o *occupancy) nearest(mx, my float64, size int) (int, int, bool) {
 }
 
 func (o *occupancy) nearestIn(r CellRect, mx, my float64, size int) (int, int, bool) {
+	return o.nearestWhere(r, mx, my, size, nil)
+}
+
+// nearestWhere: nearestIn, among the spots ok allows (nil: all).
+func (o *occupancy) nearestWhere(r CellRect, mx, my float64, size int, ok func(x, y int) bool) (int, int, bool) {
 	bx, by, bd, found := 0, 0, math.Inf(1), false
 	for y := r.Y; y+size <= r.Y+r.Height; y++ {
 		for x := r.X; x+size <= r.X+r.Width; x++ {
-			if !o.free(x, y, size) {
+			if !o.free(x, y, size) || (ok != nil && !ok(x, y)) {
 				continue
 			}
 			// ties go to the first, top-left to bottom-right

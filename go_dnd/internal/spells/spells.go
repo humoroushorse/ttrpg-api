@@ -1,5 +1,5 @@
-// Package spells serves /api/v1/spells: the catalog routes, plus versions_of, the classes filter,
-// the VTT block, and the original GET "" list.
+// Package spells serves /api/v1/spells: the catalog routes, plus the classes filter, the VTT block,
+// and the original GET "" list.
 package spells
 
 import (
@@ -86,6 +86,7 @@ var Table = (&table.Table{
 		{Name: "difficulty_class_type", Type: table.Text, Nullable: true, Grid: grid.Set},
 		{Name: "stat_blocks", Type: table.JSON, Shape: "array", Nullable: true, Default: []any{}},
 		{Name: "is_homebrew", Type: table.Bool, Grid: grid.Boolean},
+		catalog.VersionKey,
 		{Name: "vtt", Type: table.JSON, Shape: "object", Required: true, Check: checkVTT},
 		{Name: "activation_cost", Type: table.Text, Nullable: true, Server: true},
 		{Name: "activation_amount", Type: table.Int, Nullable: true, Server: true},
@@ -114,11 +115,6 @@ WHERE sc.spell_id = t.id AND c.deleted_at IS NULL AND c.slug = ANY(%s::text[]))`
 
 var entity = catalog.Entity{Table: Table}
 
-// Every printing of a spell: slugs equal once hyphens are removed (bigbys-hand, bigby-s-hand).
-func versionsOf(arg func(any) string, slug string) string {
-	return fmt.Sprintf("replace(t.slug, '-', '') = replace(%s, '-', '')", arg(slug))
-}
-
 // SpellRoutes serves the spell routes.
 type SpellRoutes struct{ c *catalog.Handler }
 
@@ -132,9 +128,13 @@ func (h *SpellRoutes) ListSpells(w http.ResponseWriter, r *http.Request, p api.L
 
 // QuerySpells is GET /spells/query.
 func (h *SpellRoutes) QuerySpells(w http.ResponseWriter, r *http.Request, p api.QuerySpellsParams) {
-	h.c.Query(w, r, entity,
-		catalog.Params{Name: p.Name, Fields: p.Fields, Filter: p.Filter, Sort: p.Sort, Limit: p.Limit, Offset: p.Offset},
-		catalog.Condition{Name: "versions_of", Value: p.VersionsOf, Where: versionsOf})
+	h.c.Query(w, r, entity, catalog.Params{Name: p.Name, Fields: p.Fields, Filter: p.Filter, Sort: p.Sort,
+		VersionsOf: p.VersionsOf, Limit: p.Limit, Offset: p.Offset})
+}
+
+// ReadSpellVersions is GET /spells/versions/{slug}.
+func (h *SpellRoutes) ReadSpellVersions(w http.ResponseWriter, r *http.Request, slug string, p api.ReadSpellVersionsParams) {
+	h.c.Versions(w, r, entity, slug, p.Source, p.Edition)
 }
 
 // ReadSpell is GET /spells/{entity_id}.

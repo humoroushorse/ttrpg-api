@@ -216,44 +216,105 @@ func TestCharacterAccessChanged(t *testing.T) {
 	raven := uuid.New()
 	inCrypt := uuid.New()
 	hidden := uuid.New()
-	changed := event(1, CharacterAccessChanged, AudienceAll, nil, accessPayload{CharacterID: ezmerelda, Tokens: []accessChangedToken{
-		{ID: hers, SceneID: tavern, Layer: "tokens", IsCharacter: true},
-		{ID: raven, SceneID: tavern, Layer: "tokens"},
-		{ID: inCrypt, SceneID: crypt, Layer: "tokens", IsCharacter: true},
-		{ID: hidden, SceneID: tavern, Layer: "dm", IsCharacter: true},
-	}})
+	hiddenRecord := TokenRecord{ID: hidden, SceneID: tavern, Kind: "character", CharacterID: ptr(ezmerelda),
+		CharacterName: ptr("Ezmerelda"), Disposition: "friendly", Layer: "dm", SizeCells: 1}
+	tokens := func(record *TokenRecord) []accessChangedToken {
+		return []accessChangedToken{
+			{ID: hers, SceneID: tavern, Layer: "tokens", IsCharacter: true},
+			{ID: raven, SceneID: tavern, Layer: "tokens"},
+			{ID: inCrypt, SceneID: crypt, Layer: "tokens", IsCharacter: true},
+			{ID: hidden, SceneID: tavern, Layer: "dm", IsCharacter: true, Record: record},
+		}
+	}
+	changed := event(1, CharacterAccessChanged, AudienceAll, nil, accessPayload{CharacterID: ezmerelda, Tokens: tokens(&hiddenRecord)})
+	nowEditor := []db.CampaignCharacterEditorsRow{{CharacterID: ezmerelda, OwnerID: playerID, Editor: true}, {CharacterID: ireena, OwnerID: otherID}}
+	transferred := []db.CampaignCharacterEditorsRow{{CharacterID: ezmerelda, OwnerID: otherID}}
+	types := func(outs []Outgoing) []string {
+		out := make([]string, len(outs))
+		for i, o := range outs {
+			out[i] = o.Type
+		}
+		return out
+	}
+	lastHasTheSeq := func(t *testing.T, outs []Outgoing) {
+		t.Helper()
+		for i, o := range outs {
+			want := int64(0)
+			if i == len(outs)-1 {
+				want = 1
+			}
+			if o.Seq != want || o.Data.Seq != want {
+				t.Errorf("%s (message %d of %d) has seq %d, want %d", o.Type, i+1, len(outs), o.Seq, want)
+			}
+		}
+	}
 
 	// ireena's player was just made an editor of ezmerelda; their stream reloaded the facts
 	other := viewerFor(otherID, access.Player, ptr(tavern), nil)
 	if !other.NeedsCharacters(changed) {
 		t.Fatal("a player's stream should reload its can_move facts")
 	}
-	other.SetCharacters([]db.CampaignCharacterEditorsRow{{CharacterID: ezmerelda, OwnerID: playerID, Editor: true}, {CharacterID: ireena, OwnerID: otherID}})
+	other.SetCharacters(nowEditor)
 	outs, effect := other.Apply(changed)
 	got := sent(t, outs)
-	if effect != Continue || len(outs) != 1 || outs[0].Type != TokenCanMove {
-		t.Fatalf("want one token.can_move, got %s", got)
+	if effect != Continue || strings.Join(types(outs), ",") != TokenAdded+","+TokenCanMove {
+		t.Fatalf("want token.added then token.can_move, got %s", got)
 	}
-	// the one on the DM layer too: a token is never hidden from whoever plays it
-	for _, want := range []uuid.UUID{hers, raven, hidden} {
+	lastHasTheSeq(t, outs)
+	// the DM-layer one arrives whole: a token is never hidden from whoever plays it
+	if !strings.Contains(got, `"id":"`+hidden.String()+`"`) || !strings.Contains(got, `"name":"Ezmerelda"`) {
+		t.Errorf("the hidden token should arrive with what's drawn: %s", got)
+	}
+	for _, want := range []uuid.UUID{hers, raven} {
 		if !strings.Contains(got, `{"token_id":"`+want.String()+`","can_move":true}`) {
 			t.Errorf("%s should now be movable: %s", want, got)
 		}
 	}
-	if strings.Contains(got, inCrypt.String()) {
-		t.Errorf("%s isn't on their scene, so it isn't sent: %s", inCrypt, got)
+	if strings.Contains(got, `{"token_id":"`+hidden.String()+`"`) || strings.Contains(got, inCrypt.String()) {
+		t.Errorf("no can_move for the arriving token, nor for one on another scene: %s", got)
 	}
 
-	// the owner, removed as owner by a transfer: no longer movable, and the DM-layer one no longer theirs to see
+	// the owner, removed as owner by a transfer: no longer movable, and the DM-layer one goes
 	player := viewerFor(playerID, access.Player, ptr(tavern), nil)
-	player.SetCharacters([]db.CampaignCharacterEditorsRow{{CharacterID: ezmerelda, OwnerID: otherID}})
+	player.SetCharacters(transferred)
 	outs, _ = player.Apply(changed)
 	got = sent(t, outs)
+	if strings.Join(types(outs), ",") != TokenRemoved+","+TokenCanMove {
+		t.Fatalf("want token.removed then token.can_move, got %s", got)
+	}
+	lastHasTheSeq(t, outs)
+	if !strings.Contains(got, `"payload":{"token_id":"`+hidden.String()+`"}`) {
+		t.Errorf("the old owner should lose the DM-layer one: %s", got)
+	}
 	if !strings.Contains(got, `{"token_id":"`+hers.String()+`","can_move":false}`) {
 		t.Errorf("after the transfer the old owner can't move her: %s", got)
 	}
-	if strings.Contains(got, hidden.String()) {
-		t.Errorf("the old owner no longer plays the DM-layer one, so it isn't sent: %s", got)
+
+	// only a removal: it carries the seq itself
+	onlyHidden := event(1, CharacterAccessChanged, AudienceAll, nil, accessPayload{CharacterID: ezmerelda,
+		Tokens: []accessChangedToken{{ID: hidden, SceneID: tavern, Layer: "dm", IsCharacter: true, Record: &hiddenRecord}}})
+	player = viewerFor(playerID, access.Player, ptr(tavern), nil)
+	player.SetCharacters(transferred)
+	outs, _ = player.Apply(onlyHidden)
+	if len(outs) != 1 || outs[0].Type != TokenRemoved {
+		t.Fatalf("want one token.removed, got %s", sent(t, outs))
+	}
+	lastHasTheSeq(t, outs)
+
+	// an event logged before it carried records: as before, only can_move
+	old := event(1, CharacterAccessChanged, AudienceAll, nil, accessPayload{CharacterID: ezmerelda, Tokens: tokens(nil)})
+	other = viewerFor(otherID, access.Player, ptr(tavern), nil)
+	other.SetCharacters(nowEditor)
+	outs, _ = other.Apply(old)
+	if got = sent(t, outs); len(outs) != 1 || outs[0].Type != TokenCanMove {
+		t.Fatalf("want one token.can_move for an old event, got %s", got)
+	}
+
+	// the reload failed: the facts didn't change, so nothing arrives or goes
+	other = viewerFor(otherID, access.Player, ptr(tavern), nil)
+	outs, _ = other.Apply(changed)
+	if got = sent(t, outs); len(outs) != 1 || outs[0].Type != TokenCanMove || strings.Contains(got, hidden.String()) {
+		t.Fatalf("without a reload, want only can_move for what it sees, got %s", got)
 	}
 
 	// DMs move everything: nothing to reload, nothing sent

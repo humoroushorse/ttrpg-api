@@ -22,6 +22,7 @@ from pydantic import (
     model_validator,
 )
 
+from py_dnd.features.catalog.versions import fill_version_key
 from py_dnd.features.sources.schemas import SourceRef
 from py_dnd.features.spells.vtt_models import VttSpellFields
 from py_dnd.shared import enums as shared_enums
@@ -174,8 +175,19 @@ class SpellFields(MixinVttSpell):
     )
     is_unearthed_arcana: bool = Field(default=False, title="Is Unearthed Arcana")
     is_homebrew: bool = Field(default=False, title="Is Homebrew")
+    version_key: str = Field(
+        default="",
+        title="Version Key",
+        description="Versions of one spell share it. Left out, it's the slug without hyphens; set it to tie a "
+        "renamed reprint to its original.",
+    )
 
     _dc_text = field_validator("difficulty_class_saving_throw", mode="before")(_dc_as_text)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _default_version_key(cls, data: Any) -> Any:
+        return fill_version_key(data)
 
 
 # Writable columns, for updates and the bulk upload's change check
@@ -257,6 +269,7 @@ class SpellPatchInput(BaseModel):
     stat_blocks: list[dict[str, Any]] | None = None
     is_unearthed_arcana: bool | None = None
     is_homebrew: bool | None = None
+    version_key: str | None = None
     vtt: VttSpellFields | None = Field(default=None, title="VTT", description=VTT_DESCRIPTION)
 
     _vtt_text = field_validator("vtt", mode="before")(_vtt_from_text)
@@ -312,6 +325,6 @@ class SpellQuery(QueryBase):
     versions_of: str | None = Field(
         default=None,
         title="Versions Of",
-        description="A slug: every printing of that spell across sources and editions. Hyphens are ignored, "
-        "so bigbys-hand (2014) also finds bigby-s-hand (2024).",
+        description="A slug: every version of that spell across sources and editions (the rows sharing its "
+        "version key). Hyphens are ignored, so bigbys-hand (2014) also finds bigby-s-hand (2024).",
     )

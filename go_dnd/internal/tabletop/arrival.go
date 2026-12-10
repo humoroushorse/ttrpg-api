@@ -34,7 +34,10 @@ func placeCharacters(ctx context.Context, q *db.Queries, scene db.DndVttScene, c
 		}
 		cells.add(t.X, t.Y, t.SizeCells)
 	}
-	zone := parseSettings(scene.Settings).ArrivalZone
+	zone, err := arrivalZone(ctx, q, scene)
+	if err != nil {
+		return nil, err
+	}
 	// in a steady order, so the same party lands the same way
 	ids := slices.Clone(characterIDs)
 	slices.SortFunc(ids, func(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) })
@@ -43,7 +46,7 @@ func placeCharacters(ctx context.Context, q *db.Queries, scene db.DndVttScene, c
 		if here[id] {
 			continue
 		}
-		x, y, ok := cells.spot(zone, 1)
+		x, y, ok := cells.spotIn(zone, 1)
 		if !ok {
 			break // the scene is full
 		}

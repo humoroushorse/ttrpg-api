@@ -43,6 +43,29 @@ var creatureType = func() table.Col {
 	return c
 }()
 
+// challengeRating sorts as a number: 1/8, 1/4 and 1/2 as fractions; anything else (none) last.
+var challengeRating = func() table.Col {
+	c := optionalText("challenge_rating", grid.Set)
+	c.SortSQL = `CASE WHEN t.challenge_rating ~ '^[0-9]+$' THEN t.challenge_rating::numeric
+WHEN t.challenge_rating ~ '^[0-9]+/[0-9]+$' THEN split_part(t.challenge_rating, '/', 1)::numeric
+	/ NULLIF(split_part(t.challenge_rating, '/', 2)::numeric, 0) END`
+	return c
+}()
+
+// sizes in order, for sorting; py_dnd's features/monsters/router.py keeps the same list (MONSTER_SIZES)
+const sizeOrder = `ARRAY['Tiny', 'Small', 'Medium', 'Large', 'Huge', 'Gargantuan']::text[]`
+
+// size: "Small or Medium" lists both. Filtering on Small finds it, and it sorts by its smallest
+var size = func() table.Col {
+	c := textList("size")
+	c.Grid = grid.Set
+	c.SetCondition = func(arg func(any) string, values []string) string {
+		return fmt.Sprintf("t.size && %s::text[]", arg(values))
+	}
+	c.SortSQL = "(SELECT min(array_position(" + sizeOrder + ", size_name)) FROM unnest(t.size) AS size_name)"
+	return c
+}()
+
 func optionalInt(name string, kind grid.Kind) table.Col {
 	return table.Col{Name: name, Type: table.Int, Nullable: true, Grid: kind}
 }
@@ -50,7 +73,7 @@ func optionalInt(name string, kind grid.Kind) table.Col {
 // Monsters is dnd.monster: stat blocks. The table places the SRD ones (is_srd) as tokens.
 var Monsters = func() Entity {
 	e := newEntity("dnd.monster", "monster", "monsters", "Monster", "Monster", "Monsters",
-		textList("size"), // "Small or Medium" lists both
+		size,
 		creatureType,
 		textList("creature_subtypes"),
 		optionalText("alignment", 0),
@@ -59,7 +82,7 @@ var Monsters = func() Entity {
 		optionalInt("hit_points", grid.Number),
 		optionalText("hit_points_text", 0),
 		optionalText("hit_dice", 0),
-		optionalText("challenge_rating", grid.Set),
+		challengeRating,
 		optionalInt("xp", grid.Number),
 		optionalInt("proficiency_bonus", 0),
 		optionalInt("initiative_bonus", 0),

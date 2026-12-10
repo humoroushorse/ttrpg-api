@@ -59,6 +59,25 @@ components:
       description: AG Grid sort model as JSON, e.g. [{"colId":"level","sort":"asc"}]
       schema:
         type: string
+    VersionsOf:
+      name: versions_of
+      in: query
+      description: A slug; every version of that entry across sources and editions (the rows sharing its
+        version key). Hyphens are ignored, so bigbys-hand (2014) also finds bigby-s-hand (2024).
+      schema:
+        type: string
+    VersionSource:
+      name: source
+      in: query
+      description: The source slug (phb_2024) of the version to show. None in that source is a 404.
+      schema:
+        type: string
+    VersionEdition:
+      name: edition
+      in: query
+      description: The edition (2014, 2024) of the version to show. None in that edition is a 404.
+      schema:
+        type: integer
     EntityId:
       name: entity_id
       in: path
@@ -67,6 +86,18 @@ components:
         type: string
         format: uuid
   schemas:
+    CatalogVersion:
+      type: object
+      description: One version of a catalog entry, for a version switcher.
+      required: [id, slug, name, dnd_version_year, is_unearthed_arcana, is_homebrew, source]
+      properties:
+        id: {type: string, format: uuid}
+        slug: {type: string}
+        name: {type: string}
+        dnd_version_year: {type: integer}
+        is_unearthed_arcana: {type: boolean}
+        is_homebrew: {type: boolean}
+        source: {$ref: '#/components/schemas/SourceRef'}
     ErrorResponse:
       type: object
       required:

@@ -452,7 +452,7 @@ func checkClass(ctx context.Context, q *db.Queries, ruleSet rules.Rules, classID
 		return err
 	}
 	ok, why := ruleSet.Allows(rules.Entry{Category: "class", Year: int(k.DndVersionYear), UnearthedArcana: k.IsUnearthedArcana,
-		SourceSlug: k.SourceSlug, BaseEditionHasIt: k.BaseHasSlug})
+		SourceSlug: k.SourceSlug, BaseEditionHasIt: k.BaseHasVersion})
 	if !ok {
 		return httpx.Unprocessable("class_id: %s", why)
 	}

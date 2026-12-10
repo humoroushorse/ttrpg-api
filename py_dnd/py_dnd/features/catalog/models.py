@@ -26,6 +26,8 @@ class MixinCatalogEntry:
     marks: Mapped[list[str]] = mapped_column(server_default=text("'{}'"), nullable=False)
     # HTML: the entry's text without a card heading (the ETL's description_html)
     description: Mapped[str] = mapped_column(nullable=False)
+    # versions of one entry share it (the 2014 and 2024 Fireball); see version_key_of
+    version_key: Mapped[str] = mapped_column(nullable=False, index=True)
 
     @declared_attr
     def source(cls) -> Mapped[Source]:  # pylint: disable=no-self-argument

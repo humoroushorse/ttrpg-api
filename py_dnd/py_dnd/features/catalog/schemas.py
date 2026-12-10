@@ -12,6 +12,7 @@ from typing import Any, Self
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, create_model, model_validator
 
+from py_dnd.features.catalog.versions import fill_version_key
 from py_dnd.features.sources.schemas import SourceRef
 from py_dnd.shared.schemas import QueryBase
 
@@ -35,6 +36,17 @@ class CatalogFields(BaseModel):
         # the ETL's name for it
         validation_alias=AliasChoices("description", "description_html"),
     )
+    version_key: str = Field(
+        default="",
+        title="Version Key",
+        description="Versions of one entry share it. Left out, it's the slug without hyphens; set it to tie a "
+        "renamed reprint to its original.",
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _default_version_key(cls, data: Any) -> Any:
+        return fill_version_key(data)
 
 
 class CatalogRow(BaseModel):
@@ -121,3 +133,9 @@ class CatalogQuery(QueryBase):
     model_config = ConfigDict(extra="forbid", validate_assignment=True, str_strip_whitespace=True)
 
     name: str | None = Field(default=None, title="Names", description='Name(s) to filter on (separated by commas ",")')
+    versions_of: str | None = Field(
+        default=None,
+        title="Versions Of",
+        description="A slug: every version of that entry across sources and editions (the rows sharing its "
+        "version key). Hyphens are ignored, so bigbys-hand (2014) also finds bigby-s-hand (2024).",
+    )

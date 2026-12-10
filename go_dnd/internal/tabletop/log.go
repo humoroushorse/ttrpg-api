@@ -86,6 +86,11 @@ func (t *Table) MemberLeaving(ctx context.Context, tx pgx.Tx, campaignID, member
 	if err != nil {
 		return nil, err
 	}
+	measures, err := clearMemberMeasure(ctx, q, campaignID, by, memberID, nil)
+	if err != nil {
+		return nil, err
+	}
+	events = append(events, measures...)
 	left, err := appendEvent(ctx, q, campaignID, by, nil, draft{typ: MemberLeft, audience: AudienceAll,
 		payload: memberPayload{UserID: memberID}})
 	return append(events, left), err
@@ -162,10 +167,10 @@ func charactersLeaving(ctx context.Context, q *db.Queries, campaignID, by uuid.U
 }
 
 // CharacterAccessChanged logs, in tx, that who may edit a character changed (an editor added or
-// removed, a transfer accepted), so open streams reload their can_move facts and players get the new
-// can_move for its tokens. Logged even when the character has no tokens yet, so a token placed later
-// isn't built from stale facts. Call it before changing the editors or the owner, then Publish after
-// commit.
+// removed, a transfer accepted), so open streams reload their can_move facts: players get the new
+// can_move for its tokens, and its hidden ones arrive or go for those who now play it or no longer do.
+// Logged even when the character has no tokens yet, so a token placed later isn't built from stale
+// facts. Call it before changing the editors or the owner, then Publish after commit.
 func (t *Table) CharacterAccessChanged(ctx context.Context, tx pgx.Tx, campaignID, characterID, by uuid.UUID) ([]Event, error) {
 	q := db.New(tx)
 	if _, err := lock(ctx, q, campaignID, by); err != nil {
@@ -178,6 +183,15 @@ func (t *Table) CharacterAccessChanged(ctx context.Context, tx pgx.Tx, campaignI
 	p := accessPayload{CharacterID: characterID, Tokens: make([]accessChangedToken, len(rows))}
 	for i, r := range rows {
 		p.Tokens[i] = accessChangedToken{ID: r.ID, SceneID: r.SceneID, Layer: r.Layer, SeenBy: r.SeenBy, IsCharacter: r.IsCharacter}
+		if !(access.Token{Layer: r.Layer, SeenBy: r.SeenBy}).HiddenFromPlayers() {
+			continue
+		}
+		row, err := q.SceneToken(ctx, db.SceneTokenParams{ID: r.ID, CampaignID: campaignID})
+		if err != nil {
+			return nil, err
+		}
+		record := tokenRecord(row)
+		p.Tokens[i].Record = &record
 	}
 	e, err := appendEvent(ctx, q, campaignID, by, nil, draft{typ: CharacterAccessChanged, audience: AudienceAll, payload: p})
 	return []Event{e}, err

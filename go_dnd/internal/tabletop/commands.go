@@ -21,6 +21,7 @@ import (
 // Each command's fields, besides type, command_id and scene_id.
 var commandFields = map[string][]string{
 	TokenMove:   {"token_id", "x", "y"},
+	TokensMove:  {"moves"},
 	TokenAdd:    {"kind", "character_id", "controller_character_id", "name", "player_name", "number", "disposition", "player_disposition", "image_url", "x", "y", "size_cells", "layer"},
 	TokenUpdate: {"token_id", "controller_character_id", "name", "player_name", "number", "disposition", "player_disposition", "image_url", "size_cells", "layer", "seen_by"},
 	TokenRemove: {"token_id"},
@@ -29,8 +30,10 @@ var commandFields = map[string][]string{
 }
 
 func init() {
-	// hit points, effects, concentration (play.go); fights (encounters.go); monsters (monsters.go)
-	for _, more := range []map[string][]string{playCommandFields, encounterCommandFields, monsterCommandFields} {
+	// hit points, effects, concentration (play.go); fights (encounters.go); monsters (monsters.go); areas (areas.go);
+	// shared measures (measures.go); saved markers (saved_markers.go)
+	for _, more := range []map[string][]string{playCommandFields, encounterCommandFields, monsterCommandFields,
+		areaCommandFields, measureCommandFields, savedMarkerCommandFields} {
 		for typ, keys := range more {
 			commandFields[typ] = keys
 		}
@@ -59,6 +62,7 @@ func (h *TableRoutes) PostVttCommand(w http.ResponseWriter, r *http.Request, id 
 	}
 	var typ string
 	var sceneID uuid.UUID
+	var sceneGiven bool
 	var commandID *uuid.UUID
 	err = func() error {
 		if present, err := f.decode("type", &typ, false); err != nil || !present {
@@ -83,10 +87,16 @@ func (h *TableRoutes) PostVttCommand(w http.ResponseWriter, r *http.Request, id 
 			sort.Strings(extra)
 			return httpx.Unprocessable("%s doesn't take %s", typ, strings.Join(extra, ", "))
 		}
-		if present, err := f.decode("scene_id", &sceneID, false); err != nil || !present {
-			return firstErr(err, httpx.Unprocessable("scene_id: field required"))
+		var err error
+		sceneGiven, err = f.decode("scene_id", &sceneID, false)
+		if err != nil {
+			return err
 		}
-		_, err := f.decode("command_id", &commandID, true)
+		// a player behind the curtain doesn't know their scene: a change to a character is made on it
+		if !sceneGiven && !characterCommand(typ, f) {
+			return httpx.Unprocessable("scene_id: field required")
+		}
+		_, err = f.decode("command_id", &commandID, true)
 		return err
 	}()
 	if err != nil {
@@ -95,6 +105,10 @@ func (h *TableRoutes) PostVttCommand(w http.ResponseWriter, r *http.Request, id 
 	}
 	if typ == Ping {
 		h.ping(w, r, id, sceneID, f)
+		return
+	}
+	if typ == MeasureDrag {
+		h.measureDrag(w, r, id, sceneID, f)
 		return
 	}
 	var out seqResult
@@ -110,10 +124,7 @@ func (h *TableRoutes) PostVttCommand(w http.ResponseWriter, r *http.Request, id 
 				return nil, err
 			}
 		}
-		if err := who.RequireScene(sceneID, current(st)); err != nil {
-			return nil, err
-		}
-		scene, err := liveScene(ctx, q, id, sceneID)
+		scene, err := commandScene(ctx, q, who, st, id, userID, typ, f, sceneID, sceneGiven)
 		if err != nil {
 			return nil, err
 		}
@@ -121,14 +132,29 @@ func (h *TableRoutes) PostVttCommand(w http.ResponseWriter, r *http.Request, id 
 		if err != nil {
 			return nil, err
 		}
+		if c.viewer.Curtained() && !characterCommand(typ, f) {
+			return nil, httpx.Forbidden("the DM's curtain is down: only your characters can change")
+		}
 		c.allowNonSRD = h.cfg.AllowNonSRD
 		var events []Event
 		one := func(e Event, err error) ([]Event, error) { return []Event{e}, err }
 		switch typ {
 		case TokenMove:
-			events, err = one(c.move())
+			events, err = c.move()
+		case TokensMove:
+			events, err = c.moveMany()
+		case AreaAdd:
+			events, err = one(c.addArea())
+		case AreaUpdate:
+			events, err = one(c.updateArea())
+		case AreaRemove:
+			events, err = one(c.removeArea())
+		case MeasureShow:
+			events, err = c.showMeasure()
+		case MeasureClear:
+			events, err = c.clearMeasure()
 		case TokenAdd:
-			events, err = one(c.add())
+			events, err = c.add()
 		case TokenUpdate:
 			events, err = c.update()
 		case TokenRemove:
@@ -137,6 +163,8 @@ func (h *TableRoutes) PostVttCommand(w http.ResponseWriter, r *http.Request, id 
 			events, err = c.placeParty()
 		case MonsterPlace:
 			events, err = c.placeMonsters()
+		case SavedMarkerPlace:
+			events, err = c.placeSaved()
 		case HealthUpdate:
 			events, err = one(c.updateHealth())
 		case HealthUndo:
@@ -231,6 +259,7 @@ func newCommand(ctx context.Context, q *db.Queries, who access.Campaign, st db.L
 		viewer: NewViewer(userID, who, st.ActiveSceneID, st.MemberSceneID, characters),
 		table:  parseTableSettings(st.Settings), stats: stats}
 	c.viewer.Table = c.table
+	c.viewer.Curtain, c.viewer.Lifted = st.Curtain, st.CurtainLifted
 	return c, nil
 }
 
@@ -247,6 +276,10 @@ func (c *command) token() (db.DndVttSceneToken, error) {
 	if present, err := c.f.decode("token_id", &tokenID, false); err != nil || !present {
 		return db.DndVttSceneToken{}, firstErr(err, httpx.Unprocessable("token_id: field required"))
 	}
+	return c.tokenByID(tokenID)
+}
+
+func (c *command) tokenByID(tokenID uuid.UUID) (db.DndVttSceneToken, error) {
 	t, err := c.q.Token(c.ctx, db.TokenParams{ID: tokenID, CampaignID: c.scene.CampaignID})
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && t.SceneID != c.scene.ID) {
 		return db.DndVttSceneToken{}, httpx.NotFound("Token %s not found", tokenID)
@@ -281,6 +314,9 @@ func (h *TableRoutes) ping(w http.ResponseWriter, r *http.Request, campaignID, s
 		}
 		if err := who.RequireScene(sceneID, current(db.LockTableStateRow(st))); err != nil {
 			return err
+		}
+		if (&Viewer{Campaign: who, Curtain: st.Curtain, Lifted: st.CurtainLifted}).Curtained() {
+			return httpx.Forbidden("the DM's curtain is down")
 		}
 		scene, err := liveScene(ctx, q, campaignID, sceneID)
 		if err != nil {

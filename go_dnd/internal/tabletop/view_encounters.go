@@ -40,6 +40,10 @@ type CombatantView struct {
 	Hidden bool           `json:"hidden"`
 	Look   *CombatantLook `json:"look,omitempty"`
 	CanAct bool           `json:"can_act"`
+	// in the tracker's Away section, out of the order (the DM's call; everyone sees it)
+	MovedAway bool `json:"moved_away"`
+	// players: its token as they see it, for a fight followed from another scene (Look is a hidden one's)
+	Face *CombatantLook `json:"face,omitempty"`
 }
 
 func (v *Viewer) know(id uuid.UUID) {
@@ -66,7 +70,7 @@ func (v *Viewer) Combatant(r CombatantRecord) (CombatantView, bool) {
 	}
 	plays := v.Campaign.CanMoveToken(tok, v.Editable)
 	out := CombatantView{ID: r.ID, TokenID: r.TokenID, Rolled: r.Initiative != nil, ReactionUsed: r.ReactionUsed,
-		Hidden: tok.HiddenFromPlayers(), CanAct: plays}
+		Hidden: tok.HiddenFromPlayers(), CanAct: plays, MovedAway: r.MovedAway}
 	if plays || r.Kind == "character" {
 		out.Initiative = r.Initiative
 	}
@@ -76,12 +80,16 @@ func (v *Viewer) Combatant(r CombatantRecord) (CombatantView, bool) {
 	}
 	if !v.DM() {
 		v.know(r.ID)
+		out.Face = r.Face
 	}
 	return out, true
 }
 
+// Encounter adds to KnownCombatants, so a state with fights on other scenes builds each in turn.
 func (v *Viewer) Encounter(enc db.DndVttEncounter, rows []db.CombatantsRow, tokens map[uuid.UUID]TokenRecord) *EncounterView {
-	v.KnownCombatants = map[uuid.UUID]bool{}
+	if v.KnownCombatants == nil {
+		v.KnownCombatants = map[uuid.UUID]bool{}
+	}
 	for _, r := range rows {
 		if r.Known {
 			v.KnownCombatants[r.ID] = true
@@ -141,7 +149,6 @@ func (v *Viewer) encounterEvent(e Event) (any, bool) {
 		if json.Unmarshal(e.Payload, &p) != nil {
 			return nil, false
 		}
-		v.KnownCombatants = map[uuid.UUID]bool{}
 		seq := e.Seq
 		view := EncounterView{ID: p.Encounter.ID, SceneID: p.Encounter.SceneID, Round: p.Encounter.Round, TurnSeq: &seq,
 			Combatants: []CombatantView{}}
@@ -187,7 +194,6 @@ func (v *Viewer) encounterEvent(e Event) (any, bool) {
 		if json.Unmarshal(e.Payload, &p) != nil {
 			return nil, false
 		}
-		v.KnownCombatants = nil
 		return encounterEndedView{EncounterID: p.EncounterID, Rounds: p.Rounds}, true
 	}
 	return nil, false

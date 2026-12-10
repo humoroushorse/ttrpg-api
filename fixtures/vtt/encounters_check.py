@@ -1,9 +1,10 @@
 """The table check's fight, on the village: who's in it, who rolls, turns and their effects, a combatant
 players knew going to the DM layer (and staying known across a reload, on the other pod too), the DMs'
-prompt at 0 hit points, and the end. Called from table_check.py with ttrpg_user2 on the village and
+prompt at 0 hit points, away in a fight, and the end. Called from table_check.py with ttrpg_user2 on the village and
 ttrpg_user in the crypt."""
 
-from checklib import Stream, expect, got, not_got, typed
+import away_check
+from checklib import Stream, expect, got, not_got, status, typed
 
 # what the players must never be sent: the fight's markers' true names
 SECRETS = ('Orc chief', 'Orc scout', 'Lurker in the dark')
@@ -25,6 +26,46 @@ def updated_with(combatant_id, **want):
 
 def removed(combatant_id):
     return lambda e: e.get('event') == 'encounter.updated' and combatant_id in payload(e).get('removed', [])
+
+
+def check_away_in_fight(table, dm, p2, s_dm, s_p2, play, fight, turn_seq, her_token, ez, orc_c, order):
+    """Moved to Away, turns skip it; its player leaving keeps it in the fight; their coming back brings it back"""
+    vtt, members = table['vtt'], table['members']
+    print('away in a fight')
+    play(p2, 403, 'moves the orc to Away', type='combatant.update', combatant_id=orc_c, moved_away=True)
+    play(dm, 200, 'moves the orc to Away', type='combatant.update', combatant_id=orc_c, moved_away=True)
+    got(s_p2, 'the orc moved to Away', updated_with(orc_c, moved_away=True))
+    turns = set()
+    for _ in range(len(order)):
+        dm.call('POST', f'{vtt}/commands', {'scene_id': table['scene_id'], 'type': 'turn.next', 'from': turn_seq()})
+        turns.add((fight(dm) or {}).get('turn_combatant_id'))
+    expect('a round of turns skips the orc, and no one else', (orc_c in turns, len(turns) >= 2), (False, True))
+    play(dm, 200, 'brings the orc back into the fight', type='combatant.update', combatant_id=orc_c, moved_away=False)
+    got(s_p2, 'the orc back, asked for initiative again', updated_with(orc_c, moved_away=False, rolled=False))
+    play(dm, 200, 'rolls for the orc again', type='initiative.roll', combatant_ids=[orc_c])
+
+    status(dm, 'PUT', f'{vtt}/members/{members["ttrpg_user2"]}/scene', 200, 'sends ttrpg_user2 to the tavern mid-fight',
+           {'scene_id': table['tavern_id']})
+    got(s_dm, 'Ezmerelda away from the village', away_check.away_change(her_token, True))
+    still = {c['id']: c for c in (fight(dm) or {}).get('combatants', [])}
+    expect('she stays in the fight, not moved to Away', (ez in still, still.get(ez, {}).get('moved_away')), (True, False))
+    print('a fight on another scene')
+    elsewhere = (p2.call('GET', f'{vtt}/state')[1] or {}).get('fights_elsewhere') or []
+    faces = [c.get('face', {}).get('name') for f in elsewhere for c in f.get('combatants', [])]
+    expect('from the tavern, ttrpg_user2 still has the village fight, with who\'s in it',
+           (len(elsewhere), (elsewhere[0] if elsewhere else {}).get('scene_id'), 'Table check: Ezmerelda' in faces),
+           (1, table['scene_id'], True))
+    expect('the fight\'s markers by what players see, never their true names', any(n in SECRETS for n in faces), False)
+    dm.call('POST', f'{vtt}/commands', {'scene_id': table['scene_id'], 'type': 'turn.next', 'from': turn_seq()})
+    got(s_p2, 'its turns, on the tavern', typed('encounter.turned'))
+    play(p2, 200, 'marks Ezmerelda\'s reaction from the tavern', type='combatant.update', combatant_id=ez, reaction_used=True)
+    play(p2, 404, 'moves a token in the village from the tavern', type='token.move', token_id=her_token, x=2, y=2)
+    play(dm, 200, 'moves her to Away', type='combatant.update', combatant_id=ez, moved_away=True)
+    status(dm, 'PUT', f'{vtt}/members/{members["ttrpg_user2"]}/scene', 200, 'brings ttrpg_user2 back with everyone',
+           {'scene_id': None})
+    got(s_dm, 'her back in the fight with her player, asked for initiative again',
+        updated_with(ez, moved_away=False, rolled=False))
+    play(p2, 200, 'rolls for Ezmerelda again', type='initiative.roll', combatant_ids=[ez])
 
 
 def check_encounters(table, dm, p2, s_dm, s_p2, s_p1, ezmerelda, command, other_pod):
@@ -144,6 +185,8 @@ def check_encounters(table, dm, p2, s_dm, s_p2, s_p1, ezmerelda, command, other_
     play(dm, 200, 'reveals the scout', type='token.update', token_id=scout['id'], layer='tokens')
     got(s_other, 'the scout back in view, on a stream opened on the other pod', updated_with(scout_c, hidden=False))
     s_other.close()
+
+    check_away_in_fight(table, dm, p2, s_dm, s_p2, play, fight, turn_seq, her['id'], ez, orc_c, order)
 
     print('0 hit points, and leaving the fight')
     play(dm, 200, 'gives the orc 5 hit points', type='health.update', token_id=orc['id'], hp_max=5)

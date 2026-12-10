@@ -20,7 +20,7 @@ const SchemaVersion = 1
 
 // OtherEdition says when content from the edition that isn't the base one is offered.
 type OtherEdition struct {
-	// never | if_missing (only when the base edition has no entry with that slug) | always
+	// never | if_missing (only when the base edition has no version of the entry) | always
 	Default string `json:"default"`
 	// per-category overrides of Default; null removes one
 	ByCategory map[string]string `json:"by_category"`
@@ -190,7 +190,7 @@ type Entry struct {
 	Year             int    // its dnd_version_year
 	UnearthedArcana  bool
 	SourceSlug       string
-	BaseEditionHasIt bool // the base edition has a live entry with the same slug (for if_missing)
+	BaseEditionHasIt bool // the base edition has a live version of the entry (for if_missing)
 }
 
 // Allows reports whether the rules offer e, and why not when they don't.

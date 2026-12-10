@@ -1,7 +1,8 @@
 // Package catalog serves the routes every catalog entity shares (spells, conditions, classes, ...):
 //
-//	GET    /query                  list: ?filter= ?sort= (AG Grid models), ?fields=, ?name=, limit/offset
+//	GET    /query                  list: ?filter= ?sort= (AG Grid models), ?fields=, ?name=, ?versions_of=, limit/offset
 //	GET    /{id}                   one entry
+//	GET    /versions/{slug}        the version to show (?source=, ?edition=) and every version of it
 //	GET    /{source_slug}/{slug}   one entry by its URL key (phb_2024/acid-splash)
 //	POST   ""                      create
 //	PUT    /{id}                   replace (fields left out go back to their defaults)
@@ -54,15 +55,9 @@ func NewHandler(master, replica *pgxpool.Pool, users *identity.Resolver) *Handle
 // Params are the list query params every entity takes.
 type Params struct {
 	Name, Fields, Filter, Sort *string
-	Limit, Offset              *int
-}
-
-// Condition is an entity-specific list param that becomes a WHERE condition (a spell's versions_of).
-type Condition struct {
-	Name  string // the query param, echoed in `filters`
-	Value *string
-	// Where returns the condition, binding values through arg.
-	Where func(arg func(any) string, value string) string
+	// VersionsOf is a slug: every version of that entry (the rows sharing its version key).
+	VersionsOf    *string
+	Limit, Offset *int
 }
 
 func value[T any](p *T) T {
@@ -74,7 +69,7 @@ func value[T any](p *T) T {
 }
 
 // ListQuery reads the shared list params into a query against e's table.
-func (e Entity) ListQuery(p Params, conditions ...Condition) (table.ListQuery, error) {
+func (e Entity) ListQuery(p Params) (table.ListQuery, error) {
 	t := e.Table
 	fields, err := t.ParseFields(value(p.Fields))
 	if err != nil {
@@ -98,18 +93,16 @@ func (e Entity) ListQuery(p Params, conditions ...Condition) (table.ListQuery, e
 		q.Where = append(q.Where, table.NameFilter(name, args))
 		q.Filters["name"] = name
 	}
-	for _, c := range conditions {
-		if v := value(c.Value); v != "" {
-			q.Where = append(q.Where, c.Where(args.Add, v))
-			q.Filters[c.Name] = v
-		}
+	if slug := value(p.VersionsOf); slug != "" {
+		q.Where = append(q.Where, sameEntry(t.Name, args.Add, slug))
+		q.Filters["versions_of"] = slug
 	}
 	return q, nil
 }
 
 // Query is GET /query.
-func (h *Handler) Query(w http.ResponseWriter, r *http.Request, e Entity, p Params, conditions ...Condition) {
-	q, err := e.ListQuery(p, conditions...)
+func (h *Handler) Query(w http.ResponseWriter, r *http.Request, e Entity, p Params) {
+	q, err := e.ListQuery(p)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return

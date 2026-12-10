@@ -44,6 +44,9 @@ type Col struct {
 	// Default is the value when a write leaves the column out. nil means the type's zero value
 	// ("", 0, false, [], {}), or null when Nullable. It must match the database's server default.
 	Default any
+	// DefaultFrom, for a text column, is its value when a full write leaves it out or empty, made
+	// from the record's other columns (a version key from the slug).
+	DefaultFrom func(Record) string
 	// Server columns are set by the API (id, created_at, ...): returned, never written by clients.
 	Server bool
 	// Shape is "object" or "array" for JSON columns.
@@ -53,6 +56,8 @@ type Col struct {
 	NoSort bool
 	// SetCondition replaces a set filter's `= ANY(values)` (grid.Column's)
 	SetCondition func(arg func(any) string, values []string) string
+	// SortSQL is what ?sort= orders by when it isn't the column (grid.Column's)
+	SortSQL string
 	// Aliases are other input keys for the column (the ETL's description_html for description).
 	Aliases []string
 	// Coerce adjusts an input value before its type is checked (a number for a text column).
@@ -110,13 +115,14 @@ func (t *Table) Init() *Table {
 		}
 		if c.Grid != 0 {
 			t.gridCols[c.Name] = grid.Column{SQL: "t." + quoteIdent(c.Name), Kind: c.Grid, NoSort: c.NoSort,
-				SetType: setType(c.Type), SetCondition: c.SetCondition}
+				SetType: setType(c.Type), SetCondition: c.SetCondition, SortSQL: c.SortSQL}
 		}
 	}
 	if t.Source {
 		t.fields = append(t.fields, "source")
+		// sorted as the lists show it: "PHB 2014" before "PHB 2024"
 		t.gridCols["source"] = grid.Column{
-			SQL: "t.source_id", Kind: grid.Set, NoSort: true,
+			SQL: "t.source_id", Kind: grid.Set, SortSQL: "s.name_short || ' ' || t.dnd_version_year",
 			SetCondition: func(arg func(any) string, slugs []string) string {
 				return fmt.Sprintf("s.slug = ANY(%s::text[])", arg(slugs))
 			},

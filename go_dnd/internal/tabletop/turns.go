@@ -77,7 +77,7 @@ func (c *command) nextTurnCommand() ([]Event, error) {
 			events = append(events, e)
 		}
 	}
-	to, ok := nextTurn(f.slots(), from)
+	to, ok := nextTurn(f.turnSlots(), from)
 	if !ok {
 		return nil, httpx.Conflict("nobody is in the fight")
 	}
@@ -245,7 +245,7 @@ func (c *command) previousTurnCommand() ([]Event, error) {
 		}
 	}
 	if to.Round == 0 {
-		back, ok := previousTurn(f.slots(), now)
+		back, ok := previousTurn(f.turnSlots(), now)
 		if !ok {
 			return nil, httpx.Conflict("this is the fight's first turn")
 		}

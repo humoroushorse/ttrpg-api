@@ -32,6 +32,7 @@ type DndBackground struct {
 	UpdatedBy           *uuid.UUID         `json:"updated_by"`
 	DeletedAt           pgtype.Timestamptz `json:"deleted_at"`
 	DeletedBy           *uuid.UUID         `json:"deleted_by"`
+	VersionKey          string             `json:"version_key"`
 }
 
 type DndCampaign struct {
@@ -94,6 +95,7 @@ type DndCatalogEntry struct {
 	IsUnearthedArcana bool               `json:"is_unearthed_arcana"`
 	DeletedAt         pgtype.Timestamptz `json:"deleted_at"`
 	SourceID          uuid.UUID          `json:"source_id"`
+	VersionKey        string             `json:"version_key"`
 }
 
 type DndCharacter struct {
@@ -252,6 +254,7 @@ type DndCondition struct {
 	UpdatedBy         *uuid.UUID         `json:"updated_by"`
 	DeletedAt         pgtype.Timestamptz `json:"deleted_at"`
 	DeletedBy         *uuid.UUID         `json:"deleted_by"`
+	VersionKey        string             `json:"version_key"`
 }
 
 type DndDndClass struct {
@@ -284,6 +287,7 @@ type DndDndClass struct {
 	LevelTable               []byte             `json:"level_table"`
 	SpellPreparation         []byte             `json:"spell_preparation"`
 	StartingEquipmentOptions []byte             `json:"starting_equipment_options"`
+	VersionKey               string             `json:"version_key"`
 }
 
 type DndFeat struct {
@@ -306,6 +310,7 @@ type DndFeat struct {
 	UpdatedBy         *uuid.UUID         `json:"updated_by"`
 	DeletedAt         pgtype.Timestamptz `json:"deleted_at"`
 	DeletedBy         *uuid.UUID         `json:"deleted_by"`
+	VersionKey        string             `json:"version_key"`
 }
 
 type DndGlossaryEntry struct {
@@ -328,6 +333,7 @@ type DndGlossaryEntry struct {
 	UpdatedBy         *uuid.UUID         `json:"updated_by"`
 	DeletedAt         pgtype.Timestamptz `json:"deleted_at"`
 	DeletedBy         *uuid.UUID         `json:"deleted_by"`
+	VersionKey        string             `json:"version_key"`
 }
 
 type DndItem struct {
@@ -360,6 +366,7 @@ type DndItem struct {
 	UpdatedBy             *uuid.UUID         `json:"updated_by"`
 	DeletedAt             pgtype.Timestamptz `json:"deleted_at"`
 	DeletedBy             *uuid.UUID         `json:"deleted_by"`
+	VersionKey            string             `json:"version_key"`
 }
 
 type DndMonster struct {
@@ -398,6 +405,7 @@ type DndMonster struct {
 	UpdatedBy         *uuid.UUID         `json:"updated_by"`
 	DeletedAt         pgtype.Timestamptz `json:"deleted_at"`
 	DeletedBy         *uuid.UUID         `json:"deleted_by"`
+	VersionKey        string             `json:"version_key"`
 }
 
 type DndSource struct {
@@ -438,6 +446,7 @@ type DndSpecy struct {
 	UpdatedBy         *uuid.UUID         `json:"updated_by"`
 	DeletedAt         pgtype.Timestamptz `json:"deleted_at"`
 	DeletedBy         *uuid.UUID         `json:"deleted_by"`
+	VersionKey        string             `json:"version_key"`
 }
 
 type DndSpell struct {
@@ -489,6 +498,7 @@ type DndSpell struct {
 	UpdatedBy                          *uuid.UUID         `json:"updated_by"`
 	DeletedAt                          pgtype.Timestamptz `json:"deleted_at"`
 	DeletedBy                          *uuid.UUID         `json:"deleted_by"`
+	VersionKey                         string             `json:"version_key"`
 }
 
 type DndSpellClass struct {
@@ -526,6 +536,7 @@ type DndSubclass struct {
 	CasterProgression   *string            `json:"caster_progression"`
 	LevelTable          []byte             `json:"level_table"`
 	SpellPreparation    []byte             `json:"spell_preparation"`
+	VersionKey          string             `json:"version_key"`
 }
 
 type DndUser struct {
