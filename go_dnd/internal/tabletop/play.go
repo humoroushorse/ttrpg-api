@@ -314,15 +314,14 @@ func (c *command) addEffect() ([]Event, error) {
 	if e.SourceCharacterID != nil && !casting && !c.viewer.DM() && e.Concentration {
 		return nil, httpx.Forbidden("only the DMs and its player can start a character's concentration")
 	}
-	// one the viewer can't see isn't counted, so a hidden effect doesn't show through the refusal
+	// the same status again is allowed (shown as one, with each source). A concentration spell its caster
+	// already keeps up here is a recast, though: endConcentration keeps that one, so it would be held twice.
+	// One the viewer can't see isn't counted, so a hidden effect doesn't show through the refusal
 	seen := func(x Effect) bool {
 		return c.viewer.DM() || x.Visibility == VisibleAll || (x.Visibility == VisibleOwner && full)
 	}
-	if x := repeated(t.state.Effects, e, seen); x != nil {
-		if e.SourceCharacterID == nil {
-			return nil, httpx.Conflict("it already has %s", x.Name)
-		}
-		return nil, httpx.Conflict("it already has %s from that source", x.Name)
+	if x := repeated(t.state.Effects, e, seen); x != nil && e.Concentration && x.Concentration {
+		return nil, httpx.Conflict("it already has %s from that caster, kept up by their concentration", x.Name)
 	}
 	var events []Event
 	if e.Concentration {

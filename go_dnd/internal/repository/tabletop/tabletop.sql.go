@@ -12,11 +12,75 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const addArea = `-- name: AddArea :one
+INSERT INTO dnd_vtt.scene_area (campaign_id, scene_id, kind, name, description, active, shown, difficult, cells,
+                                cell_count, caster_character_id, spell_name, created_by, updated_by)
+VALUES ($1::uuid, $2::uuid, $3::varchar, $4::varchar, $5::varchar,
+        $6::bool, $7::bool, $8::bool, $9::jsonb, $10::int,
+        $11::uuid, $12::varchar, $13::uuid, $13::uuid)
+RETURNING id, campaign_id, scene_id, kind, name, description, active, shown, difficult, cells, cell_count, caster_character_id, spell_name, created_at, created_by, updated_at, updated_by
+`
+
+type AddAreaParams struct {
+	CampaignID        uuid.UUID  `json:"campaign_id"`
+	SceneID           uuid.UUID  `json:"scene_id"`
+	Kind              string     `json:"kind"`
+	Name              string     `json:"name"`
+	Description       *string    `json:"description"`
+	Active            bool       `json:"active"`
+	Shown             bool       `json:"shown"`
+	Difficult         bool       `json:"difficult"`
+	Cells             []byte     `json:"cells"`
+	CellCount         int32      `json:"cell_count"`
+	CasterCharacterID *uuid.UUID `json:"caster_character_id"`
+	SpellName         *string    `json:"spell_name"`
+	By                uuid.UUID  `json:"by"`
+}
+
+func (q *Queries) AddArea(ctx context.Context, arg AddAreaParams) (DndVttSceneArea, error) {
+	row := q.db.QueryRow(ctx, addArea,
+		arg.CampaignID,
+		arg.SceneID,
+		arg.Kind,
+		arg.Name,
+		arg.Description,
+		arg.Active,
+		arg.Shown,
+		arg.Difficult,
+		arg.Cells,
+		arg.CellCount,
+		arg.CasterCharacterID,
+		arg.SpellName,
+		arg.By,
+	)
+	var i DndVttSceneArea
+	err := row.Scan(
+		&i.ID,
+		&i.CampaignID,
+		&i.SceneID,
+		&i.Kind,
+		&i.Name,
+		&i.Description,
+		&i.Active,
+		&i.Shown,
+		&i.Difficult,
+		&i.Cells,
+		&i.CellCount,
+		&i.CasterCharacterID,
+		&i.SpellName,
+		&i.CreatedAt,
+		&i.CreatedBy,
+		&i.UpdatedAt,
+		&i.UpdatedBy,
+	)
+	return i, err
+}
+
 const addCombatant = `-- name: AddCombatant :one
 INSERT INTO dnd_vtt.combatant (encounter_id, token_id, initiative, initiative_bonus, roll, sort, created_by, updated_by)
 VALUES ($1::uuid, $2::uuid, $3::int, $4::int, $5::int,
         $6::int, $7::uuid, $7::uuid)
-RETURNING id, encounter_id, token_id, initiative, initiative_bonus, roll, sort, reaction_used, hidden_snapshot, created_at, created_by, updated_at, updated_by
+RETURNING id, encounter_id, token_id, initiative, initiative_bonus, roll, sort, reaction_used, hidden_snapshot, created_at, created_by, updated_at, updated_by, moved_away
 `
 
 type AddCombatantParams struct {
@@ -54,6 +118,75 @@ func (q *Queries) AddCombatant(ctx context.Context, arg AddCombatantParams) (Dnd
 		&i.CreatedBy,
 		&i.UpdatedAt,
 		&i.UpdatedBy,
+		&i.MovedAway,
+	)
+	return i, err
+}
+
+const addSavedMarker = `-- name: AddSavedMarker :one
+INSERT INTO dnd_vtt.saved_marker (campaign_id, name, player_name, disposition, player_disposition, image_url, size_cells,
+                                  layer, seen_by, monster_id, hp_max, armor_class, sort_order, created_by, updated_by)
+VALUES ($1::uuid, $2::varchar, $3::varchar, $4::varchar,
+        $5::varchar, $6::varchar, $7::float8, $8::varchar,
+        $9::varchar, $10::uuid, $11::int, $12::int,
+        (SELECT COALESCE(MAX(sort_order) + 1, 0) FROM dnd_vtt.saved_marker WHERE campaign_id = $1::uuid),
+        $13::uuid, $13::uuid)
+RETURNING id, campaign_id, name, player_name, disposition, player_disposition, image_url, size_cells, layer, seen_by, monster_id, hp_max, armor_class, sort_order, created_at, created_by, updated_at, updated_by
+`
+
+type AddSavedMarkerParams struct {
+	CampaignID        uuid.UUID  `json:"campaign_id"`
+	Name              string     `json:"name"`
+	PlayerName        *string    `json:"player_name"`
+	Disposition       string     `json:"disposition"`
+	PlayerDisposition *string    `json:"player_disposition"`
+	ImageUrl          *string    `json:"image_url"`
+	SizeCells         float64    `json:"size_cells"`
+	Layer             string     `json:"layer"`
+	SeenBy            string     `json:"seen_by"`
+	MonsterID         *uuid.UUID `json:"monster_id"`
+	HpMax             *int32     `json:"hp_max"`
+	ArmorClass        *int32     `json:"armor_class"`
+	By                uuid.UUID  `json:"by"`
+}
+
+// Last in the list.
+func (q *Queries) AddSavedMarker(ctx context.Context, arg AddSavedMarkerParams) (DndVttSavedMarker, error) {
+	row := q.db.QueryRow(ctx, addSavedMarker,
+		arg.CampaignID,
+		arg.Name,
+		arg.PlayerName,
+		arg.Disposition,
+		arg.PlayerDisposition,
+		arg.ImageUrl,
+		arg.SizeCells,
+		arg.Layer,
+		arg.SeenBy,
+		arg.MonsterID,
+		arg.HpMax,
+		arg.ArmorClass,
+		arg.By,
+	)
+	var i DndVttSavedMarker
+	err := row.Scan(
+		&i.ID,
+		&i.CampaignID,
+		&i.Name,
+		&i.PlayerName,
+		&i.Disposition,
+		&i.PlayerDisposition,
+		&i.ImageUrl,
+		&i.SizeCells,
+		&i.Layer,
+		&i.SeenBy,
+		&i.MonsterID,
+		&i.HpMax,
+		&i.ArmorClass,
+		&i.SortOrder,
+		&i.CreatedAt,
+		&i.CreatedBy,
+		&i.UpdatedAt,
+		&i.UpdatedBy,
 	)
 	return i, err
 }
@@ -61,14 +194,14 @@ func (q *Queries) AddCombatant(ctx context.Context, arg AddCombatantParams) (Dnd
 const addToken = `-- name: AddToken :one
 INSERT INTO dnd_vtt.scene_token (campaign_id, scene_id, kind, character_id, controller_character_id, name,
                                  player_name, number, disposition, player_disposition, image_url, x, y,
-                                 size_cells, layer, monster_id, hp_current, hp_max, armor_class, created_by,
-                                 updated_by)
+                                 size_cells, layer, monster_id, hp_current, hp_max, armor_class, seen_by,
+                                 created_by, updated_by)
 VALUES ($1::uuid, $2::uuid, $3::varchar, $4::uuid,
         $5::uuid, $6::varchar, $7::varchar,
         $8::int, $9::varchar, $10::varchar,
         $11::varchar, $12::float8, $13::float8, $14::float8, $15::varchar,
         $16::uuid, $17::int, $18::int,
-        $19::int, $20::uuid, $20::uuid)
+        $19::int, COALESCE($20::varchar, 'everyone'), $21::uuid, $21::uuid)
 RETURNING id, campaign_id, scene_id, kind, character_id, controller_character_id, name, player_name, number, disposition, image_url, x, y, size_cells, layer, created_at, created_by, updated_at, updated_by, player_disposition, hp_current, hp_max, hp_temp, armor_class, effects, monster_id, seen_by
 `
 
@@ -92,6 +225,7 @@ type AddTokenParams struct {
 	HpCurrent             *int32     `json:"hp_current"`
 	HpMax                 *int32     `json:"hp_max"`
 	ArmorClass            *int32     `json:"armor_class"`
+	SeenBy                *string    `json:"seen_by"`
 	By                    uuid.UUID  `json:"by"`
 }
 
@@ -116,6 +250,7 @@ func (q *Queries) AddToken(ctx context.Context, arg AddTokenParams) (DndVttScene
 		arg.HpCurrent,
 		arg.HpMax,
 		arg.ArmorClass,
+		arg.SeenBy,
 		arg.By,
 	)
 	var i DndVttSceneToken
@@ -194,6 +329,42 @@ func (q *Queries) AppendEvent(ctx context.Context, arg AppendEventParams) (Appen
 	)
 	var i AppendEventRow
 	err := row.Scan(&i.Seq, &i.CreatedAt)
+	return i, err
+}
+
+const arrivalArea = `-- name: ArrivalArea :one
+SELECT id, campaign_id, scene_id, kind, name, description, active, shown, difficult, cells, cell_count, caster_character_id, spell_name, created_at, created_by, updated_at, updated_by FROM dnd_vtt.scene_area
+WHERE scene_id = $1::uuid AND campaign_id = $2::uuid AND kind = 'arrival' AND active
+`
+
+type ArrivalAreaParams struct {
+	SceneID    uuid.UUID `json:"scene_id"`
+	CampaignID uuid.UUID `json:"campaign_id"`
+}
+
+// The scene's arrival zone when it's on; no row: none.
+func (q *Queries) ArrivalArea(ctx context.Context, arg ArrivalAreaParams) (DndVttSceneArea, error) {
+	row := q.db.QueryRow(ctx, arrivalArea, arg.SceneID, arg.CampaignID)
+	var i DndVttSceneArea
+	err := row.Scan(
+		&i.ID,
+		&i.CampaignID,
+		&i.SceneID,
+		&i.Kind,
+		&i.Name,
+		&i.Description,
+		&i.Active,
+		&i.Shown,
+		&i.Difficult,
+		&i.Cells,
+		&i.CellCount,
+		&i.CasterCharacterID,
+		&i.SpellName,
+		&i.CreatedAt,
+		&i.CreatedBy,
+		&i.UpdatedAt,
+		&i.UpdatedBy,
+	)
 	return i, err
 }
 
@@ -343,6 +514,133 @@ func (q *Queries) CharactersWithEffect(ctx context.Context, arg CharactersWithEf
 	return items, nil
 }
 
+const clearCurtainLifted = `-- name: ClearCurtainLifted :exec
+UPDATE dnd_vtt.member_state
+SET curtain_lifted = false, updated_at = now(), updated_by = $1::uuid
+WHERE campaign_id = $2::uuid AND curtain_lifted AND NOT (user_id = ANY($3::uuid[]))
+`
+
+type ClearCurtainLiftedParams struct {
+	By          uuid.UUID   `json:"by"`
+	CampaignID  uuid.UUID   `json:"campaign_id"`
+	KeepUserIds []uuid.UUID `json:"keep_user_ids"`
+}
+
+// The curtain comes down again for everyone lifted but these.
+func (q *Queries) ClearCurtainLifted(ctx context.Context, arg ClearCurtainLiftedParams) error {
+	_, err := q.db.Exec(ctx, clearCurtainLifted, arg.By, arg.CampaignID, arg.KeepUserIds)
+	return err
+}
+
+const clearMeasure = `-- name: ClearMeasure :many
+DELETE FROM dnd_vtt.scene_measure
+WHERE campaign_id = $1::uuid AND user_id = $2::uuid
+RETURNING scene_id
+`
+
+type ClearMeasureParams struct {
+	CampaignID uuid.UUID `json:"campaign_id"`
+	UserID     uuid.UUID `json:"user_id"`
+}
+
+// A user's measure, wherever it is: none, or the scene it was on.
+func (q *Queries) ClearMeasure(ctx context.Context, arg ClearMeasureParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, clearMeasure, arg.CampaignID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var scene_id uuid.UUID
+		if err := rows.Scan(&scene_id); err != nil {
+			return nil, err
+		}
+		items = append(items, scene_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const clearMeasuresOffScene = `-- name: ClearMeasuresOffScene :many
+DELETE FROM dnd_vtt.scene_measure
+WHERE campaign_id = $1::uuid
+  AND ($2::uuid IS NULL OR scene_id <> $2::uuid)
+RETURNING user_id, scene_id
+`
+
+type ClearMeasuresOffSceneParams struct {
+	CampaignID  uuid.UUID  `json:"campaign_id"`
+	KeepSceneID *uuid.UUID `json:"keep_scene_id"`
+}
+
+type ClearMeasuresOffSceneRow struct {
+	UserID  uuid.UUID `json:"user_id"`
+	SceneID uuid.UUID `json:"scene_id"`
+}
+
+// Everyone's measures not on the scene kept (null: all of them), as the table moves on.
+func (q *Queries) ClearMeasuresOffScene(ctx context.Context, arg ClearMeasuresOffSceneParams) ([]ClearMeasuresOffSceneRow, error) {
+	rows, err := q.db.Query(ctx, clearMeasuresOffScene, arg.CampaignID, arg.KeepSceneID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ClearMeasuresOffSceneRow{}
+	for rows.Next() {
+		var i ClearMeasuresOffSceneRow
+		if err := rows.Scan(&i.UserID, &i.SceneID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const clearMemberMeasureOffScene = `-- name: ClearMemberMeasureOffScene :many
+DELETE FROM dnd_vtt.scene_measure
+WHERE campaign_id = $1::uuid AND user_id = $2::uuid
+  AND ($3::uuid IS NULL OR scene_id <> $3::uuid)
+RETURNING user_id, scene_id
+`
+
+type ClearMemberMeasureOffSceneParams struct {
+	CampaignID  uuid.UUID  `json:"campaign_id"`
+	UserID      uuid.UUID  `json:"user_id"`
+	KeepSceneID *uuid.UUID `json:"keep_scene_id"`
+}
+
+type ClearMemberMeasureOffSceneRow struct {
+	UserID  uuid.UUID `json:"user_id"`
+	SceneID uuid.UUID `json:"scene_id"`
+}
+
+// A member's measure unless it's on the scene they're going to (null: wherever it is).
+func (q *Queries) ClearMemberMeasureOffScene(ctx context.Context, arg ClearMemberMeasureOffSceneParams) ([]ClearMemberMeasureOffSceneRow, error) {
+	rows, err := q.db.Query(ctx, clearMemberMeasureOffScene, arg.CampaignID, arg.UserID, arg.KeepSceneID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ClearMemberMeasureOffSceneRow{}
+	for rows.Next() {
+		var i ClearMemberMeasureOffSceneRow
+		if err := rows.Scan(&i.UserID, &i.SceneID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const clearMemberScenes = `-- name: ClearMemberScenes :many
 UPDATE dnd_vtt.member_state
 SET scene_id = NULL, updated_at = now(), updated_by = $1::uuid
@@ -409,8 +707,45 @@ func (q *Queries) ClearSceneTokens(ctx context.Context, arg ClearSceneTokensPara
 	return err
 }
 
+const clearScenesMeasures = `-- name: ClearScenesMeasures :many
+DELETE FROM dnd_vtt.scene_measure
+WHERE campaign_id = $1::uuid AND scene_id = ANY($2::uuid[])
+RETURNING user_id, scene_id
+`
+
+type ClearScenesMeasuresParams struct {
+	CampaignID uuid.UUID   `json:"campaign_id"`
+	Ids        []uuid.UUID `json:"ids"`
+}
+
+type ClearScenesMeasuresRow struct {
+	UserID  uuid.UUID `json:"user_id"`
+	SceneID uuid.UUID `json:"scene_id"`
+}
+
+// The measures on scenes being trashed.
+func (q *Queries) ClearScenesMeasures(ctx context.Context, arg ClearScenesMeasuresParams) ([]ClearScenesMeasuresRow, error) {
+	rows, err := q.db.Query(ctx, clearScenesMeasures, arg.CampaignID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ClearScenesMeasuresRow{}
+	for rows.Next() {
+		var i ClearScenesMeasuresRow
+		if err := rows.Scan(&i.UserID, &i.SceneID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const combatants = `-- name: Combatants :many
-SELECT c.id, c.encounter_id, c.token_id, c.initiative, c.initiative_bonus, c.roll, c.sort, c.reaction_used, c.hidden_snapshot, c.created_at, c.created_by, c.updated_at, c.updated_by,
+SELECT c.id, c.encounter_id, c.token_id, c.initiative, c.initiative_bonus, c.roll, c.sort, c.reaction_used, c.hidden_snapshot, c.created_at, c.created_by, c.updated_at, c.updated_by, c.moved_away,
        EXISTS (SELECT 1 FROM dnd_vtt.combatant_known k WHERE k.combatant_id = c.id AND k.user_id = $1::uuid) AS known
 FROM dnd_vtt.combatant c
 WHERE c.encounter_id = $2::uuid
@@ -436,6 +771,7 @@ type CombatantsRow struct {
 	CreatedBy       *uuid.UUID         `json:"created_by"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 	UpdatedBy       *uuid.UUID         `json:"updated_by"`
+	MovedAway       bool               `json:"moved_away"`
 	Known           bool               `json:"known"`
 }
 
@@ -463,6 +799,7 @@ func (q *Queries) Combatants(ctx context.Context, arg CombatantsParams) ([]Comba
 			&i.CreatedBy,
 			&i.UpdatedAt,
 			&i.UpdatedBy,
+			&i.MovedAway,
 			&i.Known,
 		); err != nil {
 			return nil, err
@@ -648,6 +985,33 @@ func (q *Queries) CreateScene(ctx context.Context, arg CreateSceneParams) (DndVt
 		&i.StartSavedBy,
 	)
 	return i, err
+}
+
+const curtainLifted = `-- name: CurtainLifted :many
+SELECT user_id FROM dnd_vtt.member_state
+WHERE campaign_id = $1::uuid AND curtain_lifted
+ORDER BY user_id
+`
+
+// The players the curtain is lifted for (DMs' state).
+func (q *Queries) CurtainLifted(ctx context.Context, campaignID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, curtainLifted, campaignID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var user_id uuid.UUID
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const defaultPartitionHasRows = `-- name: DefaultPartitionHasRows :one
@@ -863,8 +1227,29 @@ func (q *Queries) LastPlayChange(ctx context.Context, arg LastPlayChangeParams) 
 	return i, err
 }
 
+const liftCurtainFor = `-- name: LiftCurtainFor :exec
+INSERT INTO dnd_vtt.member_state (campaign_id, user_id, curtain_lifted, created_by, updated_by)
+SELECT $1::uuid, lifted, true, $2::uuid, $2::uuid FROM unnest($3::uuid[]) AS lifted
+ON CONFLICT (campaign_id, user_id)
+DO UPDATE SET curtain_lifted = true, updated_at = now(), updated_by = EXCLUDED.updated_by
+WHERE NOT dnd_vtt.member_state.curtain_lifted
+`
+
+type LiftCurtainForParams struct {
+	CampaignID uuid.UUID   `json:"campaign_id"`
+	By         uuid.UUID   `json:"by"`
+	UserIds    []uuid.UUID `json:"user_ids"`
+}
+
+// The route checks each is a player of the campaign first.
+func (q *Queries) LiftCurtainFor(ctx context.Context, arg LiftCurtainForParams) error {
+	_, err := q.db.Exec(ctx, liftCurtainFor, arg.CampaignID, arg.By, arg.UserIds)
+	return err
+}
+
 const lockTableState = `-- name: LockTableState :one
-SELECT s.active_scene_id, s.last_seq, s.settings, m.scene_id AS member_scene_id
+SELECT s.active_scene_id, s.last_seq, s.settings, m.scene_id AS member_scene_id,
+       s.curtain, s.curtain_seq, COALESCE(m.curtain_lifted, false)::boolean AS curtain_lifted
 FROM dnd_vtt.campaign_state s
 LEFT JOIN dnd_vtt.member_state m ON m.campaign_id = s.campaign_id AND m.user_id = $1::uuid
 WHERE s.campaign_id = $2::uuid
@@ -881,10 +1266,14 @@ type LockTableStateRow struct {
 	LastSeq       int64      `json:"last_seq"`
 	Settings      []byte     `json:"settings"`
 	MemberSceneID *uuid.UUID `json:"member_scene_id"`
+	Curtain       bool       `json:"curtain"`
+	CurtainSeq    int64      `json:"curtain_seq"`
+	CurtainLifted bool       `json:"curtain_lifted"`
 }
 
-// The active scene, the last seq, the table's settings, and the caller's own scene (null: they follow
-// the active one), with the campaign's state row locked until the transaction ends.
+// The active scene, the last seq, the table's settings, the curtain, and the caller's own scene (null: they
+// follow the active one) and whether the curtain is lifted for them, with the campaign's state row locked until
+// the transaction ends.
 func (q *Queries) LockTableState(ctx context.Context, arg LockTableStateParams) (LockTableStateRow, error) {
 	row := q.db.QueryRow(ctx, lockTableState, arg.UserID, arg.CampaignID)
 	var i LockTableStateRow
@@ -893,6 +1282,9 @@ func (q *Queries) LockTableState(ctx context.Context, arg LockTableStateParams) 
 		&i.LastSeq,
 		&i.Settings,
 		&i.MemberSceneID,
+		&i.Curtain,
+		&i.CurtainSeq,
+		&i.CurtainLifted,
 	)
 	return i, err
 }
@@ -942,6 +1334,36 @@ func (q *Queries) MarkSceneStartSaved(ctx context.Context, arg MarkSceneStartSav
 	return i, err
 }
 
+const measureScene = `-- name: MeasureScene :many
+SELECT scene_id FROM dnd_vtt.scene_measure WHERE campaign_id = $1::uuid AND user_id = $2::uuid
+`
+
+type MeasureSceneParams struct {
+	CampaignID uuid.UUID `json:"campaign_id"`
+	UserID     uuid.UUID `json:"user_id"`
+}
+
+// Where the user's measure is: none, or its scene.
+func (q *Queries) MeasureScene(ctx context.Context, arg MeasureSceneParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, measureScene, arg.CampaignID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var scene_id uuid.UUID
+		if err := rows.Scan(&scene_id); err != nil {
+			return nil, err
+		}
+		items = append(items, scene_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const memberScenes = `-- name: MemberScenes :many
 SELECT user_id, scene_id::uuid AS scene_id
 FROM dnd_vtt.member_state
@@ -972,6 +1394,18 @@ func (q *Queries) MemberScenes(ctx context.Context, campaignID uuid.UUID) ([]Mem
 		return nil, err
 	}
 	return items, nil
+}
+
+const monsterExists = `-- name: MonsterExists :one
+SELECT EXISTS (SELECT 1 FROM dnd.monster WHERE id = $1::uuid AND deleted_at IS NULL)
+`
+
+// A catalog monster a saved marker may link to, for its stat block.
+func (q *Queries) MonsterExists(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, monsterExists, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const moveSceneToTop = `-- name: MoveSceneToTop :one
@@ -1117,6 +1551,101 @@ func (q *Queries) OwnerCharacterIDs(ctx context.Context, arg OwnerCharacterIDsPa
 	return items, nil
 }
 
+const playedTokens = `-- name: PlayedTokens :many
+SELECT t.id, t.scene_id, t.layer, t.seen_by, t.character_id, t.controller_character_id,
+       dnd_vtt.character_players_at(t.campaign_id, COALESCE(t.character_id, t.controller_character_id))::uuid[] AS players_at
+FROM dnd_vtt.scene_token t
+JOIN dnd_vtt.scene s ON s.id = t.scene_id AND s.deleted_at IS NULL
+WHERE t.campaign_id = $1::uuid AND COALESCE(t.character_id, t.controller_character_id) IS NOT NULL
+ORDER BY t.scene_id, t.id
+`
+
+type PlayedTokensRow struct {
+	ID                    uuid.UUID   `json:"id"`
+	SceneID               uuid.UUID   `json:"scene_id"`
+	Layer                 string      `json:"layer"`
+	SeenBy                string      `json:"seen_by"`
+	CharacterID           *uuid.UUID  `json:"character_id"`
+	ControllerCharacterID *uuid.UUID  `json:"controller_character_id"`
+	PlayersAt             []uuid.UUID `json:"players_at"`
+}
+
+// The campaign's tokens a character plays (its own, or a summon it controls), with the scenes its players are on:
+// what away is worked out from, before and after players move.
+func (q *Queries) PlayedTokens(ctx context.Context, campaignID uuid.UUID) ([]PlayedTokensRow, error) {
+	rows, err := q.db.Query(ctx, playedTokens, campaignID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PlayedTokensRow{}
+	for rows.Next() {
+		var i PlayedTokensRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.SceneID,
+			&i.Layer,
+			&i.SeenBy,
+			&i.CharacterID,
+			&i.ControllerCharacterID,
+			&i.PlayersAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const playerFights = `-- name: PlayerFights :many
+
+SELECT e.id AS encounter_id, e.scene_id, c.id AS combatant_id
+FROM dnd_vtt.encounter e
+JOIN dnd_vtt.combatant c ON c.encounter_id = e.id
+JOIN dnd_vtt.scene_token t ON t.id = c.token_id
+WHERE e.campaign_id = $1::uuid
+  AND COALESCE(t.character_id, t.controller_character_id) = ANY($2::uuid[])
+ORDER BY e.id, c.id
+`
+
+type PlayerFightsParams struct {
+	CampaignID   uuid.UUID   `json:"campaign_id"`
+	CharacterIds []uuid.UUID `json:"character_ids"`
+}
+
+type PlayerFightsRow struct {
+	EncounterID uuid.UUID `json:"encounter_id"`
+	SceneID     uuid.UUID `json:"scene_id"`
+	CombatantID uuid.UUID `json:"combatant_id"`
+}
+
+// Encounters (internal/tabletop/encounters.go). RecordKnownCombatants from a stream connecting runs
+// outside the table lock; it only adds rows.
+// The fights these characters are in (a token of theirs, or a summon they control): a player's fights on other
+// scenes follow them.
+func (q *Queries) PlayerFights(ctx context.Context, arg PlayerFightsParams) ([]PlayerFightsRow, error) {
+	rows, err := q.db.Query(ctx, playerFights, arg.CampaignID, arg.CharacterIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PlayerFightsRow{}
+	for rows.Next() {
+		var i PlayerFightsRow
+		if err := rows.Scan(&i.EncounterID, &i.SceneID, &i.CombatantID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const purgeTrashedScenes = `-- name: PurgeTrashedScenes :execrows
 DELETE FROM dnd_vtt.scene
 WHERE id IN (SELECT s.id FROM dnd_vtt.scene s
@@ -1180,6 +1709,20 @@ func (q *Queries) RecordKnownCombatants(ctx context.Context, arg RecordKnownComb
 	return err
 }
 
+const removeArea = `-- name: RemoveArea :exec
+DELETE FROM dnd_vtt.scene_area WHERE id = $1::uuid AND campaign_id = $2::uuid
+`
+
+type RemoveAreaParams struct {
+	ID         uuid.UUID `json:"id"`
+	CampaignID uuid.UUID `json:"campaign_id"`
+}
+
+func (q *Queries) RemoveArea(ctx context.Context, arg RemoveAreaParams) error {
+	_, err := q.db.Exec(ctx, removeArea, arg.ID, arg.CampaignID)
+	return err
+}
+
 const removeCombatant = `-- name: RemoveCombatant :exec
 DELETE FROM dnd_vtt.combatant WHERE id = $1::uuid AND encounter_id = $2::uuid
 `
@@ -1192,6 +1735,20 @@ type RemoveCombatantParams struct {
 // If it was its turn, the turn goes null and turn_sort keeps the place.
 func (q *Queries) RemoveCombatant(ctx context.Context, arg RemoveCombatantParams) error {
 	_, err := q.db.Exec(ctx, removeCombatant, arg.ID, arg.EncounterID)
+	return err
+}
+
+const removeSavedMarker = `-- name: RemoveSavedMarker :exec
+DELETE FROM dnd_vtt.saved_marker WHERE id = $1::uuid AND campaign_id = $2::uuid
+`
+
+type RemoveSavedMarkerParams struct {
+	ID         uuid.UUID `json:"id"`
+	CampaignID uuid.UUID `json:"campaign_id"`
+}
+
+func (q *Queries) RemoveSavedMarker(ctx context.Context, arg RemoveSavedMarkerParams) error {
+	_, err := q.db.Exec(ctx, removeSavedMarker, arg.ID, arg.CampaignID)
 	return err
 }
 
@@ -1338,6 +1895,96 @@ func (q *Queries) SaveSceneStart(ctx context.Context, arg SaveSceneStartParams) 
 	return result.RowsAffected(), nil
 }
 
+const savedMarker = `-- name: SavedMarker :one
+SELECT id, campaign_id, name, player_name, disposition, player_disposition, image_url, size_cells, layer, seen_by, monster_id, hp_max, armor_class, sort_order, created_at, created_by, updated_at, updated_by FROM dnd_vtt.saved_marker WHERE id = $1::uuid AND campaign_id = $2::uuid
+`
+
+type SavedMarkerParams struct {
+	ID         uuid.UUID `json:"id"`
+	CampaignID uuid.UUID `json:"campaign_id"`
+}
+
+func (q *Queries) SavedMarker(ctx context.Context, arg SavedMarkerParams) (DndVttSavedMarker, error) {
+	row := q.db.QueryRow(ctx, savedMarker, arg.ID, arg.CampaignID)
+	var i DndVttSavedMarker
+	err := row.Scan(
+		&i.ID,
+		&i.CampaignID,
+		&i.Name,
+		&i.PlayerName,
+		&i.Disposition,
+		&i.PlayerDisposition,
+		&i.ImageUrl,
+		&i.SizeCells,
+		&i.Layer,
+		&i.SeenBy,
+		&i.MonsterID,
+		&i.HpMax,
+		&i.ArmorClass,
+		&i.SortOrder,
+		&i.CreatedAt,
+		&i.CreatedBy,
+		&i.UpdatedAt,
+		&i.UpdatedBy,
+	)
+	return i, err
+}
+
+const savedMarkerCampaign = `-- name: SavedMarkerCampaign :one
+SELECT campaign_id FROM dnd_vtt.saved_marker WHERE id = $1::uuid
+`
+
+// Whose it is, for the routes that name only the saved marker.
+func (q *Queries) SavedMarkerCampaign(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, savedMarkerCampaign, id)
+	var campaign_id uuid.UUID
+	err := row.Scan(&campaign_id)
+	return campaign_id, err
+}
+
+const savedMarkers = `-- name: SavedMarkers :many
+SELECT id, campaign_id, name, player_name, disposition, player_disposition, image_url, size_cells, layer, seen_by, monster_id, hp_max, armor_class, sort_order, created_at, created_by, updated_at, updated_by FROM dnd_vtt.saved_marker WHERE campaign_id = $1::uuid ORDER BY sort_order, created_at, id
+`
+
+func (q *Queries) SavedMarkers(ctx context.Context, campaignID uuid.UUID) ([]DndVttSavedMarker, error) {
+	rows, err := q.db.Query(ctx, savedMarkers, campaignID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DndVttSavedMarker{}
+	for rows.Next() {
+		var i DndVttSavedMarker
+		if err := rows.Scan(
+			&i.ID,
+			&i.CampaignID,
+			&i.Name,
+			&i.PlayerName,
+			&i.Disposition,
+			&i.PlayerDisposition,
+			&i.ImageUrl,
+			&i.SizeCells,
+			&i.Layer,
+			&i.SeenBy,
+			&i.MonsterID,
+			&i.HpMax,
+			&i.ArmorClass,
+			&i.SortOrder,
+			&i.CreatedAt,
+			&i.CreatedBy,
+			&i.UpdatedAt,
+			&i.UpdatedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const scene = `-- name: Scene :one
 SELECT id, campaign_id, parent_id, sort_order, name, background_sources, grid_type, width_cells, height_cells, cell_px, grid_offset_x, grid_offset_y, grid_distance, grid_units, settings, last_token_number, created_at, created_by, updated_at, updated_by, deleted_at, deleted_by, start_saved_at, start_saved_by FROM dnd_vtt.scene WHERE id = $1::uuid AND deleted_at IS NULL
 `
@@ -1375,8 +2022,92 @@ func (q *Queries) Scene(ctx context.Context, id uuid.UUID) (DndVttScene, error) 
 	return i, err
 }
 
-const sceneEncounter = `-- name: SceneEncounter :one
+const sceneArea = `-- name: SceneArea :one
+SELECT id, campaign_id, scene_id, kind, name, description, active, shown, difficult, cells, cell_count, caster_character_id, spell_name, created_at, created_by, updated_at, updated_by FROM dnd_vtt.scene_area WHERE id = $1::uuid AND campaign_id = $2::uuid
+`
 
+type SceneAreaParams struct {
+	ID         uuid.UUID `json:"id"`
+	CampaignID uuid.UUID `json:"campaign_id"`
+}
+
+func (q *Queries) SceneArea(ctx context.Context, arg SceneAreaParams) (DndVttSceneArea, error) {
+	row := q.db.QueryRow(ctx, sceneArea, arg.ID, arg.CampaignID)
+	var i DndVttSceneArea
+	err := row.Scan(
+		&i.ID,
+		&i.CampaignID,
+		&i.SceneID,
+		&i.Kind,
+		&i.Name,
+		&i.Description,
+		&i.Active,
+		&i.Shown,
+		&i.Difficult,
+		&i.Cells,
+		&i.CellCount,
+		&i.CasterCharacterID,
+		&i.SpellName,
+		&i.CreatedAt,
+		&i.CreatedBy,
+		&i.UpdatedAt,
+		&i.UpdatedBy,
+	)
+	return i, err
+}
+
+const sceneAreas = `-- name: SceneAreas :many
+
+SELECT id, campaign_id, scene_id, kind, name, description, active, shown, difficult, cells, cell_count, caster_character_id, spell_name, created_at, created_by, updated_at, updated_by FROM dnd_vtt.scene_area
+WHERE scene_id = $1::uuid AND campaign_id = $2::uuid
+ORDER BY created_at, id
+`
+
+type SceneAreasParams struct {
+	SceneID    uuid.UUID `json:"scene_id"`
+	CampaignID uuid.UUID `json:"campaign_id"`
+}
+
+// Areas (internal/tabletop/areas.go). cells are runs per row, [[y, x_from, x_to]], checked by the API.
+func (q *Queries) SceneAreas(ctx context.Context, arg SceneAreasParams) ([]DndVttSceneArea, error) {
+	rows, err := q.db.Query(ctx, sceneAreas, arg.SceneID, arg.CampaignID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DndVttSceneArea{}
+	for rows.Next() {
+		var i DndVttSceneArea
+		if err := rows.Scan(
+			&i.ID,
+			&i.CampaignID,
+			&i.SceneID,
+			&i.Kind,
+			&i.Name,
+			&i.Description,
+			&i.Active,
+			&i.Shown,
+			&i.Difficult,
+			&i.Cells,
+			&i.CellCount,
+			&i.CasterCharacterID,
+			&i.SpellName,
+			&i.CreatedAt,
+			&i.CreatedBy,
+			&i.UpdatedAt,
+			&i.UpdatedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const sceneEncounter = `-- name: SceneEncounter :one
 SELECT id, campaign_id, scene_id, round, turn_combatant_id, turn_sort, turn_seq, created_at, created_by, updated_at, updated_by FROM dnd_vtt.encounter WHERE scene_id = $1::uuid AND campaign_id = $2::uuid
 `
 
@@ -1385,8 +2116,6 @@ type SceneEncounterParams struct {
 	CampaignID uuid.UUID `json:"campaign_id"`
 }
 
-// Encounters (internal/tabletop/encounters.go). RecordKnownCombatants from a stream connecting runs
-// outside the table lock; it only adds rows.
 // No row: none is running there.
 func (q *Queries) SceneEncounter(ctx context.Context, arg SceneEncounterParams) (DndVttEncounter, error) {
 	row := q.db.QueryRow(ctx, sceneEncounter, arg.SceneID, arg.CampaignID)
@@ -1449,6 +2178,46 @@ func (q *Queries) SceneEncounters(ctx context.Context, arg SceneEncountersParams
 	return items, nil
 }
 
+const sceneMeasures = `-- name: SceneMeasures :many
+SELECT m.user_id, m.measure, u.username
+FROM dnd_vtt.scene_measure m
+JOIN dnd."user" u ON u.id = m.user_id
+WHERE m.campaign_id = $1::uuid AND m.scene_id = $2::uuid
+ORDER BY m.updated_at, m.user_id
+`
+
+type SceneMeasuresParams struct {
+	CampaignID uuid.UUID `json:"campaign_id"`
+	SceneID    uuid.UUID `json:"scene_id"`
+}
+
+type SceneMeasuresRow struct {
+	UserID   uuid.UUID `json:"user_id"`
+	Measure  []byte    `json:"measure"`
+	Username *string   `json:"username"`
+}
+
+// A scene's shared measures, with who drew them.
+func (q *Queries) SceneMeasures(ctx context.Context, arg SceneMeasuresParams) ([]SceneMeasuresRow, error) {
+	rows, err := q.db.Query(ctx, sceneMeasures, arg.CampaignID, arg.SceneID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SceneMeasuresRow{}
+	for rows.Next() {
+		var i SceneMeasuresRow
+		if err := rows.Scan(&i.UserID, &i.Measure, &i.Username); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const sceneSubtree = `-- name: SceneSubtree :many
 WITH RECURSIVE tree AS (
     SELECT s.id FROM dnd_vtt.scene s
@@ -1495,7 +2264,8 @@ SELECT t.id, t.campaign_id, t.scene_id, t.kind, t.character_id, t.controller_cha
        t.armor_class AS token_armor_class, t.effects AS token_effects,
        c.name AS character_name, COALESCE(c.details ->> 'portrait', '')::varchar AS character_portrait,
        cs.hp_current, cs.hp_max, cs.hp_temp, cs.armor_class, cs.effects, cs.exhaustion, cs.death_successes,
-       cs.death_failures, cs.concentrating_on
+       cs.death_failures, cs.concentrating_on,
+       dnd_vtt.character_players_at(t.campaign_id, COALESCE(t.character_id, t.controller_character_id))::uuid[] AS players_at
 FROM dnd_vtt.scene_token t
 LEFT JOIN dnd."character" c ON c.id = t.character_id
 LEFT JOIN dnd_vtt.character_state cs ON cs.campaign_id = t.campaign_id AND cs.character_id = t.character_id
@@ -1546,6 +2316,7 @@ type SceneTokenRow struct {
 	DeathSuccesses        *int16             `json:"death_successes"`
 	DeathFailures         *int16             `json:"death_failures"`
 	ConcentratingOn       *string            `json:"concentrating_on"`
+	PlayersAt             []uuid.UUID        `json:"players_at"`
 }
 
 // One token as SceneTokens returns it, for a command's answer and its event.
@@ -1591,6 +2362,7 @@ func (q *Queries) SceneToken(ctx context.Context, arg SceneTokenParams) (SceneTo
 		&i.DeathSuccesses,
 		&i.DeathFailures,
 		&i.ConcentratingOn,
+		&i.PlayersAt,
 	)
 	return i, err
 }
@@ -1603,7 +2375,8 @@ SELECT t.id, t.campaign_id, t.scene_id, t.kind, t.character_id, t.controller_cha
        t.armor_class AS token_armor_class, t.effects AS token_effects,
        c.name AS character_name, COALESCE(c.details ->> 'portrait', '')::varchar AS character_portrait,
        cs.hp_current, cs.hp_max, cs.hp_temp, cs.armor_class, cs.effects, cs.exhaustion, cs.death_successes,
-       cs.death_failures, cs.concentrating_on
+       cs.death_failures, cs.concentrating_on,
+       dnd_vtt.character_players_at(t.campaign_id, COALESCE(t.character_id, t.controller_character_id))::uuid[] AS players_at
 FROM dnd_vtt.scene_token t
 LEFT JOIN dnd."character" c ON c.id = t.character_id
 LEFT JOIN dnd_vtt.character_state cs ON cs.campaign_id = t.campaign_id AND cs.character_id = t.character_id
@@ -1650,6 +2423,7 @@ type SceneTokensRow struct {
 	DeathSuccesses        *int16             `json:"death_successes"`
 	DeathFailures         *int16             `json:"death_failures"`
 	ConcentratingOn       *string            `json:"concentrating_on"`
+	PlayersAt             []uuid.UUID        `json:"players_at"`
 }
 
 // A scene's tokens, with what a character token takes from the sheet when it doesn't set its own
@@ -1703,6 +2477,7 @@ func (q *Queries) SceneTokens(ctx context.Context, sceneID uuid.UUID) ([]SceneTo
 			&i.DeathSuccesses,
 			&i.DeathFailures,
 			&i.ConcentratingOn,
+			&i.PlayersAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1804,6 +2579,30 @@ func (q *Queries) SetCombatantSorts(ctx context.Context, arg SetCombatantSortsPa
 		arg.EncounterID,
 		arg.Ids,
 		arg.Sorts,
+	)
+	return err
+}
+
+const setCurtain = `-- name: SetCurtain :exec
+UPDATE dnd_vtt.campaign_state
+SET curtain = $1::boolean, curtain_seq = $2::bigint, updated_at = now(), updated_by = $3::uuid
+WHERE campaign_id = $4::uuid
+`
+
+type SetCurtainParams struct {
+	Curtain    bool      `json:"curtain"`
+	Seq        int64     `json:"seq"`
+	By         uuid.UUID `json:"by"`
+	CampaignID uuid.UUID `json:"campaign_id"`
+}
+
+// seq: the curtain.changed event's
+func (q *Queries) SetCurtain(ctx context.Context, arg SetCurtainParams) error {
+	_, err := q.db.Exec(ctx, setCurtain,
+		arg.Curtain,
+		arg.Seq,
+		arg.By,
+		arg.CampaignID,
 	)
 	return err
 }
@@ -1941,8 +2740,36 @@ func (q *Queries) SetTokenPlay(ctx context.Context, arg SetTokenPlayParams) erro
 	return err
 }
 
+const showMeasure = `-- name: ShowMeasure :exec
+INSERT INTO dnd_vtt.scene_measure (campaign_id, user_id, scene_id, measure, created_by, updated_by)
+VALUES ($1::uuid, $2::uuid, $3::uuid, $4::jsonb, $5::uuid, $5::uuid)
+ON CONFLICT (campaign_id, user_id) DO UPDATE
+SET scene_id = EXCLUDED.scene_id, measure = EXCLUDED.measure, updated_at = now(), updated_by = EXCLUDED.updated_by
+`
+
+type ShowMeasureParams struct {
+	CampaignID uuid.UUID `json:"campaign_id"`
+	UserID     uuid.UUID `json:"user_id"`
+	SceneID    uuid.UUID `json:"scene_id"`
+	Measure    []byte    `json:"measure"`
+	By         uuid.UUID `json:"by"`
+}
+
+// The user's one measure, here, replacing the one they had anywhere.
+func (q *Queries) ShowMeasure(ctx context.Context, arg ShowMeasureParams) error {
+	_, err := q.db.Exec(ctx, showMeasure,
+		arg.CampaignID,
+		arg.UserID,
+		arg.SceneID,
+		arg.Measure,
+		arg.By,
+	)
+	return err
+}
+
 const tableState = `-- name: TableState :one
-SELECT s.active_scene_id, s.last_seq, s.settings, m.scene_id AS member_scene_id
+SELECT s.active_scene_id, s.last_seq, s.settings, m.scene_id AS member_scene_id,
+       s.curtain, s.curtain_seq, COALESCE(m.curtain_lifted, false)::boolean AS curtain_lifted
 FROM dnd_vtt.campaign_state s
 LEFT JOIN dnd_vtt.member_state m ON m.campaign_id = s.campaign_id AND m.user_id = $1::uuid
 WHERE s.campaign_id = $2::uuid
@@ -1958,6 +2785,9 @@ type TableStateRow struct {
 	LastSeq       int64      `json:"last_seq"`
 	Settings      []byte     `json:"settings"`
 	MemberSceneID *uuid.UUID `json:"member_scene_id"`
+	Curtain       bool       `json:"curtain"`
+	CurtainSeq    int64      `json:"curtain_seq"`
+	CurtainLifted bool       `json:"curtain_lifted"`
 }
 
 // LockTableState without the lock, for reads. No row: nobody has set up this campaign's table yet.
@@ -1969,6 +2799,9 @@ func (q *Queries) TableState(ctx context.Context, arg TableStateParams) (TableSt
 		&i.LastSeq,
 		&i.Settings,
 		&i.MemberSceneID,
+		&i.Curtain,
+		&i.CurtainSeq,
+		&i.CurtainLifted,
 	)
 	return i, err
 }
@@ -2021,7 +2854,7 @@ func (q *Queries) Token(ctx context.Context, arg TokenParams) (DndVttSceneToken,
 }
 
 const tokenCombatant = `-- name: TokenCombatant :one
-SELECT id, encounter_id, token_id, initiative, initiative_bonus, roll, sort, reaction_used, hidden_snapshot, created_at, created_by, updated_at, updated_by FROM dnd_vtt.combatant WHERE token_id = $1::uuid
+SELECT id, encounter_id, token_id, initiative, initiative_bonus, roll, sort, reaction_used, hidden_snapshot, created_at, created_by, updated_at, updated_by, moved_away FROM dnd_vtt.combatant WHERE token_id = $1::uuid
 `
 
 // No row: the token isn't in a fight.
@@ -2042,6 +2875,7 @@ func (q *Queries) TokenCombatant(ctx context.Context, tokenID uuid.UUID) (DndVtt
 		&i.CreatedBy,
 		&i.UpdatedAt,
 		&i.UpdatedBy,
+		&i.MovedAway,
 	)
 	return i, err
 }
@@ -2329,13 +3163,74 @@ func (q *Queries) TryJobLock(ctx context.Context, key int64) (bool, error) {
 	return locked, err
 }
 
+const updateArea = `-- name: UpdateArea :one
+UPDATE dnd_vtt.scene_area
+SET name = $1::varchar, description = $2::varchar, active = $3::bool,
+    shown = $4::bool, difficult = $5::bool, cells = $6::jsonb, cell_count = $7::int,
+    spell_name = $8::varchar, updated_at = now(), updated_by = $9::uuid
+WHERE id = $10::uuid AND campaign_id = $11::uuid
+RETURNING id, campaign_id, scene_id, kind, name, description, active, shown, difficult, cells, cell_count, caster_character_id, spell_name, created_at, created_by, updated_at, updated_by
+`
+
+type UpdateAreaParams struct {
+	Name        string    `json:"name"`
+	Description *string   `json:"description"`
+	Active      bool      `json:"active"`
+	Shown       bool      `json:"shown"`
+	Difficult   bool      `json:"difficult"`
+	Cells       []byte    `json:"cells"`
+	CellCount   int32     `json:"cell_count"`
+	SpellName   *string   `json:"spell_name"`
+	By          uuid.UUID `json:"by"`
+	ID          uuid.UUID `json:"id"`
+	CampaignID  uuid.UUID `json:"campaign_id"`
+}
+
+// The command merges into the current row first, so a null description means "the kind's".
+func (q *Queries) UpdateArea(ctx context.Context, arg UpdateAreaParams) (DndVttSceneArea, error) {
+	row := q.db.QueryRow(ctx, updateArea,
+		arg.Name,
+		arg.Description,
+		arg.Active,
+		arg.Shown,
+		arg.Difficult,
+		arg.Cells,
+		arg.CellCount,
+		arg.SpellName,
+		arg.By,
+		arg.ID,
+		arg.CampaignID,
+	)
+	var i DndVttSceneArea
+	err := row.Scan(
+		&i.ID,
+		&i.CampaignID,
+		&i.SceneID,
+		&i.Kind,
+		&i.Name,
+		&i.Description,
+		&i.Active,
+		&i.Shown,
+		&i.Difficult,
+		&i.Cells,
+		&i.CellCount,
+		&i.CasterCharacterID,
+		&i.SpellName,
+		&i.CreatedAt,
+		&i.CreatedBy,
+		&i.UpdatedAt,
+		&i.UpdatedBy,
+	)
+	return i, err
+}
+
 const updateCombatant = `-- name: UpdateCombatant :one
 UPDATE dnd_vtt.combatant
 SET initiative = $1::int, initiative_bonus = $2::int, roll = $3::int,
     reaction_used = $4::bool, hidden_snapshot = $5::jsonb,
-    updated_at = now(), updated_by = $6::uuid
-WHERE id = $7::uuid AND encounter_id = $8::uuid
-RETURNING id, encounter_id, token_id, initiative, initiative_bonus, roll, sort, reaction_used, hidden_snapshot, created_at, created_by, updated_at, updated_by
+    moved_away = $6::bool, updated_at = now(), updated_by = $7::uuid
+WHERE id = $8::uuid AND encounter_id = $9::uuid
+RETURNING id, encounter_id, token_id, initiative, initiative_bonus, roll, sort, reaction_used, hidden_snapshot, created_at, created_by, updated_at, updated_by, moved_away
 `
 
 type UpdateCombatantParams struct {
@@ -2344,6 +3239,7 @@ type UpdateCombatantParams struct {
 	Roll            *int32    `json:"roll"`
 	ReactionUsed    bool      `json:"reaction_used"`
 	HiddenSnapshot  []byte    `json:"hidden_snapshot"`
+	MovedAway       bool      `json:"moved_away"`
 	By              uuid.UUID `json:"by"`
 	ID              uuid.UUID `json:"id"`
 	EncounterID     uuid.UUID `json:"encounter_id"`
@@ -2357,6 +3253,7 @@ func (q *Queries) UpdateCombatant(ctx context.Context, arg UpdateCombatantParams
 		arg.Roll,
 		arg.ReactionUsed,
 		arg.HiddenSnapshot,
+		arg.MovedAway,
 		arg.By,
 		arg.ID,
 		arg.EncounterID,
@@ -2372,6 +3269,79 @@ func (q *Queries) UpdateCombatant(ctx context.Context, arg UpdateCombatantParams
 		&i.Sort,
 		&i.ReactionUsed,
 		&i.HiddenSnapshot,
+		&i.CreatedAt,
+		&i.CreatedBy,
+		&i.UpdatedAt,
+		&i.UpdatedBy,
+		&i.MovedAway,
+	)
+	return i, err
+}
+
+const updateSavedMarker = `-- name: UpdateSavedMarker :one
+UPDATE dnd_vtt.saved_marker
+SET name = $1::varchar, player_name = $2::varchar, disposition = $3::varchar,
+    player_disposition = $4::varchar, image_url = $5::varchar,
+    size_cells = $6::float8, layer = $7::varchar, seen_by = $8::varchar,
+    monster_id = $9::uuid, hp_max = $10::int, armor_class = $11::int,
+    sort_order = $12::int, updated_at = now(), updated_by = $13::uuid
+WHERE id = $14::uuid AND campaign_id = $15::uuid
+RETURNING id, campaign_id, name, player_name, disposition, player_disposition, image_url, size_cells, layer, seen_by, monster_id, hp_max, armor_class, sort_order, created_at, created_by, updated_at, updated_by
+`
+
+type UpdateSavedMarkerParams struct {
+	Name              string     `json:"name"`
+	PlayerName        *string    `json:"player_name"`
+	Disposition       string     `json:"disposition"`
+	PlayerDisposition *string    `json:"player_disposition"`
+	ImageUrl          *string    `json:"image_url"`
+	SizeCells         float64    `json:"size_cells"`
+	Layer             string     `json:"layer"`
+	SeenBy            string     `json:"seen_by"`
+	MonsterID         *uuid.UUID `json:"monster_id"`
+	HpMax             *int32     `json:"hp_max"`
+	ArmorClass        *int32     `json:"armor_class"`
+	SortOrder         int32      `json:"sort_order"`
+	By                uuid.UUID  `json:"by"`
+	ID                uuid.UUID  `json:"id"`
+	CampaignID        uuid.UUID  `json:"campaign_id"`
+}
+
+// The route merges the request into the current row first.
+func (q *Queries) UpdateSavedMarker(ctx context.Context, arg UpdateSavedMarkerParams) (DndVttSavedMarker, error) {
+	row := q.db.QueryRow(ctx, updateSavedMarker,
+		arg.Name,
+		arg.PlayerName,
+		arg.Disposition,
+		arg.PlayerDisposition,
+		arg.ImageUrl,
+		arg.SizeCells,
+		arg.Layer,
+		arg.SeenBy,
+		arg.MonsterID,
+		arg.HpMax,
+		arg.ArmorClass,
+		arg.SortOrder,
+		arg.By,
+		arg.ID,
+		arg.CampaignID,
+	)
+	var i DndVttSavedMarker
+	err := row.Scan(
+		&i.ID,
+		&i.CampaignID,
+		&i.Name,
+		&i.PlayerName,
+		&i.Disposition,
+		&i.PlayerDisposition,
+		&i.ImageUrl,
+		&i.SizeCells,
+		&i.Layer,
+		&i.SeenBy,
+		&i.MonsterID,
+		&i.HpMax,
+		&i.ArmorClass,
+		&i.SortOrder,
 		&i.CreatedAt,
 		&i.CreatedBy,
 		&i.UpdatedAt,
@@ -2538,4 +3508,15 @@ func (q *Queries) UpdateToken(ctx context.Context, arg UpdateTokenParams) (DndVt
 		&i.SeenBy,
 	)
 	return i, err
+}
+
+const userName = `-- name: UserName :one
+SELECT username FROM dnd."user" WHERE id = $1::uuid
+`
+
+func (q *Queries) UserName(ctx context.Context, id uuid.UUID) (*string, error) {
+	row := q.db.QueryRow(ctx, userName, id)
+	var username *string
+	err := row.Scan(&username)
+	return username, err
 }

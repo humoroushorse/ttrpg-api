@@ -6,7 +6,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from loguru import logger
-from sqlalchemy import ColumnElement, exists, func
+from sqlalchemy import exists
 from sqlalchemy.exc import IntegrityError
 
 from py_dnd.database.db import (
@@ -15,6 +15,9 @@ from py_dnd.database.db import (
 )
 from py_dnd.features.auth.schemas import AuthUserToken
 from py_dnd.features.auth.service import UserAuth, UserAuthOptional
+from py_dnd.features.catalog.router import source_sort
+from py_dnd.features.catalog.versions import same_entry
+from py_dnd.features.catalog.versions_route import add_versions_route
 from py_dnd.features.classes.models import DndClass
 from py_dnd.features.core.unit_of_work import SqlAlchemyUnitOfWork, sqlalchemy_uow
 from py_dnd.features.sources.models import Source
@@ -96,11 +99,6 @@ async def read_spells(
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "Internal Error") from e
 
 
-def _versions_of(slug: str) -> ColumnElement[bool]:
-    """Every printing of a spell: slugs equal once hyphens are removed (bigbys-hand, bigby-s-hand)."""
-    return func.replace(Spell.slug, "-", "") == slug.replace("-", "")
-
-
 # What ?filter= and ?sort= accept on /spells/query (keys are the UI's column ids)
 SPELL_GRID_COLUMNS = {
     **grid_columns(
@@ -133,12 +131,12 @@ SPELL_GRID_COLUMNS = {
             ColumnKind.SET: ("school", "damage_type", "difficulty_class_type"),
         },
     ),
-    # the source's slug (phb_2024); sorting by source needs a join, so not yet
+    # filtered by the source's slug (phb_2024); sorted as the lists show it, "PHB 2014" before "PHB 2024"
     "source": GridColumn(
         Spell.source_id,
         ColumnKind.SET,
-        sortable=False,
         set_condition=lambda slugs: Spell.source.has(Source.slug.in_([str(s) for s in slugs])),
+        sort_expression=source_sort(Spell),
     ),
     # on any of these classes' spell lists, by class slug (wizard); pair with dnd_version_year
     "classes": GridColumn(
@@ -175,7 +173,7 @@ async def query_spells(
         ):
             logger.info("Querying spells")
             filters = params.model_dump(exclude_none=True, exclude={"limit", "offset"})
-            where = [*grid.where, *([_versions_of(params.versions_of)] if params.versions_of else [])]
+            where = [*grid.where, *([same_entry(Spell, params.versions_of)] if params.versions_of else [])]
             async with sqlalchemy_uow(db, None) as uow:
                 entities, total_entities_count = await uow.spell_repo.query(
                     params={k: v for k, v in filters.items() if k != "versions_of"},
@@ -221,6 +219,9 @@ async def read_spell(
     except Exception as e:
         logger.error("Uncaught error: {}", str(e))
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "Internal Error") from e
+
+
+add_versions_route(router, "spell", Spell, SpellSchema)
 
 
 @router.get("/{source_slug}/{slug}", response_model_exclude_unset=True)

@@ -86,6 +86,9 @@
             "format": "uuid",
             "nullable": true,
             "type": "string"
+          },
+          "version_key": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -150,6 +153,9 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "version_key": {
+            "type": "string"
           }
         },
         "required": [
@@ -278,6 +284,9 @@
             "format": "uuid",
             "nullable": true,
             "type": "string"
+          },
+          "version_key": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -369,6 +378,9 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "version_key": {
+            "type": "string"
           }
         },
         "required": [
@@ -454,6 +466,9 @@
             "format": "uuid",
             "nullable": true,
             "type": "string"
+          },
+          "version_key": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -500,6 +515,9 @@
           },
           "source_id": {
             "format": "uuid",
+            "type": "string"
+          },
+          "version_key": {
             "type": "string"
           }
         },
@@ -590,6 +608,9 @@
             "format": "uuid",
             "nullable": true,
             "type": "string"
+          },
+          "version_key": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -641,6 +662,9 @@
           },
           "source_id": {
             "format": "uuid",
+            "type": "string"
+          },
+          "version_key": {
             "type": "string"
           }
         },
@@ -729,6 +753,9 @@
             "format": "uuid",
             "nullable": true,
             "type": "string"
+          },
+          "version_key": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -778,6 +805,9 @@
           },
           "source_id": {
             "format": "uuid",
+            "type": "string"
+          },
+          "version_key": {
             "type": "string"
           }
         },
@@ -902,6 +932,9 @@
             "nullable": true,
             "type": "string"
           },
+          "version_key": {
+            "type": "string"
+          },
           "weight": {
             "nullable": true,
             "type": "string"
@@ -989,6 +1022,9 @@
           },
           "subcategory": {
             "nullable": true,
+            "type": "string"
+          },
+          "version_key": {
             "type": "string"
           },
           "weight": {
@@ -1144,6 +1180,9 @@
             "nullable": true,
             "type": "string"
           },
+          "version_key": {
+            "type": "string"
+          },
           "xp": {
             "nullable": true,
             "type": "integer"
@@ -1260,6 +1299,9 @@
             "nullable": true,
             "type": "string"
           },
+          "version_key": {
+            "type": "string"
+          },
           "xp": {
             "nullable": true,
             "type": "integer"
@@ -1353,6 +1395,9 @@
             "format": "uuid",
             "nullable": true,
             "type": "string"
+          },
+          "version_key": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -1405,6 +1450,9 @@
           "traits": {
             "items": {},
             "type": "array"
+          },
+          "version_key": {
+            "type": "string"
           }
         },
         "required": [
@@ -1517,6 +1565,9 @@
             "format": "uuid",
             "nullable": true,
             "type": "string"
+          },
+          "version_key": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -1588,6 +1639,9 @@
           },
           "spellcasting_ability": {
             "nullable": true,
+            "type": "string"
+          },
+          "version_key": {
             "type": "string"
           }
         },
@@ -1704,6 +1758,9 @@
             "$ref": "#/components/parameters/Name"
           },
           {
+            "$ref": "#/components/parameters/VersionsOf"
+          },
+          {
             "$ref": "#/components/parameters/Filter"
           },
           {
@@ -1750,6 +1807,64 @@
           }
         },
         "summary": "By name then newest edition, after sort",
+        "tags": [
+          "Background"
+        ]
+      }
+    },
+    "/api/v1/backgrounds/versions/{slug}": {
+      "get": {
+        "operationId": "readBackgroundVersions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/VersionSource"
+          },
+          {
+            "$ref": "#/components/parameters/VersionEdition"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "entry": {
+                      "$ref": "#/components/schemas/Background"
+                    },
+                    "versions": {
+                      "items": {
+                        "$ref": "#/components/schemas/CatalogVersion"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "entry",
+                    "versions"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The version and every version of it"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "The version to show (?source=, ?edition=; else official, then newest) and every version",
         "tags": [
           "Background"
         ]
@@ -2041,6 +2156,9 @@
             "$ref": "#/components/parameters/Name"
           },
           {
+            "$ref": "#/components/parameters/VersionsOf"
+          },
+          {
             "$ref": "#/components/parameters/Filter"
           },
           {
@@ -2087,6 +2205,64 @@
           }
         },
         "summary": "By name then newest edition, after sort",
+        "tags": [
+          "Class"
+        ]
+      }
+    },
+    "/api/v1/classes/versions/{slug}": {
+      "get": {
+        "operationId": "readClassVersions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/VersionSource"
+          },
+          {
+            "$ref": "#/components/parameters/VersionEdition"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "entry": {
+                      "$ref": "#/components/schemas/Class"
+                    },
+                    "versions": {
+                      "items": {
+                        "$ref": "#/components/schemas/CatalogVersion"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "entry",
+                    "versions"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The version and every version of it"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "The version to show (?source=, ?edition=; else official, then newest) and every version",
         "tags": [
           "Class"
         ]
@@ -2378,6 +2554,9 @@
             "$ref": "#/components/parameters/Name"
           },
           {
+            "$ref": "#/components/parameters/VersionsOf"
+          },
+          {
             "$ref": "#/components/parameters/Filter"
           },
           {
@@ -2424,6 +2603,64 @@
           }
         },
         "summary": "By name then newest edition, after sort",
+        "tags": [
+          "Condition"
+        ]
+      }
+    },
+    "/api/v1/conditions/versions/{slug}": {
+      "get": {
+        "operationId": "readConditionVersions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/VersionSource"
+          },
+          {
+            "$ref": "#/components/parameters/VersionEdition"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "entry": {
+                      "$ref": "#/components/schemas/Condition"
+                    },
+                    "versions": {
+                      "items": {
+                        "$ref": "#/components/schemas/CatalogVersion"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "entry",
+                    "versions"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The version and every version of it"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "The version to show (?source=, ?edition=; else official, then newest) and every version",
         "tags": [
           "Condition"
         ]
@@ -2715,6 +2952,9 @@
             "$ref": "#/components/parameters/Name"
           },
           {
+            "$ref": "#/components/parameters/VersionsOf"
+          },
+          {
             "$ref": "#/components/parameters/Filter"
           },
           {
@@ -2761,6 +3001,64 @@
           }
         },
         "summary": "By name then newest edition, after sort",
+        "tags": [
+          "Feat"
+        ]
+      }
+    },
+    "/api/v1/feats/versions/{slug}": {
+      "get": {
+        "operationId": "readFeatVersions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/VersionSource"
+          },
+          {
+            "$ref": "#/components/parameters/VersionEdition"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "entry": {
+                      "$ref": "#/components/schemas/Feat"
+                    },
+                    "versions": {
+                      "items": {
+                        "$ref": "#/components/schemas/CatalogVersion"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "entry",
+                    "versions"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The version and every version of it"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "The version to show (?source=, ?edition=; else official, then newest) and every version",
         "tags": [
           "Feat"
         ]
@@ -3052,6 +3350,9 @@
             "$ref": "#/components/parameters/Name"
           },
           {
+            "$ref": "#/components/parameters/VersionsOf"
+          },
+          {
             "$ref": "#/components/parameters/Filter"
           },
           {
@@ -3098,6 +3399,64 @@
           }
         },
         "summary": "By name then newest edition, after sort",
+        "tags": [
+          "Glossary"
+        ]
+      }
+    },
+    "/api/v1/glossary/versions/{slug}": {
+      "get": {
+        "operationId": "readGlossaryEntryVersions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/VersionSource"
+          },
+          {
+            "$ref": "#/components/parameters/VersionEdition"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "entry": {
+                      "$ref": "#/components/schemas/GlossaryEntry"
+                    },
+                    "versions": {
+                      "items": {
+                        "$ref": "#/components/schemas/CatalogVersion"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "entry",
+                    "versions"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The version and every version of it"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "The version to show (?source=, ?edition=; else official, then newest) and every version",
         "tags": [
           "Glossary"
         ]
@@ -3389,6 +3748,9 @@
             "$ref": "#/components/parameters/Name"
           },
           {
+            "$ref": "#/components/parameters/VersionsOf"
+          },
+          {
             "$ref": "#/components/parameters/Filter"
           },
           {
@@ -3435,6 +3797,64 @@
           }
         },
         "summary": "By name then newest edition, after sort",
+        "tags": [
+          "Item"
+        ]
+      }
+    },
+    "/api/v1/items/versions/{slug}": {
+      "get": {
+        "operationId": "readItemVersions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/VersionSource"
+          },
+          {
+            "$ref": "#/components/parameters/VersionEdition"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "entry": {
+                      "$ref": "#/components/schemas/Item"
+                    },
+                    "versions": {
+                      "items": {
+                        "$ref": "#/components/schemas/CatalogVersion"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "entry",
+                    "versions"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The version and every version of it"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "The version to show (?source=, ?edition=; else official, then newest) and every version",
         "tags": [
           "Item"
         ]
@@ -3726,6 +4146,9 @@
             "$ref": "#/components/parameters/Name"
           },
           {
+            "$ref": "#/components/parameters/VersionsOf"
+          },
+          {
             "$ref": "#/components/parameters/Filter"
           },
           {
@@ -3772,6 +4195,64 @@
           }
         },
         "summary": "By name then newest edition, after sort",
+        "tags": [
+          "Monster"
+        ]
+      }
+    },
+    "/api/v1/monsters/versions/{slug}": {
+      "get": {
+        "operationId": "readMonsterVersions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/VersionSource"
+          },
+          {
+            "$ref": "#/components/parameters/VersionEdition"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "entry": {
+                      "$ref": "#/components/schemas/Monster"
+                    },
+                    "versions": {
+                      "items": {
+                        "$ref": "#/components/schemas/CatalogVersion"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "entry",
+                    "versions"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The version and every version of it"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "The version to show (?source=, ?edition=; else official, then newest) and every version",
         "tags": [
           "Monster"
         ]
@@ -4063,6 +4544,9 @@
             "$ref": "#/components/parameters/Name"
           },
           {
+            "$ref": "#/components/parameters/VersionsOf"
+          },
+          {
             "$ref": "#/components/parameters/Filter"
           },
           {
@@ -4109,6 +4593,64 @@
           }
         },
         "summary": "By name then newest edition, after sort",
+        "tags": [
+          "Species"
+        ]
+      }
+    },
+    "/api/v1/species/versions/{slug}": {
+      "get": {
+        "operationId": "readSpeciesVersions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/VersionSource"
+          },
+          {
+            "$ref": "#/components/parameters/VersionEdition"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "entry": {
+                      "$ref": "#/components/schemas/Species"
+                    },
+                    "versions": {
+                      "items": {
+                        "$ref": "#/components/schemas/CatalogVersion"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "entry",
+                    "versions"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The version and every version of it"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "The version to show (?source=, ?edition=; else official, then newest) and every version",
         "tags": [
           "Species"
         ]
@@ -4400,6 +4942,9 @@
             "$ref": "#/components/parameters/Name"
           },
           {
+            "$ref": "#/components/parameters/VersionsOf"
+          },
+          {
             "$ref": "#/components/parameters/Filter"
           },
           {
@@ -4446,6 +4991,64 @@
           }
         },
         "summary": "By name then newest edition, after sort",
+        "tags": [
+          "Subclass"
+        ]
+      }
+    },
+    "/api/v1/subclasses/versions/{slug}": {
+      "get": {
+        "operationId": "readSubclassVersions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/VersionSource"
+          },
+          {
+            "$ref": "#/components/parameters/VersionEdition"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "entry": {
+                      "$ref": "#/components/schemas/Subclass"
+                    },
+                    "versions": {
+                      "items": {
+                        "$ref": "#/components/schemas/CatalogVersion"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "entry",
+                    "versions"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The version and every version of it"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "The version to show (?source=, ?edition=; else official, then newest) and every version",
         "tags": [
           "Subclass"
         ]

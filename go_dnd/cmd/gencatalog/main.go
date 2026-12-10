@@ -103,8 +103,8 @@ func paths(e entities.Entity) obj {
 	return obj{
 		base + "/query": obj{"get": obj{
 			"tags": tags, "operationId": "query" + e.Plural, "summary": "By name then newest edition, after sort",
-			"parameters": []obj{ref("parameters/Name"), ref("parameters/Filter"), ref("parameters/Sort"),
-				ref("parameters/Limit"), ref("parameters/Offset"), fields},
+			"parameters": []obj{ref("parameters/Name"), ref("parameters/VersionsOf"), ref("parameters/Filter"),
+				ref("parameters/Sort"), ref("parameters/Limit"), ref("parameters/Offset"), fields},
 			"responses": okResponse("A page (fields left out by ?fields= are absent)", obj{"allOf": []obj{
 				ref("schemas/GenericListResponse"),
 				{"type": "object", "properties": obj{"entities": obj{"type": "array", "items": one}}},
@@ -135,6 +135,18 @@ func paths(e entities.Entity) obj {
 			"delete": obj{"tags": tags, "operationId": "delete" + e.Singular, "summary": "Soft delete. Returns the id",
 				"responses": okResponse("The id", obj{"type": "string", "format": "uuid"}, "401", "404")},
 		},
+		base + "/versions/{slug}": obj{"get": obj{
+			"tags": tags, "operationId": "read" + e.Singular + "Versions",
+			"summary": "The version to show (?source=, ?edition=; else official, then newest) and every version",
+			"parameters": []obj{
+				{"name": "slug", "in": "path", "required": true, "schema": obj{"type": "string"}},
+				ref("parameters/VersionSource"), ref("parameters/VersionEdition"),
+			},
+			"responses": okResponse("The version and every version of it", obj{
+				"type": "object", "required": []string{"entry", "versions"},
+				"properties": obj{"entry": one, "versions": obj{"type": "array", "items": ref("schemas/CatalogVersion")}},
+			}, "404", "422"),
+		}},
 		base + "/{source_slug}/{slug}": obj{"get": obj{
 			"tags": tags, "operationId": "read" + e.Singular + "BySlugs",
 			"summary": "One entry by its source's slug and its own (phb_2024/blinded)",
@@ -168,7 +180,12 @@ type Routes struct{ c *catalog.Handler }
 func NewRoutes(c *catalog.Handler) *Routes { return &Routes{c: c} }
 {{range .}}{{$v := printf "List[%d]" .Index}}
 func (h *Routes) Query{{.Plural}}(w http.ResponseWriter, r *http.Request, p api.Query{{.Plural}}Params) {
-	h.c.Query(w, r, {{$v}}.Entity, catalog.Params{Name: p.Name, Fields: p.Fields, Filter: p.Filter, Sort: p.Sort, Limit: p.Limit, Offset: p.Offset})
+	h.c.Query(w, r, {{$v}}.Entity, catalog.Params{Name: p.Name, Fields: p.Fields, Filter: p.Filter, Sort: p.Sort,
+		VersionsOf: p.VersionsOf, Limit: p.Limit, Offset: p.Offset})
+}
+
+func (h *Routes) Read{{.Singular}}Versions(w http.ResponseWriter, r *http.Request, slug string, p api.Read{{.Singular}}VersionsParams) {
+	h.c.Versions(w, r, {{$v}}.Entity, slug, p.Source, p.Edition)
 }
 
 func (h *Routes) Read{{.Singular}}(w http.ResponseWriter, r *http.Request, id api.EntityId, p api.Read{{.Singular}}Params) {

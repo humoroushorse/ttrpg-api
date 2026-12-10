@@ -474,6 +474,7 @@ paths:
       operationId: queryBackgrounds
       parameters:
       - $ref: '#/components/parameters/Name'
+      - $ref: '#/components/parameters/VersionsOf'
       - $ref: '#/components/parameters/Filter'
       - $ref: '#/components/parameters/Sort'
       - $ref: '#/components/parameters/Limit'
@@ -496,6 +497,41 @@ paths:
         '422':
           $ref: '#/components/responses/Error'
       summary: By name then newest edition, after sort
+      tags:
+      - Background
+  /api/v1/backgrounds/versions/{slug}:
+    get:
+      operationId: readBackgroundVersions
+      parameters:
+      - in: path
+        name: slug
+        required: true
+        schema:
+          type: string
+      - $ref: '#/components/parameters/VersionSource'
+      - $ref: '#/components/parameters/VersionEdition'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                properties:
+                  entry:
+                    $ref: '#/components/schemas/Background'
+                  versions:
+                    items:
+                      $ref: '#/components/schemas/CatalogVersion'
+                    type: array
+                required:
+                - entry
+                - versions
+                type: object
+          description: The version and every version of it
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+      summary: The version to show (?source=, ?edition=; else official, then newest) and every version
       tags:
       - Background
   /api/v1/backgrounds/{entity_id}:
@@ -675,6 +711,7 @@ paths:
       operationId: queryClasses
       parameters:
       - $ref: '#/components/parameters/Name'
+      - $ref: '#/components/parameters/VersionsOf'
       - $ref: '#/components/parameters/Filter'
       - $ref: '#/components/parameters/Sort'
       - $ref: '#/components/parameters/Limit'
@@ -697,6 +734,41 @@ paths:
         '422':
           $ref: '#/components/responses/Error'
       summary: By name then newest edition, after sort
+      tags:
+      - Class
+  /api/v1/classes/versions/{slug}:
+    get:
+      operationId: readClassVersions
+      parameters:
+      - in: path
+        name: slug
+        required: true
+        schema:
+          type: string
+      - $ref: '#/components/parameters/VersionSource'
+      - $ref: '#/components/parameters/VersionEdition'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                properties:
+                  entry:
+                    $ref: '#/components/schemas/Class'
+                  versions:
+                    items:
+                      $ref: '#/components/schemas/CatalogVersion'
+                    type: array
+                required:
+                - entry
+                - versions
+                type: object
+          description: The version and every version of it
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+      summary: The version to show (?source=, ?edition=; else official, then newest) and every version
       tags:
       - Class
   /api/v1/classes/{entity_id}:
@@ -876,6 +948,7 @@ paths:
       operationId: queryConditions
       parameters:
       - $ref: '#/components/parameters/Name'
+      - $ref: '#/components/parameters/VersionsOf'
       - $ref: '#/components/parameters/Filter'
       - $ref: '#/components/parameters/Sort'
       - $ref: '#/components/parameters/Limit'
@@ -898,6 +971,41 @@ paths:
         '422':
           $ref: '#/components/responses/Error'
       summary: By name then newest edition, after sort
+      tags:
+      - Condition
+  /api/v1/conditions/versions/{slug}:
+    get:
+      operationId: readConditionVersions
+      parameters:
+      - in: path
+        name: slug
+        required: true
+        schema:
+          type: string
+      - $ref: '#/components/parameters/VersionSource'
+      - $ref: '#/components/parameters/VersionEdition'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                properties:
+                  entry:
+                    $ref: '#/components/schemas/Condition'
+                  versions:
+                    items:
+                      $ref: '#/components/schemas/CatalogVersion'
+                    type: array
+                required:
+                - entry
+                - versions
+                type: object
+          description: The version and every version of it
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+      summary: The version to show (?source=, ?edition=; else official, then newest) and every version
       tags:
       - Condition
   /api/v1/conditions/{entity_id}:
@@ -1077,6 +1185,7 @@ paths:
       operationId: queryFeats
       parameters:
       - $ref: '#/components/parameters/Name'
+      - $ref: '#/components/parameters/VersionsOf'
       - $ref: '#/components/parameters/Filter'
       - $ref: '#/components/parameters/Sort'
       - $ref: '#/components/parameters/Limit'
@@ -1099,6 +1208,41 @@ paths:
         '422':
           $ref: '#/components/responses/Error'
       summary: By name then newest edition, after sort
+      tags:
+      - Feat
+  /api/v1/feats/versions/{slug}:
+    get:
+      operationId: readFeatVersions
+      parameters:
+      - in: path
+        name: slug
+        required: true
+        schema:
+          type: string
+      - $ref: '#/components/parameters/VersionSource'
+      - $ref: '#/components/parameters/VersionEdition'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                properties:
+                  entry:
+                    $ref: '#/components/schemas/Feat'
+                  versions:
+                    items:
+                      $ref: '#/components/schemas/CatalogVersion'
+                    type: array
+                required:
+                - entry
+                - versions
+                type: object
+          description: The version and every version of it
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+      summary: The version to show (?source=, ?edition=; else official, then newest) and every version
       tags:
       - Feat
   /api/v1/feats/{entity_id}:
@@ -1278,6 +1422,7 @@ paths:
       operationId: queryGlossaryEntries
       parameters:
       - $ref: '#/components/parameters/Name'
+      - $ref: '#/components/parameters/VersionsOf'
       - $ref: '#/components/parameters/Filter'
       - $ref: '#/components/parameters/Sort'
       - $ref: '#/components/parameters/Limit'
@@ -1300,6 +1445,41 @@ paths:
         '422':
           $ref: '#/components/responses/Error'
       summary: By name then newest edition, after sort
+      tags:
+      - Glossary
+  /api/v1/glossary/versions/{slug}:
+    get:
+      operationId: readGlossaryEntryVersions
+      parameters:
+      - in: path
+        name: slug
+        required: true
+        schema:
+          type: string
+      - $ref: '#/components/parameters/VersionSource'
+      - $ref: '#/components/parameters/VersionEdition'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                properties:
+                  entry:
+                    $ref: '#/components/schemas/GlossaryEntry'
+                  versions:
+                    items:
+                      $ref: '#/components/schemas/CatalogVersion'
+                    type: array
+                required:
+                - entry
+                - versions
+                type: object
+          description: The version and every version of it
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+      summary: The version to show (?source=, ?edition=; else official, then newest) and every version
       tags:
       - Glossary
   /api/v1/glossary/{entity_id}:
@@ -1479,6 +1659,7 @@ paths:
       operationId: queryItems
       parameters:
       - $ref: '#/components/parameters/Name'
+      - $ref: '#/components/parameters/VersionsOf'
       - $ref: '#/components/parameters/Filter'
       - $ref: '#/components/parameters/Sort'
       - $ref: '#/components/parameters/Limit'
@@ -1501,6 +1682,41 @@ paths:
         '422':
           $ref: '#/components/responses/Error'
       summary: By name then newest edition, after sort
+      tags:
+      - Item
+  /api/v1/items/versions/{slug}:
+    get:
+      operationId: readItemVersions
+      parameters:
+      - in: path
+        name: slug
+        required: true
+        schema:
+          type: string
+      - $ref: '#/components/parameters/VersionSource'
+      - $ref: '#/components/parameters/VersionEdition'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                properties:
+                  entry:
+                    $ref: '#/components/schemas/Item'
+                  versions:
+                    items:
+                      $ref: '#/components/schemas/CatalogVersion'
+                    type: array
+                required:
+                - entry
+                - versions
+                type: object
+          description: The version and every version of it
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+      summary: The version to show (?source=, ?edition=; else official, then newest) and every version
       tags:
       - Item
   /api/v1/items/{entity_id}:
@@ -1680,6 +1896,7 @@ paths:
       operationId: queryMonsters
       parameters:
       - $ref: '#/components/parameters/Name'
+      - $ref: '#/components/parameters/VersionsOf'
       - $ref: '#/components/parameters/Filter'
       - $ref: '#/components/parameters/Sort'
       - $ref: '#/components/parameters/Limit'
@@ -1702,6 +1919,41 @@ paths:
         '422':
           $ref: '#/components/responses/Error'
       summary: By name then newest edition, after sort
+      tags:
+      - Monster
+  /api/v1/monsters/versions/{slug}:
+    get:
+      operationId: readMonsterVersions
+      parameters:
+      - in: path
+        name: slug
+        required: true
+        schema:
+          type: string
+      - $ref: '#/components/parameters/VersionSource'
+      - $ref: '#/components/parameters/VersionEdition'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                properties:
+                  entry:
+                    $ref: '#/components/schemas/Monster'
+                  versions:
+                    items:
+                      $ref: '#/components/schemas/CatalogVersion'
+                    type: array
+                required:
+                - entry
+                - versions
+                type: object
+          description: The version and every version of it
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+      summary: The version to show (?source=, ?edition=; else official, then newest) and every version
       tags:
       - Monster
   /api/v1/monsters/{entity_id}:
@@ -1881,6 +2133,7 @@ paths:
       operationId: querySpecies
       parameters:
       - $ref: '#/components/parameters/Name'
+      - $ref: '#/components/parameters/VersionsOf'
       - $ref: '#/components/parameters/Filter'
       - $ref: '#/components/parameters/Sort'
       - $ref: '#/components/parameters/Limit'
@@ -1903,6 +2156,41 @@ paths:
         '422':
           $ref: '#/components/responses/Error'
       summary: By name then newest edition, after sort
+      tags:
+      - Species
+  /api/v1/species/versions/{slug}:
+    get:
+      operationId: readSpeciesVersions
+      parameters:
+      - in: path
+        name: slug
+        required: true
+        schema:
+          type: string
+      - $ref: '#/components/parameters/VersionSource'
+      - $ref: '#/components/parameters/VersionEdition'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                properties:
+                  entry:
+                    $ref: '#/components/schemas/Species'
+                  versions:
+                    items:
+                      $ref: '#/components/schemas/CatalogVersion'
+                    type: array
+                required:
+                - entry
+                - versions
+                type: object
+          description: The version and every version of it
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+      summary: The version to show (?source=, ?edition=; else official, then newest) and every version
       tags:
       - Species
   /api/v1/species/{entity_id}:
@@ -2082,6 +2370,7 @@ paths:
       operationId: querySubclasses
       parameters:
       - $ref: '#/components/parameters/Name'
+      - $ref: '#/components/parameters/VersionsOf'
       - $ref: '#/components/parameters/Filter'
       - $ref: '#/components/parameters/Sort'
       - $ref: '#/components/parameters/Limit'
@@ -2104,6 +2393,41 @@ paths:
         '422':
           $ref: '#/components/responses/Error'
       summary: By name then newest edition, after sort
+      tags:
+      - Subclass
+  /api/v1/subclasses/versions/{slug}:
+    get:
+      operationId: readSubclassVersions
+      parameters:
+      - in: path
+        name: slug
+        required: true
+        schema:
+          type: string
+      - $ref: '#/components/parameters/VersionSource'
+      - $ref: '#/components/parameters/VersionEdition'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                properties:
+                  entry:
+                    $ref: '#/components/schemas/Subclass'
+                  versions:
+                    items:
+                      $ref: '#/components/schemas/CatalogVersion'
+                    type: array
+                required:
+                - entry
+                - versions
+                type: object
+          description: The version and every version of it
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+      summary: The version to show (?source=, ?edition=; else official, then newest) and every version
       tags:
       - Subclass
   /api/v1/subclasses/{entity_id}:
@@ -3750,12 +4074,7 @@ paths:
         and `classes` (class slugs whose spell list has the spell).'
       parameters:
       - $ref: '#/components/parameters/Name'
-      - name: versions_of
-        in: query
-        description: A slug; every printing of that spell across sources and editions. Hyphens are ignored, so bigbys-hand
-          (2014) also finds bigby-s-hand (2024).
-        schema:
-          type: string
+      - $ref: '#/components/parameters/VersionsOf'
       - $ref: '#/components/parameters/Filter'
       - $ref: '#/components/parameters/Sort'
       - $ref: '#/components/parameters/Limit'
@@ -3896,6 +4215,41 @@ paths:
         '401':
           $ref: '#/components/responses/Error'
         '404':
+          $ref: '#/components/responses/Error'
+  /api/v1/spells/versions/{slug}:
+    get:
+      tags:
+      - Spells
+      operationId: readSpellVersions
+      summary: The version to show (?source=, ?edition=; else official, then newest) and every version
+      parameters:
+      - name: slug
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: '#/components/parameters/VersionSource'
+      - $ref: '#/components/parameters/VersionEdition'
+      responses:
+        '200':
+          description: The version and every version of it
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - entry
+                - versions
+                properties:
+                  entry:
+                    $ref: '#/components/schemas/Spell'
+                  versions:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CatalogVersion'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
           $ref: '#/components/responses/Error'
   /api/v1/spells/{source_slug}/{slug}:
     get:
@@ -4058,6 +4412,100 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+  /api/v1/vtt/campaigns/{entity_id}/saved-markers:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    get:
+      tags:
+      - Tabletop
+      operationId: listVttSavedMarkers
+      summary: The campaign's saved markers, in the DMs' order (DMs)
+      responses:
+        '200':
+          description: The saved markers
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - entities
+                properties:
+                  entities:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/VttSavedMarker'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+      - Tabletop
+      operationId: createVttSavedMarker
+      summary: Save a marker to place again, last in the list (DMs)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VttSavedMarkerInput'
+      responses:
+        '201':
+          description: The saved marker
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VttSavedMarker'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /api/v1/vtt/saved-markers/{entity_id}:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    patch:
+      tags:
+      - Tabletop
+      operationId: updateVttSavedMarker
+      summary: Change a saved marker (DMs); those already placed stay as they are
+      description: Only what's sent changes; null clears an optional field.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VttSavedMarkerInput'
+      responses:
+        '200':
+          description: The saved marker
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VttSavedMarker'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+      - Tabletop
+      operationId: deleteVttSavedMarker
+      summary: Delete a saved marker (DMs); those already placed stay
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
   /api/v1/vtt/scenes/{entity_id}/restore:
     parameters:
     - $ref: '#/components/parameters/EntityId'
@@ -4147,6 +4595,38 @@ paths:
       responses:
         '200':
           description: The event's seq
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VttCommandResult'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /api/v1/vtt/campaigns/{entity_id}/curtain:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    put:
+      tags:
+      - Tabletop
+      operationId: setVttCurtain
+      summary: The DM's curtain (DMs), down for every player but those it's lifted for, or up
+      description: 'Players behind it get no scene in their state and none of its events, only their own characters,
+        which they can still change. A player whose side of it changes is sent `reload`. The whole curtain each
+        time: sending the one in place changes nothing (seq null).'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VttCurtain'
+      responses:
+        '200':
+          description: The event's seq; null when nothing changed
           content:
             application/json:
               schema:
@@ -4431,6 +4911,33 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
 components:
   schemas:
+    CatalogVersion:
+      type: object
+      description: One version of a catalog entry, for a version switcher.
+      required:
+      - id
+      - slug
+      - name
+      - dnd_version_year
+      - is_unearthed_arcana
+      - is_homebrew
+      - source
+      properties:
+        id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+        name:
+          type: string
+        dnd_version_year:
+          type: integer
+        is_unearthed_arcana:
+          type: boolean
+        is_homebrew:
+          type: boolean
+        source:
+          $ref: '#/components/schemas/SourceRef'
     ErrorResponse:
       type: object
       required:
@@ -4931,6 +5438,8 @@ components:
           format: uuid
           nullable: true
           type: string
+        version_key:
+          type: string
       type: object
     BackgroundFields:
       additionalProperties: false
@@ -4975,6 +5484,8 @@ components:
           items:
             type: string
           type: array
+        version_key:
+          type: string
       required:
       - source_id
       - slug
@@ -5069,6 +5580,8 @@ components:
           format: uuid
           nullable: true
           type: string
+        version_key:
+          type: string
       type: object
     ClassFields:
       additionalProperties: false
@@ -5134,6 +5647,8 @@ components:
           items:
             type: string
           type: array
+        version_key:
+          type: string
       required:
       - source_id
       - slug
@@ -5197,6 +5712,8 @@ components:
           format: uuid
           nullable: true
           type: string
+        version_key:
+          type: string
       type: object
     ConditionFields:
       additionalProperties: false
@@ -5229,6 +5746,8 @@ components:
           type: string
         source_id:
           format: uuid
+          type: string
+        version_key:
           type: string
       required:
       - source_id
@@ -5296,6 +5815,8 @@ components:
           format: uuid
           nullable: true
           type: string
+        version_key:
+          type: string
       type: object
     FeatFields:
       additionalProperties: false
@@ -5332,6 +5853,8 @@ components:
           type: string
         source_id:
           format: uuid
+          type: string
+        version_key:
           type: string
       required:
       - source_id
@@ -5397,6 +5920,8 @@ components:
           format: uuid
           nullable: true
           type: string
+        version_key:
+          type: string
       type: object
     GlossaryEntryFields:
       additionalProperties: false
@@ -5431,6 +5956,8 @@ components:
           type: string
         source_id:
           format: uuid
+          type: string
+        version_key:
           type: string
       required:
       - source_id
@@ -5522,6 +6049,8 @@ components:
           format: uuid
           nullable: true
           type: string
+        version_key:
+          type: string
         weight:
           nullable: true
           type: string
@@ -5585,6 +6114,8 @@ components:
           type: string
         subcategory:
           nullable: true
+          type: string
+        version_key:
           type: string
         weight:
           nullable: true
@@ -5698,6 +6229,8 @@ components:
           format: uuid
           nullable: true
           type: string
+        version_key:
+          type: string
         xp:
           nullable: true
           type: integer
@@ -5781,6 +6314,8 @@ components:
         token_url:
           nullable: true
           type: string
+        version_key:
+          type: string
         xp:
           nullable: true
           type: integer
@@ -5850,6 +6385,8 @@ components:
           format: uuid
           nullable: true
           type: string
+        version_key:
+          type: string
       type: object
     SpeciesFields:
       additionalProperties: false
@@ -5886,6 +6423,8 @@ components:
         traits:
           items: {}
           type: array
+        version_key:
+          type: string
       required:
       - source_id
       - slug
@@ -5969,6 +6508,8 @@ components:
           format: uuid
           nullable: true
           type: string
+        version_key:
+          type: string
       type: object
     SubclassFields:
       additionalProperties: false
@@ -6019,6 +6560,8 @@ components:
           type: object
         spellcasting_ability:
           nullable: true
+          type: string
+        version_key:
           type: string
       required:
       - source_id
@@ -7369,6 +7912,9 @@ components:
         is_homebrew:
           type: boolean
           default: false
+        version_key:
+          type: string
+          description: Versions of one spell share it. Left out, it's the slug without hyphens.
         casting_time:
           type: string
         range:
@@ -7460,6 +8006,8 @@ components:
           type: boolean
         is_homebrew:
           type: boolean
+        version_key:
+          type: string
         casting_time:
           type: string
         range:
@@ -7663,36 +8211,6 @@ components:
           minimum: 0
           maximum: 1
           default: 0.25
-        arrival_zone:
-          nullable: true
-          description: 'Where arriving characters are placed, and where players place their own (the table''s arrival
-            setting). Null: around the scene''s middle, and anywhere for players.'
-          allOf:
-          - $ref: '#/components/schemas/VttCellRect'
-    VttCellRect:
-      type: object
-      required:
-      - x
-      - y
-      - width
-      - height
-      additionalProperties: false
-      description: Whole cells from the scene's top-left.
-      properties:
-        x:
-          type: integer
-          minimum: 0
-        y:
-          type: integer
-          minimum: 0
-        width:
-          type: integer
-          minimum: 1
-          maximum: 500
-        height:
-          type: integer
-          minimum: 1
-          maximum: 500
     VttTableSettings:
       type: object
       required:
@@ -7727,6 +8245,12 @@ components:
           - cue
           - hidden
           description: 'What players see of markers'' hit points: the cue (default), or a locked bar.'
+        spell_areas:
+          type: string
+          enum:
+          - dms
+          - players
+          description: 'players: players draw spell areas for characters they play (default dms).'
     VttTableSettingsPatch:
       type: object
       additionalProperties: false
@@ -7751,6 +8275,11 @@ components:
           enum:
           - cue
           - hidden
+        spell_areas:
+          type: string
+          enum:
+          - dms
+          - players
     VttScene:
       type: object
       required:
@@ -7943,6 +8472,17 @@ components:
             who may see its layer.'
         health:
           $ref: '#/components/schemas/VttTokenHealth'
+        away:
+          type: boolean
+          description: 'None of the players who play its character (a summon''s controller) is on its scene: the
+            active one, or where the DM moved them. Never for a character nobody in the campaign plays, or a DM
+            does.'
+        away_in:
+          type: array
+          description: DMs only, while it's away. The scenes its players are on.
+          items:
+            type: string
+            format: uuid
     VttTokenHealth:
       type: object
       required:
@@ -8162,6 +8702,16 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/VttToken'
+        areas:
+          type: array
+          description: The scene's areas the caller may see (players, those on and shown).
+          items:
+            $ref: '#/components/schemas/VttArea'
+        measures:
+          type: array
+          description: The scene's shared measures, one a user.
+          items:
+            $ref: '#/components/schemas/VttSharedMeasure'
         members:
           type: array
           description: DMs only. The players moved off the active scene, and where to.
@@ -8174,6 +8724,312 @@ components:
           description: The scene's fight as the caller may see it; null when none is running.
           allOf:
           - $ref: '#/components/schemas/VttEncounter'
+        curtain:
+          description: DMs only.
+          allOf:
+          - $ref: '#/components/schemas/VttCurtain'
+        fights_elsewhere:
+          type: array
+          description: 'Players: fights on other scenes they play a combatant in (one down the stairwell). Their
+            encounter events follow them there, and they may roll initiative, mark a reaction and end their turn
+            in them, naming that fight''s scene_id.'
+          items:
+            $ref: '#/components/schemas/VttEncounter'
+        curtained:
+          type: boolean
+          description: A player behind the DM's curtain. No scene, tokens or encounter; character_ids are theirs.
+        character_ids:
+          type: array
+          description: Behind the curtain, the characters the caller may change (their cards).
+          items:
+            type: string
+            format: uuid
+    VttSavedMarker:
+      type: object
+      required:
+      - id
+      - name
+      - player_name
+      - disposition
+      - player_disposition
+      - image_url
+      - size_cells
+      - layer
+      - seen_by
+      - monster_id
+      - hp_max
+      - armor_class
+      - sort_order
+      description: A marker set up once and placed again in any of the campaign's scenes (saved_marker.place).
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          maxLength: 200
+        player_name:
+          type: string
+          nullable: true
+          maxLength: 200
+          description: 'What players see instead; empty: only its number.'
+        disposition:
+          type: string
+          enum:
+          - party
+          - friendly
+          - neutral
+          - hostile
+        player_disposition:
+          type: string
+          nullable: true
+          enum:
+          - party
+          - friendly
+          - neutral
+          - hostile
+        image_url:
+          type: string
+          nullable: true
+          maxLength: 2048
+        size_cells:
+          type: number
+          minimum: 0.25
+          maximum: 50
+        layer:
+          type: string
+          enum:
+          - tokens
+          - dm
+        seen_by:
+          type: string
+          enum:
+          - everyone
+          - players_of_it
+        monster_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The catalog monster it came from
+          for its stat block.: null
+        hp_max:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 10000
+        armor_class:
+          type: integer
+          nullable: true
+          minimum: 0
+          maximum: 50
+        sort_order:
+          type: integer
+    VttSavedMarkerInput:
+      type: object
+      additionalProperties: false
+      description: A new saved marker (name required; hostile, 1 cell, the tokens layer, seen by everyone by default),
+        or what changes.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        player_name:
+          type: string
+          nullable: true
+          maxLength: 200
+        disposition:
+          type: string
+          enum:
+          - party
+          - friendly
+          - neutral
+          - hostile
+        player_disposition:
+          type: string
+          nullable: true
+          enum:
+          - party
+          - friendly
+          - neutral
+          - hostile
+        image_url:
+          type: string
+          nullable: true
+          maxLength: 2048
+        size_cells:
+          type: number
+          minimum: 0.25
+          maximum: 50
+        layer:
+          type: string
+          enum:
+          - tokens
+          - dm
+        seen_by:
+          type: string
+          enum:
+          - everyone
+          - players_of_it
+        monster_id:
+          type: string
+          format: uuid
+          nullable: true
+        hp_max:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 10000
+        armor_class:
+          type: integer
+          nullable: true
+          minimum: 0
+          maximum: 50
+        sort_order:
+          type: integer
+    VttMeasurePoint:
+      type: object
+      required:
+      - x
+      - y
+      properties:
+        x:
+          type: number
+        y:
+          type: number
+    VttMeasure:
+      type: object
+      required:
+      - kind
+      - from
+      - to
+      description: 'A measure as the client draws it, in cells (fractions kept). Steps (squares, terrain), a path
+        and a ruler may have stops; a path has the squares it found (via: empty when there''s no way) and its footprint;
+        steps may have the squares a move can''t rightly take (blocked) and why (warning), which a DM''s measure
+        goes out without.'
+      properties:
+        kind:
+          type: string
+          enum:
+          - squares
+          - terrain
+          - path
+          - ruler
+          - circle
+          - cone
+          - square
+        from:
+          $ref: '#/components/schemas/VttMeasurePoint'
+        to:
+          $ref: '#/components/schemas/VttMeasurePoint'
+        stops:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/VttMeasurePoint'
+        via:
+          type: array
+          maxItems: 2000
+          items:
+            $ref: '#/components/schemas/VttMeasurePoint'
+        size:
+          type: number
+          minimum: 0.5
+          maximum: 10
+        blocked:
+          type: array
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/VttMeasurePoint'
+        warning:
+          type: string
+          maxLength: 200
+    VttSharedMeasure:
+      type: object
+      required:
+      - user_id
+      - name
+      - measure
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          description: Who drew it
+          as the others see them.: null
+        measure:
+          nullable: true
+          description: 'Null in a measure.dragged: the drag ended without keeping one.'
+          allOf:
+          - $ref: '#/components/schemas/VttMeasure'
+    VttArea:
+      type: object
+      required:
+      - id
+      - scene_id
+      - kind
+      - name
+      - description
+      - active
+      - shown
+      - difficult
+      - cells
+      properties:
+        id:
+          type: string
+          format: uuid
+        scene_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+          - arrival
+          - difficult_terrain
+          - trap
+          - spell
+          - other
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+          description: 'Null: its kind''s.'
+        active:
+          type: boolean
+        shown:
+          type: boolean
+        difficult:
+          type: boolean
+        caster_character_id:
+          type: string
+          format: uuid
+          description: 'A spell area''s: its caster''s player always sees it while it''s on.'
+        spell_name:
+          type: string
+        cells:
+          type: array
+          description: Runs per row, [y, x_from, x_to], both included, sorted and merged.
+          items:
+            type: array
+            items:
+              type: integer
+    VttCurtain:
+      type: object
+      required:
+      - down
+      additionalProperties: false
+      properties:
+        down:
+          type: boolean
+        lifted_user_ids:
+          type: array
+          maxItems: 200
+          description: The players it's lifted for, only while it's down. Not DMs, who never see it.
+          items:
+            type: string
+            format: uuid
     VttEncounter:
       type: object
       required:
@@ -8246,6 +9102,34 @@ components:
           description: The DMs and whoever plays it.
         reaction_used:
           type: boolean
+        face:
+          description: Players. Its token as players see it, for a fight followed from another scene.
+          type: object
+          properties:
+            kind:
+              type: string
+              enum:
+              - character
+              - marker
+            character_id:
+              type: string
+              format: uuid
+              nullable: true
+            name:
+              type: string
+            number:
+              type: integer
+              nullable: true
+            disposition:
+              type: string
+              enum:
+              - party
+              - friendly
+              - neutral
+              - hostile
+            image_url:
+              type: string
+              nullable: true
         hidden:
           type: boolean
           description: On the DM layer.
@@ -8280,20 +9164,36 @@ components:
         can_act:
           type: boolean
           description: The caller may roll for it, mark its reaction and end its turn.
+        moved_away:
+          type: boolean
+          description: 'The DM moved it to the tracker''s Away section: it keeps its place, but turns skip it. Coming
+            back (its players return to the scene, or the DM''s moved_away false) clears its initiative, so it''s
+            asked again.'
     VttCommand:
       type: object
       required:
       - type
-      - scene_id
       additionalProperties: false
-      description: 'One of: token.move (token_id, x, y); token.add (kind, x, y, and character_id for a character
-        or name for a marker; the rest optional); token.update (token_id and the fields to change; null clears an
-        optional one); token.remove (token_id); ping (x, y).'
+      description: 'One of: token.move (token_id, x, y); tokens.move (moves: all of them or none); area.add (area_kind,
+        name, cells; DMs), area.update (area_id and what changes), area.remove (area_id); token.add (kind, x, y,
+        and character_id for a character or name for a marker; the rest optional); token.update (token_id and the
+        fields to change; null clears an optional one); token.remove (token_id); ping (x, y); measure.show (measure:
+        kept, for everyone on the scene, replacing the caller''s other one), measure.clear (user_id: a DM clears
+        anyone''s; default the caller''s), measure.drag (measure, null to end: live, never kept, up to about 15
+        a second).'
       properties:
         type:
           type: string
           enum:
           - token.move
+          - tokens.move
+          - area.add
+          - area.update
+          - area.remove
+          - measure.show
+          - measure.clear
+          - measure.drag
+          - saved_marker.place
           - token.add
           - token.update
           - token.remove
@@ -8322,6 +9222,9 @@ components:
         scene_id:
           type: string
           format: uuid
+          description: 'Required, except on a change to a character (health.update, health.undo, effect.add, effect.remove,
+            concentration.drop with character_id), which defaults to the caller''s scene: behind the curtain they
+            don''t know it.'
         token_id:
           type: string
           format: uuid
@@ -8519,6 +9422,10 @@ components:
           description: 'combatant.update (DMs): move before it; null: last.'
         reaction_used:
           type: boolean
+        moved_away:
+          type: boolean
+          description: 'combatant.update (DMs): into the tracker''s Away section, or back (asked for initiative
+            again).'
         from:
           type: integer
           format: int64
@@ -8538,7 +9445,11 @@ components:
           type: integer
           minimum: 1
           maximum: 20
-          description: 'monster.place: how many (default 1).'
+          description: 'monster.place, saved_marker.place: how many (default 1).'
+        saved_marker_id:
+          type: string
+          format: uuid
+          description: 'saved_marker.place: which (DMs). Hostile ones are numbered, as monsters are.'
         srd_only:
           type: boolean
           description: 'monster.place: false takes a monster outside the SRD, only where TABLE_ALLOW_NON_SRD is
@@ -8549,6 +9460,83 @@ components:
           - average
           - rolled
           description: 'monster.place: the stat block''s average (default), or rolled from its hit dice for each.'
+        area_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+          description: 'measure.clear: whose (DMs); default the caller''s.'
+        measure:
+          nullable: true
+          description: 'measure.show, measure.drag (null: the drag ended without keeping one).'
+          allOf:
+          - $ref: '#/components/schemas/VttMeasure'
+        area_kind:
+          type: string
+          enum:
+          - arrival
+          - difficult_terrain
+          - trap
+          - spell
+          - other
+          description: area.add. An arrival zone (one a scene) is where arriving characters are placed, and where
+            players place their own; players see it while the table lets them, or when it's shown.
+        description:
+          type: string
+          nullable: true
+          maxLength: 1000
+          description: 'An area''s hover text; null: its kind''s.'
+        active:
+          type: boolean
+          description: 'An area''s: off, only the DMs see it, and it does nothing (default on).'
+        shown:
+          type: boolean
+          description: 'An area''s: shown to players (default yes, except a trap).'
+        difficult:
+          type: boolean
+          description: 'An area''s: difficult terrain (default for that kind).'
+        caster_character_id:
+          type: string
+          format: uuid
+          description: 'area.add of a spell area: who cast it. Players draw one for a character they play when the
+            table''s spell_areas is players, and edit or remove their own.'
+        spell_name:
+          type: string
+          maxLength: 200
+          description: A spell area's spell (area.add, area.update).
+        cells:
+          type: array
+          maxItems: 10000
+          description: 'An area''s cells: runs per row, [y, x_from, x_to], both included; at most 10,000 cells.'
+          items:
+            type: array
+            minItems: 3
+            maxItems: 3
+            items:
+              type: integer
+              minimum: 0
+        moves:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: 'tokens.move: where each token goes, each token once. One a caller can''t move, or that doesn''t
+            fit there, refuses them all.'
+          items:
+            type: object
+            required:
+            - token_id
+            - x
+            - y
+            additionalProperties: false
+            properties:
+              token_id:
+                type: string
+                format: uuid
+              x:
+                type: number
+              y:
+                type: number
     VttCommandResult:
       type: object
       required:
@@ -8569,15 +9557,20 @@ components:
       type: object
       description: 'The data of each stream event. Types: scene.created, scene.updated, scene.trashed, scene.restored
         (DMs; payload {scene_ids}), scene.activated, scene.start_saved (DMs; payload {start_saved_at, tokens}),
-        scene.reset (payload {}; load the scene again), table.updated (payload {settings}), character.updated (payload
-        {character_id, health}; to each viewer only when what they see of it changes), member.moved, member.updated,
-        member.left, token.added, token.updated, token.moved, token.removed, token.can_move (payload {tokens: [{token_id,
-        can_move}]}, when who may move them changed), encounter.started (payload {encounter}), encounter.updated
-        (payload {encounter_id, combatants, removed, order?}: order is every known combatant''s id when it changed),
-        encounter.turned (payload {encounter_id, round, turn_combatant_id, turn_seq, back, reaction_cleared?, reaction_restored?,
+        scene.reset (payload {}; load the scene again), table.updated (payload {settings}), curtain.changed (DMs;
+        payload {down, lifted_user_ids}), character.updated (payload {character_id, health}; to each viewer only
+        when what they see of it changes), member.moved, member.updated, member.left, token.added, token.updated,
+        token.moved, token.removed, token.can_move (payload {tokens: [{token_id, can_move}]}, when who may move
+        them changed), token.away (payload {tokens: [{token_id, away, away_in?}]}, as players move between scenes;
+        away_in DMs only), area.added and area.updated (payload {area}), area.removed (payload {area_id}): players
+        get an area as it comes into their view (on and shown) and leaves it, measure.shown (payload VttSharedMeasure),
+        measure.cleared (payload {user_id}; as its owner clears it, shows another, or leaves its scene, the table
+        moves on, or the scene goes to the trash), encounter.started (payload {encounter}), encounter.updated (payload
+        {encounter_id, combatants, removed, order?}: order is every known combatant''s id when it changed), encounter.turned
+        (payload {encounter_id, round, turn_combatant_id, turn_seq, back, reaction_cleared?, reaction_restored?,
         ended: [{character_id or token_id, effect_id, name}]}), encounter.ended (payload {encounter_id, rounds}),
-        campaign.deleted; ping and combatant.down (DMs: a marker in the fight at 0 hit points, payload {combatant_id,
-        token_id}), live with no seq.'
+        campaign.deleted; ping, measure.dragged (payload VttSharedMeasure) and combatant.down (DMs: a marker in
+        the fight at 0 hit points, payload {combatant_id, token_id}), live with no seq.'
       required:
       - type
       - payload
@@ -8670,6 +9663,25 @@ components:
       description: AG Grid sort model as JSON, e.g. [{"colId":"level","sort":"asc"}]
       schema:
         type: string
+    VersionsOf:
+      name: versions_of
+      in: query
+      description: A slug; every version of that entry across sources and editions (the rows sharing its version
+        key). Hyphens are ignored, so bigbys-hand (2014) also finds bigby-s-hand (2024).
+      schema:
+        type: string
+    VersionSource:
+      name: source
+      in: query
+      description: The source slug (phb_2024) of the version to show. None in that source is a 404.
+      schema:
+        type: string
+    VersionEdition:
+      name: edition
+      in: query
+      description: The edition (2014, 2024) of the version to show. None in that edition is a 404.
+      schema:
+        type: integer
     EntityId:
       name: entity_id
       in: path

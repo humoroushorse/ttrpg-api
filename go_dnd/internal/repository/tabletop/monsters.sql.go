@@ -65,8 +65,8 @@ SELECT m.id, m.name, m.size, m.hit_points, m.hit_dice, m.armor_class, m.token_ur
        m.dnd_version_year, m.is_unearthed_arcana, (m.deleted_at IS NOT NULL)::bool AS deleted,
        s.slug AS source_slug,
        EXISTS (SELECT 1 FROM dnd.monster b
-               WHERE b.slug = m.slug AND b.dnd_version_year = $1::int AND b.deleted_at IS NULL)::bool
-           AS base_has_slug
+               WHERE b.version_key = m.version_key AND b.dnd_version_year = $1::int AND b.deleted_at IS NULL)::bool
+           AS base_has_version
 FROM dnd.monster m
 JOIN dnd.source s ON s.id = m.source_id
 WHERE m.id = $2::uuid
@@ -90,11 +90,11 @@ type MonsterToPlaceRow struct {
 	IsUnearthedArcana bool      `json:"is_unearthed_arcana"`
 	Deleted           bool      `json:"deleted"`
 	SourceSlug        string    `json:"source_slug"`
-	BaseHasSlug       bool      `json:"base_has_slug"`
+	BaseHasVersion    bool      `json:"base_has_version"`
 }
 
 // What monster.place copies onto its tokens, and what the content rules need: whether the campaign's
-// base edition has a live monster with its slug (other_edition: if_missing).
+// base edition has a live version of it (other_edition: if_missing).
 func (q *Queries) MonsterToPlace(ctx context.Context, arg MonsterToPlaceParams) (MonsterToPlaceRow, error) {
 	row := q.db.QueryRow(ctx, monsterToPlace, arg.BaseEdition, arg.ID)
 	var i MonsterToPlaceRow
@@ -111,7 +111,7 @@ func (q *Queries) MonsterToPlace(ctx context.Context, arg MonsterToPlaceParams) 
 		&i.IsUnearthedArcana,
 		&i.Deleted,
 		&i.SourceSlug,
-		&i.BaseHasSlug,
+		&i.BaseHasVersion,
 	)
 	return i, err
 }

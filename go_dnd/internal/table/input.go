@@ -83,6 +83,14 @@ func (t *Table) Normalize(doc map[string]any, mode Mode, strict bool) (Record, e
 			return nil, httpx.Unprocessable("%s: can't be null", name)
 		}
 	}
+	if mode == Full {
+		// after the loop: DefaultFrom reads columns that come later in the table's order too
+		for _, name := range t.writable {
+			if c := t.cols[name]; c.DefaultFrom != nil && record[name] == "" {
+				record[name] = c.DefaultFrom(record)
+			}
+		}
+	}
 	return record, nil
 }
 

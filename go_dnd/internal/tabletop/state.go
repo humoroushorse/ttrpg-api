@@ -22,16 +22,27 @@ type memberScene struct {
 
 type stateView struct {
 	// the caller's dnd.user id, as events name them (actor_id, a ping's user_id)
-	UserID        uuid.UUID     `json:"user_id"`
-	Role          string        `json:"role"`
-	Seq           int64         `json:"seq"`
-	ActiveSceneID *uuid.UUID    `json:"active_scene_id"`
-	Scene         *SceneView    `json:"scene"`
-	Tokens        []TokenView   `json:"tokens"`
-	Members       []memberScene `json:"members,omitempty"`
+	UserID        uuid.UUID   `json:"user_id"`
+	Role          string      `json:"role"`
+	Seq           int64       `json:"seq"`
+	ActiveSceneID *uuid.UUID  `json:"active_scene_id"`
+	Scene         *SceneView  `json:"scene"`
+	Tokens        []TokenView `json:"tokens"`
+	// the scene's areas the viewer may see
+	Areas []AreaRecord `json:"areas"`
+	// the scene's shared measures, one a user
+	Measures []sharedMeasure `json:"measures"`
+	Members  []memberScene   `json:"members,omitempty"`
 	// how characters arrive and who places summons: what the viewer's tools offer
 	Settings  TableSettings  `json:"settings"`
 	Encounter *EncounterView `json:"encounter"`
+	// DMs only
+	Curtain *CurtainView `json:"curtain,omitempty"`
+	// players: fights on other scenes they play a combatant in, followed from here
+	FightsElsewhere []EncounterView `json:"fights_elsewhere,omitempty"`
+	// a player behind the curtain: no scene, only their own characters (their cards)
+	Curtained    bool        `json:"curtained,omitempty"`
+	CharacterIDs []uuid.UUID `json:"character_ids,omitempty"`
 }
 
 // errSceneNotRead: the scene asked for (?scene=) isn't in the snapshot. Trashed, never made, or made a
@@ -94,9 +105,20 @@ func (h *TableRoutes) readState(ctx context.Context, pool *pgxpool.Pool, id, use
 	}
 	viewer := NewViewer(userID, who, st.ActiveSceneID, st.MemberSceneID, characters)
 	viewer.Table = parseTableSettings(st.Settings)
-	out := stateView{UserID: userID, Role: string(who.Role), Seq: st.LastSeq, Tokens: []TokenView{},
+	viewer.Curtain, viewer.Lifted = st.Curtain, st.CurtainLifted
+	out := stateView{UserID: userID, Role: string(who.Role), Seq: st.LastSeq, Tokens: []TokenView{}, Areas: []AreaRecord{},
+		Measures: []sharedMeasure{},
 		Settings: parseTableSettings(st.Settings)}
+	if viewer.Curtained() {
+		out.Curtained, out.CharacterIDs = true, viewer.ownCharacters()
+		return out, nil
+	}
 	if viewer.DM() {
+		lifted, err := q.CurtainLifted(ctx, id)
+		if err != nil {
+			return stateView{}, err
+		}
+		out.Curtain = &CurtainView{Down: st.Curtain, LiftedUserIDs: lifted}
 		out.ActiveSceneID = st.ActiveSceneID
 		moved, err := q.MemberScenes(ctx, id)
 		if err != nil {
@@ -104,6 +126,18 @@ func (h *TableRoutes) readState(ctx context.Context, pool *pgxpool.Pool, id, use
 		}
 		for _, m := range moved {
 			out.Members = append(out.Members, memberScene{UserID: m.UserID, SceneID: m.SceneID})
+		}
+	}
+	if err := viewer.loadFights(ctx, q, id); err != nil {
+		return stateView{}, err
+	}
+	for _, elsewhere := range viewer.fightScenesElsewhere() {
+		fight, err := sceneFight(ctx, q, viewer, id, elsewhere, nil)
+		if err != nil {
+			return stateView{}, err
+		}
+		if fight != nil {
+			out.FightsElsewhere = append(out.FightsElsewhere, *fight)
 		}
 	}
 	sceneID := viewer.Current()
@@ -138,22 +172,54 @@ func (h *TableRoutes) readState(ctx context.Context, pool *pgxpool.Pool, id, use
 			out.Tokens = append(out.Tokens, t)
 		}
 	}
-	// in the same snapshot as the tokens
-	enc, err := q.SceneEncounter(ctx, db.SceneEncounterParams{SceneID: *sceneID, CampaignID: id})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return out, nil
-	}
+	areas, err := q.SceneAreas(ctx, db.SceneAreasParams{SceneID: *sceneID, CampaignID: id})
 	if err != nil {
 		return stateView{}, err
 	}
-	knownBy := userID
+	for _, row := range areas {
+		if a, ok := viewer.Area(areaRecord(row)); ok {
+			out.Areas = append(out.Areas, a)
+		}
+	}
+	if out.Measures, err = sceneMeasures(ctx, q, id, *sceneID); err != nil {
+		return stateView{}, err
+	}
+	// in the same snapshot as the tokens
+	out.Encounter, err = sceneFight(ctx, q, viewer, id, *sceneID, records)
+	if err != nil {
+		return stateView{}, err
+	}
+	return out, nil
+}
+
+// sceneFight is the scene's fight as viewer may see it, nil when none is running. records: the scene's tokens,
+// read here when nil.
+func sceneFight(ctx context.Context, q *db.Queries, viewer *Viewer, campaignID, sceneID uuid.UUID,
+	records map[uuid.UUID]TokenRecord) (*EncounterView, error) {
+	enc, err := q.SceneEncounter(ctx, db.SceneEncounterParams{SceneID: sceneID, CampaignID: campaignID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if records == nil {
+		rows, err := q.SceneTokens(ctx, sceneID)
+		if err != nil {
+			return nil, err
+		}
+		records = make(map[uuid.UUID]TokenRecord, len(rows))
+		for _, row := range rows {
+			records[row.ID] = tokenRecordFromList(row)
+		}
+	}
+	knownBy := viewer.UserID
 	if viewer.DM() {
 		knownBy = uuid.Nil
 	}
 	combatants, err := q.Combatants(ctx, db.CombatantsParams{UserID: knownBy, EncounterID: enc.ID})
 	if err != nil {
-		return stateView{}, err
+		return nil, err
 	}
-	out.Encounter = viewer.Encounter(enc, combatants, records)
-	return out, nil
+	return viewer.Encounter(enc, combatants, records), nil
 }

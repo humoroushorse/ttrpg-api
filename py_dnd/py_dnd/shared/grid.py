@@ -139,12 +139,14 @@ class GridColumn:
         kind: what it holds
         sortable: allow ``?sort=`` on it
         set_condition: for set columns that aren't a plain ``IN`` (e.g. a related table's slug)
+        sort_expression: what ``?sort=`` orders by when it isn't ``expression`` (a challenge rating as a number)
     """
 
     expression: Any
     kind: ColumnKind
     sortable: bool = True
     set_condition: Callable[[list[Any]], ColumnElement[bool]] | None = None
+    sort_expression: ColumnElement[Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -314,7 +316,7 @@ def build_grid_query(columns: Mapping[str, GridColumn], filter_json: str | None,
         if column is None or not column.sortable:
             sortable = sorted(k for k, c in columns.items() if c.sortable)
             raise _unprocessable(f"Can't sort on '{item.colId}'. Sortable: {', '.join(sortable)}")
-        expression = column.expression
+        expression = column.expression if column.sort_expression is None else column.sort_expression
         order_by.append((expression.asc() if item.sort == "asc" else expression.desc()).nulls_last())
     return GridQuery(where=where, order_by=order_by)
 

@@ -42,7 +42,7 @@ var encounterCommandFields = map[string][]string{
 	CombatantRemove: {"combatant_id"},
 	InitiativeRoll:  {"combatant_ids", "mode"},
 	InitiativeSort:  {},
-	CombatantUpdate: {"combatant_id", "initiative", "initiative_bonus", "reaction_used", "before_combatant_id"},
+	CombatantUpdate: {"combatant_id", "initiative", "initiative_bonus", "reaction_used", "before_combatant_id", "moved_away"},
 	TurnNext:        {"from"},
 	TurnPrevious:    {"from"},
 }
@@ -72,6 +72,10 @@ type CombatantRecord struct {
 	ControllerCharacterID *uuid.UUID `json:"controller_character_id"`
 	// on the DM layer: what players last saw
 	Hidden *CombatantSnapshot `json:"hidden,omitempty"`
+	// the DM moved it to Away: out of the order until it's back
+	MovedAway bool `json:"moved_away,omitempty"`
+	// its token as players see it, for those following the fight from another scene
+	Face *CombatantLook `json:"face,omitempty"`
 }
 
 // CombatantSnapshot is the same for every player; hit points stay out of it.
@@ -163,7 +167,7 @@ type (
 func combatantRecord(cb db.DndVttCombatant, tok TokenRecord) CombatantRecord {
 	out := CombatantRecord{ID: cb.ID, TokenID: cb.TokenID, Initiative: cb.Initiative, InitiativeBonus: cb.InitiativeBonus,
 		Roll: cb.Roll, ReactionUsed: cb.ReactionUsed, Layer: tok.Layer, SeenBy: tok.SeenBy, Kind: tok.Kind, CharacterID: tok.CharacterID,
-		ControllerCharacterID: tok.ControllerCharacterID}
+		ControllerCharacterID: tok.ControllerCharacterID, MovedAway: cb.MovedAway, Face: playerLook(tok)}
 	if len(cb.HiddenSnapshot) > 0 {
 		var snap CombatantSnapshot
 		if json.Unmarshal(cb.HiddenSnapshot, &snap) == nil {

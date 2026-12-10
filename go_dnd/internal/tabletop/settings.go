@@ -29,6 +29,13 @@ const (
 	SummonsPlayers = "players"
 )
 
+// Who draws spell areas (docs/vtt/lld-dnd.md, "The spell layer"): the DMs, or players too, for a character they
+// play.
+const (
+	SpellAreasDMs     = "dms"
+	SpellAreasPlayers = "players"
+)
+
 // What players see of a marker's hit points (the DMs and a summon's controller see the numbers).
 const (
 	// healthy, wounded, bloodied, down
@@ -44,12 +51,14 @@ type TableSettings struct {
 	// how many markers one character may control on a scene, when players place them
 	SummonsPerCharacter int    `json:"summons_per_character"`
 	MarkerHealth        string `json:"marker_health"`
+	SpellAreas          string `json:"spell_areas"`
 }
 
 const maxSummonsPerCharacter = 20
 
 func defaultTableSettings() TableSettings {
-	return TableSettings{Arrival: ArrivalDM, Summons: SummonsDMs, SummonsPerCharacter: 8, MarkerHealth: MarkerHealthCue}
+	return TableSettings{Arrival: ArrivalDM, Summons: SummonsDMs, SummonsPerCharacter: 8, MarkerHealth: MarkerHealthCue,
+		SpellAreas: SpellAreasDMs}
 }
 
 // parseTableSettings reads stored settings; a missing or unknown value is its default.
@@ -60,6 +69,7 @@ func parseTableSettings(raw []byte) TableSettings {
 		Summons             *string `json:"summons"`
 		SummonsPerCharacter *int    `json:"summons_per_character"`
 		MarkerHealth        *string `json:"marker_health"`
+		SpellAreas          *string `json:"spell_areas"`
 	}
 	if len(raw) == 0 || json.Unmarshal(raw, &stored) != nil {
 		return out
@@ -75,6 +85,9 @@ func parseTableSettings(raw []byte) TableSettings {
 	}
 	if stored.MarkerHealth != nil && *stored.MarkerHealth == MarkerHealthHidden {
 		out.MarkerHealth = MarkerHealthHidden
+	}
+	if stored.SpellAreas != nil && *stored.SpellAreas == SpellAreasPlayers {
+		out.SpellAreas = SpellAreasPlayers
 	}
 	return out
 }
@@ -111,6 +124,12 @@ func (f fields) tableSettings(current TableSettings) (TableSettings, error) {
 	if err := oneOf("marker_health", out.MarkerHealth, MarkerHealthCue, MarkerHealthHidden); err != nil {
 		return current, err
 	}
+	if _, err := f.decode("spell_areas", &out.SpellAreas, false); err != nil {
+		return current, err
+	}
+	if err := oneOf("spell_areas", out.SpellAreas, SpellAreasDMs, SpellAreasPlayers); err != nil {
+		return current, err
+	}
 	return out, nil
 }
 
@@ -122,7 +141,7 @@ type tableSettingsPayload struct {
 // whether players place summons. Everyone gets table.updated, so their tools follow.
 func (h *TableRoutes) UpdateVttTableSettings(w http.ResponseWriter, r *http.Request, id api.EntityId) {
 	ctx := r.Context()
-	f, err := readFields(r, "arrival", "summons", "summons_per_character", "marker_health")
+	f, err := readFields(r, "arrival", "summons", "summons_per_character", "marker_health", "spell_areas")
 	if err != nil {
 		writeError(w, r, err)
 		return

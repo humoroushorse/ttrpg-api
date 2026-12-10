@@ -43,7 +43,7 @@ type Querier interface {
 	ChoiceDependents(ctx context.Context, id uuid.UUID) ([]ChoiceDependentsRow, error)
 	ClassEquipmentOptions(ctx context.Context, characterID uuid.UUID) (ClassEquipmentOptionsRow, error)
 	// What the rules need to know about a class: its edition, UA, source, and whether the base edition
-	// has a live class with the same slug (for other_edition: if_missing).
+	// has a live version of it (for other_edition: if_missing).
 	ClassForRules(ctx context.Context, arg ClassForRulesParams) (ClassForRulesRow, error)
 	ClassForSheet(ctx context.Context, id uuid.UUID) (ClassForSheetRow, error)
 	// A spell's level, and when the class's spells change (long_rest, level_up; "" when the catalog doesn't say).
@@ -57,8 +57,8 @@ type Querier interface {
 	DeleteItem(ctx context.Context, arg DeleteItemParams) error
 	DeleteLevel(ctx context.Context, arg DeleteLevelParams) error
 	DeleteModifier(ctx context.Context, arg DeleteModifierParams) error
-	// One catalog entry as the content rules see it, and whether the base edition has a live entry with
-	// its slug (other_edition: if_missing).
+	// One catalog entry as the content rules see it, and whether the base edition has a live version of
+	// it (other_edition: if_missing).
 	EntryForRules(ctx context.Context, arg EntryForRulesParams) (EntryForRulesRow, error)
 	FeatOptions(ctx context.Context) ([]FeatOptionsRow, error)
 	// The character's feats (deleted catalog rows included) with what they do.
@@ -98,7 +98,7 @@ type Querier interface {
 	OfferTransfer(ctx context.Context, arg OfferTransferParams) error
 	OpApplied(ctx context.Context, opID *uuid.UUID) (bool, error)
 	// A category's live catalog entries as the content rules see them, with whether the base edition
-	// has an entry with the same slug (other_edition: if_missing).
+	// has a version of it (other_edition: if_missing).
 	OptionEntries(ctx context.Context, arg OptionEntriesParams) ([]OptionEntriesRow, error)
 	// A class other than this one on another level, if any (single class until multiclassing).
 	OtherClass(ctx context.Context, arg OtherClassParams) (uuid.UUID, error)

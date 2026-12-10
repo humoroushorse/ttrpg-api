@@ -163,8 +163,9 @@ func (h *TableRoutes) ListVttScenes(w http.ResponseWriter, r *http.Request, id a
 			out.ActiveSceneID = st.ActiveSceneID
 			return out, nil
 		}
-		viewer := Viewer{Campaign: who, Active: st.ActiveSceneID, Moved: st.MemberSceneID}
-		if cur := viewer.Current(); cur != nil {
+		viewer := Viewer{Campaign: who, Active: st.ActiveSceneID, Moved: st.MemberSceneID, Curtain: st.Curtain,
+			Lifted: st.CurtainLifted}
+		if cur := viewer.Current(); cur != nil && !viewer.Curtained() {
 			s, err := liveScene(ctx, q, id, *cur)
 			if err != nil {
 				return sceneList{}, err
@@ -258,6 +259,11 @@ func (h *TableRoutes) UpdateVttScene(w http.ResponseWriter, r *http.Request, sce
 				}
 			}
 			in.ID, in.CampaignID, in.By = sceneID, campaignID, userID
+			// smaller: the areas lose what's past the new edge first, or it's refused
+			clipped, err := clipAreas(ctx, q, cur, in.WidthCells, in.HeightCells, parseTableSettings(st.Settings), userID)
+			if err != nil {
+				return nil, err
+			}
 			row, err := q.UpdateScene(ctx, in.UpdateSceneParams)
 			if err != nil {
 				return nil, err
@@ -266,7 +272,7 @@ func (h *TableRoutes) UpdateVttScene(w http.ResponseWriter, r *http.Request, sce
 			// players on the scene see its new map or grid; the tree is in DMs' copies only
 			e, err := appendEvent(ctx, q, campaignID, userID, nil, draft{typ: SceneUpdated, audience: AudienceAll,
 				sceneID: &row.ID, payload: scenePayload{Scene: sceneView(row)}})
-			return []Event{e}, err
+			return append(clipped, e), err
 		})
 	}()
 	if err != nil {
@@ -316,10 +322,14 @@ func (h *TableRoutes) DeleteVttScene(w http.ResponseWriter, r *http.Request, sce
 			if err := q.TrashScenes(ctx, db.TrashScenesParams{CampaignID: campaignID, Ids: ids, By: userID}); err != nil {
 				return nil, err
 			}
+			measures, err := clearScenesMeasures(ctx, q, campaignID, userID, ids)
+			if err != nil {
+				return nil, err
+			}
 			trashed = ids
 			e, err := appendEvent(ctx, q, campaignID, userID, nil, draft{typ: SceneTrashed, audience: AudienceDMs,
 				payload: trashPayload{SceneIDs: ids}})
-			return append(ended, e), err
+			return append(append(ended, measures...), e), err
 		})
 	}()
 	if err != nil {
@@ -358,7 +368,7 @@ func (h *TableRoutes) SetVttActiveScene(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	var out seqResult
-	err = h.write(ctx, id, access.ManageScenes, func(q *db.Queries, _ access.Campaign, st db.LockTableStateRow, userID uuid.UUID) ([]Event, error) {
+	err = h.write(ctx, id, access.ManageScenes, func(q *db.Queries, who access.Campaign, st db.LockTableStateRow, userID uuid.UUID) ([]Event, error) {
 		var scene db.DndVttScene
 		if sceneID != nil {
 			s, err := liveScene(ctx, q, id, *sceneID)
@@ -366,6 +376,10 @@ func (h *TableRoutes) SetVttActiveScene(w http.ResponseWriter, r *http.Request, 
 				return nil, httpx.Unprocessable("scene_id: no such scene in this campaign")
 			}
 			scene = s
+		}
+		before, err := playedTokens(ctx, q, id)
+		if err != nil {
+			return nil, err
 		}
 		if err := q.SetActiveScene(ctx, db.SetActiveSceneParams{CampaignID: id, SceneID: sceneID, UserID: userID}); err != nil {
 			return nil, err
@@ -384,8 +398,18 @@ func (h *TableRoutes) SetVttActiveScene(w http.ResponseWriter, r *http.Request, 
 		if err != nil {
 			return nil, err
 		}
+		// everyone left the scenes they were on, and their measures with them
+		measures, err := clearMeasuresOffScene(ctx, q, id, userID, sceneID)
+		if err != nil {
+			return nil, err
+		}
 		out.Seq = &e.Seq
-		events := []Event{e}
+		// players load the new scene anyway; DMs' tabs keep theirs
+		away, err := awayChanged(ctx, q, who, st, userID, before, h.table.stats)
+		if err != nil {
+			return nil, err
+		}
+		events := append(append([]Event{e}, measures...), away...)
 		// everyone arrives: the party's characters without a token there get one in its arrival zone
 		if sceneID != nil && parseTableSettings(st.Settings).Arrival == ArrivalAuto {
 			party, err := partyOf(ctx, q, id, nil)
@@ -417,7 +441,7 @@ func (h *TableRoutes) SetVttMemberScene(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	var out seqResult
-	err = h.write(ctx, id, access.ManageScenes, func(q *db.Queries, _ access.Campaign, st db.LockTableStateRow, userID uuid.UUID) ([]Event, error) {
+	err = h.write(ctx, id, access.ManageScenes, func(q *db.Queries, who access.Campaign, st db.LockTableStateRow, userID uuid.UUID) ([]Event, error) {
 		row, err := q.CampaignAccess(ctx, db.CampaignAccessParams{UserID: memberID, CampaignID: id})
 		if err != nil {
 			return nil, err
@@ -428,6 +452,10 @@ func (h *TableRoutes) SetVttMemberScene(w http.ResponseWriter, r *http.Request, 
 			return nil, httpx.NotFound("User %s isn't in this campaign", memberID)
 		case access.DM:
 			return nil, httpx.Unprocessable("DMs can open any scene; this moves players")
+		}
+		before, err := playedTokens(ctx, q, id)
+		if err != nil {
+			return nil, err
 		}
 		// where they arrive: the scene, or back with everyone
 		arriving := sceneID
@@ -456,8 +484,16 @@ func (h *TableRoutes) SetVttMemberScene(w http.ResponseWriter, r *http.Request, 
 		if err != nil {
 			return nil, err
 		}
+		measures, err := clearMemberMeasure(ctx, q, id, userID, memberID, arriving)
+		if err != nil {
+			return nil, err
+		}
 		out.Seq = &e.Seq
-		events := []Event{e}
+		away, err := awayChanged(ctx, q, who, st, userID, before, h.table.stats)
+		if err != nil {
+			return nil, err
+		}
+		events := append(append([]Event{e}, measures...), away...)
 		if arriving != nil && parseTableSettings(st.Settings).Arrival == ArrivalAuto {
 			theirs, err := partyOf(ctx, q, id, &memberID)
 			if err != nil {

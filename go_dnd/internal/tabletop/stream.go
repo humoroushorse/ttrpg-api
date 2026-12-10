@@ -64,6 +64,11 @@ func (h *TableRoutes) StreamVttEvents(w http.ResponseWriter, r *http.Request, id
 	}
 	viewer := NewViewer(userID, who, st.ActiveSceneID, st.MemberSceneID, characters)
 	viewer.Table = parseTableSettings(st.Settings)
+	viewer.Curtain, viewer.Lifted = st.Curtain, st.CurtainLifted
+	if err := viewer.loadFights(ctx, q, id); err != nil {
+		writeError(w, r, err)
+		return
+	}
 	if err := h.loadKnownCombatants(ctx, viewer, id, true); err != nil {
 		writeError(w, r, err)
 		return
@@ -93,6 +98,10 @@ func (h *TableRoutes) StreamVttEvents(w http.ResponseWriter, r *http.Request, id
 		return
 	case oldest > 0 && after+1 < oldest:
 		s.send(reloadMessage("past the log's history"))
+		return
+	// a replay from before the curtain changed would be built as the player is now, on the other side of it
+	case !viewer.DM() && after < st.CurtainSeq:
+		s.send(reloadMessage("the curtain changed"))
 		return
 	}
 
@@ -134,6 +143,9 @@ func (h *TableRoutes) StreamVttEvents(w http.ResponseWriter, r *http.Request, id
 		switch action {
 		case ReloadAndClose:
 			s.send(reloadMessage("your role changed"))
+			return false
+		case ReloadForCurtain:
+			s.send(reloadMessage("the curtain changed"))
 			return false
 		case Close:
 			return false
@@ -266,28 +278,34 @@ func (s *sse) flush() {
 	}
 }
 
-// loadKnownCombatants: on connect it first records the ones visible now, so a reload or a new tab
-// remembers them.
+// loadKnownCombatants: the viewer's scene's, and those of fights they're in on other scenes. On connect it
+// first records the ones visible now on their scene, so a reload or a new tab remembers them.
 func (h *TableRoutes) loadKnownCombatants(ctx context.Context, v *Viewer, campaignID uuid.UUID, connecting bool) error {
 	v.KnownCombatants = map[uuid.UUID]bool{}
 	scene := v.Current()
-	if v.DM() || scene == nil {
+	if v.DM() {
 		return nil
 	}
 	q := db.New(h.master)
-	if connecting {
+	if connecting && scene != nil {
 		userID := v.UserID
 		if err := q.RecordKnownCombatants(ctx, db.RecordKnownCombatantsParams{By: userID, SceneID: *scene,
 			CampaignID: campaignID, UserID: &userID}); err != nil {
 			return err
 		}
 	}
-	ids, err := q.KnownCombatants(ctx, db.KnownCombatantsParams{UserID: v.UserID, SceneID: *scene, CampaignID: campaignID})
-	if err != nil {
-		return err
+	scenes := v.fightScenesElsewhere()
+	if scene != nil {
+		scenes = append(scenes, *scene)
 	}
-	for _, id := range ids {
-		v.KnownCombatants[id] = true
+	for _, sceneID := range scenes {
+		ids, err := q.KnownCombatants(ctx, db.KnownCombatantsParams{UserID: v.UserID, SceneID: sceneID, CampaignID: campaignID})
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			v.KnownCombatants[id] = true
+		}
 	}
 	return nil
 }

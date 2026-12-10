@@ -272,7 +272,7 @@ func (q *Queries) CharacterExceptions(ctx context.Context, characterID uuid.UUID
 const characterPicks = `-- name: CharacterPicks :many
 SELECT e.category, e.id AS ref_id, e.name, e.dnd_version_year, e.is_unearthed_arcana,
        (e.deleted_at IS NOT NULL)::bool AS deleted, s.slug AS source_slug,
-       (base.slug IS NOT NULL)::bool AS base_has_slug
+       (base.version_key IS NOT NULL)::bool AS base_has_version
 FROM (
     SELECT DISTINCT 'class'::text AS category, l.class_id AS ref_id FROM dnd.character_level l WHERE l.character_id = $1
     UNION SELECT 'subclass', c.subclass_id FROM dnd.character_choice c WHERE c.character_id = $1 AND c.subclass_id IS NOT NULL
@@ -285,9 +285,9 @@ FROM (
 ) p
 JOIN dnd.catalog_entry e ON e.category = p.category AND e.id = p.ref_id
 JOIN dnd.source s ON s.id = e.source_id
-LEFT JOIN (SELECT DISTINCT b.category, b.slug FROM dnd.catalog_entry b
+LEFT JOIN (SELECT DISTINCT b.category, b.version_key FROM dnd.catalog_entry b
            WHERE b.dnd_version_year = $2::int AND b.deleted_at IS NULL) base
-       ON base.category = e.category AND base.slug = e.slug
+       ON base.category = e.category AND base.version_key = e.version_key
 ORDER BY e.category, e.name
 `
 
@@ -304,7 +304,7 @@ type CharacterPicksRow struct {
 	IsUnearthedArcana bool      `json:"is_unearthed_arcana"`
 	Deleted           bool      `json:"deleted"`
 	SourceSlug        string    `json:"source_slug"`
-	BaseHasSlug       bool      `json:"base_has_slug"`
+	BaseHasVersion    bool      `json:"base_has_version"`
 }
 
 // Every catalog entry the character uses (classes, choices, prepared spells), as the content rules
@@ -326,7 +326,7 @@ func (q *Queries) CharacterPicks(ctx context.Context, arg CharacterPicksParams) 
 			&i.IsUnearthedArcana,
 			&i.Deleted,
 			&i.SourceSlug,
-			&i.BaseHasSlug,
+			&i.BaseHasVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -390,8 +390,8 @@ func (q *Queries) ClassEquipmentOptions(ctx context.Context, characterID uuid.UU
 const classForRules = `-- name: ClassForRules :one
 SELECT k.dnd_version_year, k.is_unearthed_arcana, (k.deleted_at IS NOT NULL)::bool AS deleted, k.hit_die_size,
        s.slug AS source_slug,
-       EXISTS (SELECT 1 FROM dnd.dnd_class b WHERE b.slug = k.slug AND b.dnd_version_year = $1::int
-               AND b.deleted_at IS NULL) AS base_has_slug
+       EXISTS (SELECT 1 FROM dnd.dnd_class b WHERE b.version_key = k.version_key AND b.dnd_version_year = $1::int
+               AND b.deleted_at IS NULL) AS base_has_version
 FROM dnd.dnd_class k JOIN dnd.source s ON s.id = k.source_id
 WHERE k.id = $2
 `
@@ -407,11 +407,11 @@ type ClassForRulesRow struct {
 	Deleted           bool   `json:"deleted"`
 	HitDieSize        *int32 `json:"hit_die_size"`
 	SourceSlug        string `json:"source_slug"`
-	BaseHasSlug       bool   `json:"base_has_slug"`
+	BaseHasVersion    bool   `json:"base_has_version"`
 }
 
 // What the rules need to know about a class: its edition, UA, source, and whether the base edition
-// has a live class with the same slug (for other_edition: if_missing).
+// has a live version of it (for other_edition: if_missing).
 func (q *Queries) ClassForRules(ctx context.Context, arg ClassForRulesParams) (ClassForRulesRow, error) {
 	row := q.db.QueryRow(ctx, classForRules, arg.BaseEdition, arg.ID)
 	var i ClassForRulesRow
@@ -421,7 +421,7 @@ func (q *Queries) ClassForRules(ctx context.Context, arg ClassForRulesParams) (C
 		&i.Deleted,
 		&i.HitDieSize,
 		&i.SourceSlug,
-		&i.BaseHasSlug,
+		&i.BaseHasVersion,
 	)
 	return i, err
 }
@@ -632,12 +632,12 @@ func (q *Queries) DeleteModifier(ctx context.Context, arg DeleteModifierParams) 
 const entryForRules = `-- name: EntryForRules :one
 SELECT e.name, e.dnd_version_year, e.is_unearthed_arcana, (e.deleted_at IS NOT NULL)::bool AS deleted,
        s.slug AS source_slug,
-       (base.slug IS NOT NULL)::bool AS base_has_slug
+       (base.version_key IS NOT NULL)::bool AS base_has_version
 FROM dnd.catalog_entry e
 JOIN dnd.source s ON s.id = e.source_id
-LEFT JOIN (SELECT DISTINCT b.category, b.slug FROM dnd.catalog_entry b
+LEFT JOIN (SELECT DISTINCT b.category, b.version_key FROM dnd.catalog_entry b
            WHERE b.dnd_version_year = $1::int AND b.deleted_at IS NULL) base
-       ON base.category = e.category AND base.slug = e.slug
+       ON base.category = e.category AND base.version_key = e.version_key
 WHERE e.category = $2::text AND e.id = $3
 `
 
@@ -653,11 +653,11 @@ type EntryForRulesRow struct {
 	IsUnearthedArcana bool   `json:"is_unearthed_arcana"`
 	Deleted           bool   `json:"deleted"`
 	SourceSlug        string `json:"source_slug"`
-	BaseHasSlug       bool   `json:"base_has_slug"`
+	BaseHasVersion    bool   `json:"base_has_version"`
 }
 
-// One catalog entry as the content rules see it, and whether the base edition has a live entry with
-// its slug (other_edition: if_missing).
+// One catalog entry as the content rules see it, and whether the base edition has a live version of
+// it (other_edition: if_missing).
 func (q *Queries) EntryForRules(ctx context.Context, arg EntryForRulesParams) (EntryForRulesRow, error) {
 	row := q.db.QueryRow(ctx, entryForRules, arg.BaseEdition, arg.Category, arg.ID)
 	var i EntryForRulesRow
@@ -667,7 +667,7 @@ func (q *Queries) EntryForRules(ctx context.Context, arg EntryForRulesParams) (E
 		&i.IsUnearthedArcana,
 		&i.Deleted,
 		&i.SourceSlug,
-		&i.BaseHasSlug,
+		&i.BaseHasVersion,
 	)
 	return i, err
 }
@@ -1743,12 +1743,12 @@ func (q *Queries) OpApplied(ctx context.Context, opID *uuid.UUID) (bool, error) 
 
 const optionEntries = `-- name: OptionEntries :many
 SELECT e.id, e.name, e.slug, e.dnd_version_year, e.is_unearthed_arcana, s.slug AS source_slug,
-       (base.slug IS NOT NULL)::bool AS base_has_slug
+       (base.version_key IS NOT NULL)::bool AS base_has_version
 FROM dnd.catalog_entry e
 JOIN dnd.source s ON s.id = e.source_id
-LEFT JOIN (SELECT DISTINCT b.slug FROM dnd.catalog_entry b
+LEFT JOIN (SELECT DISTINCT b.version_key FROM dnd.catalog_entry b
            WHERE b.category = $1::text AND b.dnd_version_year = $2::int AND b.deleted_at IS NULL) base
-       ON base.slug = e.slug
+       ON base.version_key = e.version_key
 WHERE e.category = $1::text AND e.deleted_at IS NULL
 ORDER BY e.name, e.dnd_version_year DESC, e.id
 `
@@ -1765,11 +1765,11 @@ type OptionEntriesRow struct {
 	DndVersionYear    int32     `json:"dnd_version_year"`
 	IsUnearthedArcana bool      `json:"is_unearthed_arcana"`
 	SourceSlug        string    `json:"source_slug"`
-	BaseHasSlug       bool      `json:"base_has_slug"`
+	BaseHasVersion    bool      `json:"base_has_version"`
 }
 
 // A category's live catalog entries as the content rules see them, with whether the base edition
-// has an entry with the same slug (other_edition: if_missing).
+// has a version of it (other_edition: if_missing).
 func (q *Queries) OptionEntries(ctx context.Context, arg OptionEntriesParams) ([]OptionEntriesRow, error) {
 	rows, err := q.db.Query(ctx, optionEntries, arg.Category, arg.BaseEdition)
 	if err != nil {
@@ -1786,7 +1786,7 @@ func (q *Queries) OptionEntries(ctx context.Context, arg OptionEntriesParams) ([
 			&i.DndVersionYear,
 			&i.IsUnearthedArcana,
 			&i.SourceSlug,
-			&i.BaseHasSlug,
+			&i.BaseHasVersion,
 		); err != nil {
 			return nil, err
 		}

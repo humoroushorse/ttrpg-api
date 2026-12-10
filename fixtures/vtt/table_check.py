@@ -8,7 +8,9 @@ each step checks what every one of them was sent (and wasn't), not just the HTTP
 
 Both instances need the same NATS and database. It creates the campaign "Table check <time>", three
 characters and some scenes, and deletes the campaign at the end. The fight is in encounters_check.py, monsters
-in monsters_check.py, and what they share in checklib.py.
+in monsters_check.py, who sees a token in seen_by_check.py, group moves in group_move_check.py, the curtain in
+curtain_check.py, away tokens in away_check.py, areas in areas_check.py, shared measures in measures_check.py, saved markers in saved_markers_check.py, and what
+they share in checklib.py.
 """
 
 import json
@@ -19,8 +21,15 @@ import uuid
 
 import checklib
 from checklib import Stream, User, expect, got, not_got, status, typed
+import away_check
+from areas_check import check_areas
+from curtain_check import check_curtain
 from encounters_check import SECRETS, check_encounters
+from group_move_check import check_group_moves
+from measures_check import check_measures
+from saved_markers_check import check_saved_markers
 from monsters_check import MONSTER_SECRETS, check_monsters
+from seen_by_check import check_seen_by
 
 POD_A = os.environ.get('DND_API_A', 'http://localhost:8014/api/v1')
 POD_B = os.environ.get('DND_API_B', 'http://localhost:8015/api/v1')
@@ -204,6 +213,8 @@ def main():
     status(dm, 'PUT', f'{vtt}/members/{members["ttrpg_user"]}/scene', 200, 'moves ttrpg_user to the crypt', {'scene_id': crypt['id']})
     got(s_p1, 'where they went', typed('member.moved', scene_id=crypt['id']))
     not_got(s_p2, 'where someone else went', typed('member.moved'))
+    away_check.check_split(vtt, dm, p2, s_dm, s_p2, t1['id'], t2['id'], crypt['id'], sid)
+    away_check.check_editors(vtt, dm, p1, s_dm, t1['id'], ismark, members['ttrpg_user2'])
     status(dm, 'PUT', f'{vtt}/members/{members["ttrpg_dm"]}/scene', 422, 'moves a DM', {'scene_id': crypt['id']})
     skeleton = command(dm, 200, 'places a skeleton in the crypt', type='token.add', scene_id=crypt['id'], kind='marker', name='Skeleton', disposition='hostile', x=1, y=1)['token']
     got(s_p1, 'the crypt\'s token', typed('token.added', id=skeleton['id'], name=''))
@@ -218,6 +229,7 @@ def main():
     expect('the DM sees who is where', dm.call('GET', f'{vtt}/state')[1]['members'], [{'user_id': members['ttrpg_user'], 'scene_id': crypt['id']}])
     status(dm, 'PUT', f'{vtt}/active-scene', 200, 'moves everyone to the village', {'scene_id': village['id']})
     got(s_p1, 'everyone together again', typed('scene.activated', scene_id=village['id']))
+    away_check.check_together(vtt, dm, s_dm, t1['id'], t2['id'], village['id'], sid)
     expect('ttrpg_user is in the village', p1.call('GET', f'{vtt}/state')[1]['scene']['name'], 'Village of Barovia')
     expect('the crypt goes to the trash', status(dm, 'DELETE', f'/vtt/scenes/{crypt["id"]}', 200, 'trashes the crypt'), [crypt['id']])
     expect('three scenes left', len(dm.call('GET', f'{vtt}/scenes')[1]['entities']), 3)
@@ -243,19 +255,33 @@ def main():
     crypt_now = [s for s in dm.call('GET', f'{vtt}/scenes')[1]['entities'] if s['id'] == crypt['id']][0]
     expect('only what was sent changed', (crypt_now['background_sources'], crypt_now['settings']),
            ([{'url': 'https://example.test/crypt.webp'}],
-            {'token_reveal': 'names', 'grid_color': '#ffffff', 'grid_opacity': 0.25, 'arrival_zone': None}))
+            {'token_reveal': 'names', 'grid_color': '#ffffff', 'grid_opacity': 0.25}))
+
+    vid = village['id']
+    check_seen_by({'vtt': vtt, 'scene_id': vid}, dm, p2, p1, s_dm, s_p2, s_p1, ezmerelda, ismark, members, command)
+    check_group_moves({'vtt': vtt, 'scene_id': vid}, dm, p2, p1, s_dm, s_p2, s_p1, ezmerelda, command)
+    check_areas({'vtt': vtt, 'scene_id': vid, 'crypt_id': crypt['id']}, dm, p2, p1, s_dm, s_p2, ezmerelda, ismark, command)
+    check_measures({'vtt': vtt, 'scene_id': vid}, dm, p2, p1, s_dm, s_p2, s_p1, members, command)
+    check_saved_markers({'vtt': vtt, 'scene_id': vid}, dm, p2, s_dm, s_p2, command)
+    s_p2, s_p1 = check_curtain({'vtt': vtt, 'scene_id': vid, 'campaign_id': cid, 'ismark': ismark}, dm, p2, p1, s_dm, s_p2, s_p1,
+                               ezmerelda, members, command)
 
     print('who places tokens: arrival and summons')
-    vid = village['id']
     expect('the table starts DM-placed, no player summons', p2.call('GET', f'{vtt}/state')[1].get('settings'),
-           {'arrival': 'dm', 'summons': 'dms', 'summons_per_character': 8, 'marker_health': 'cue'})
+           {'arrival': 'dm', 'summons': 'dms', 'summons_per_character': 8, 'marker_health': 'cue', 'spell_areas': 'dms'})
     status(p2, 'PATCH', f'{vtt}/settings', 403, 'changes the table\'s settings', {'arrival': 'players'})
-    status(dm, 'PATCH', f'/vtt/scenes/{vid}', 200, 'gives the village a 2 × 2 arrival zone',
-           {'settings': {'arrival_zone': {'x': 1, 'y': 1, 'width': 2, 'height': 2}}})
-    status(dm, 'PATCH', f'/vtt/scenes/{vid}', 422, 'gives it a zone off the grid', {'settings': {'arrival_zone': {'x': -1, 'y': 0, 'width': 2, 'height': 2}}})
+    status(dm, 'PATCH', f'/vtt/scenes/{vid}', 422, 'sets an arrival zone the old way', {'settings': {'arrival_zone': None}})
+    command(dm, 200, 'gives the village a 2 × 2 arrival zone', scene_id=vid, type='area.add', area_kind='arrival',
+            name='Arrival zone', cells=[[1, 1, 2], [2, 1, 2]])
+    command(dm, 409, 'gives it a second one', scene_id=vid, type='area.add', area_kind='arrival', name='Again', cells=[[5, 5, 5]])
+    command(dm, 422, 'gives it a zone off the grid', scene_id=vid, type='area.add', area_kind='other', name='Off',
+            cells=[[0, -1, 1]])
     command(p2, 403, 'places Ezmerelda while the DM places characters', scene_id=vid, type='token.add', kind='character', character_id=ezmerelda, x=1, y=1)
+    arrival_kinds = lambda: [a['kind'] for a in p2.call('GET', f'{vtt}/state')[1].get('areas', [])]
+    expect('players don\'t see the arrival zone while the DM places characters', arrival_kinds(), [])
     status(dm, 'PATCH', f'{vtt}/settings', 200, 'lets players place their own and their summons, two each',
            {'arrival': 'players', 'summons': 'players', 'summons_per_character': 2})
+    expect('they do once they place their own', arrival_kinds(), ['arrival'])
     got(s_p2, 'table.updated', typed('table.updated'))
     command(p2, 422, 'places Ezmerelda outside the arrival zone', scene_id=vid, type='token.add', kind='character', character_id=ezmerelda, x=10, y=10)
     command(p2, 403, 'places Ezmerelda with a name', scene_id=vid, type='token.add', kind='character', character_id=ezmerelda, x=1, y=1, name='x')
@@ -352,7 +378,8 @@ def main():
     play(dm, 200, 'heals the goblin fully', type='health.update', token_id=goblin['id'], heal=100)
     play(dm, 200, 'removes it', type='token.remove', token_id=goblin['id'])
 
-    check_encounters({'vtt': vtt, 'scene_id': vid, 'campaign_id': cid}, dm, p2, s_dm, s_p2, s_p1, ezmerelda, command,
+    check_encounters({'vtt': vtt, 'scene_id': vid, 'campaign_id': cid, 'tavern_id': sid, 'members': members},
+                     dm, p2, s_dm, s_p2, s_p1, ezmerelda, command,
                      other_pod=User('ttrpg_user2', POD_A))
     check_monsters({'vtt': vtt, 'scene_id': vid}, dm, p2, s_dm, s_p2, command)
 

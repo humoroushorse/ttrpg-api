@@ -123,7 +123,7 @@ func (h *CharacterRoutes) AddCharacterEditor(w http.ResponseWriter, r *http.Requ
 			return nil, httpx.Unprocessable("%s owns the character; owners can always edit it", name)
 		}
 		// the table first: its lock comes before the character's rows, as in every table write
-		events, err := h.accessChanged(ctx, tx, who, id, userID)
+		events, away, err := h.accessChanged(ctx, tx, who, id, userID)
 		if err != nil {
 			return nil, err
 		}
@@ -134,17 +134,35 @@ func (h *CharacterRoutes) AddCharacterEditor(w http.ResponseWriter, r *http.Requ
 		if n == 0 {
 			return events, nil // already an editor: nothing to log; the table event only refreshes
 		}
+		if events, err = away(events); err != nil {
+			return nil, err
+		}
 		return events, logChange(ctx, q, id, userID, nil, change{action: "editor.add", entity: "user", entityID: &editorID,
 			after: map[string]any{"username": name}})
 	})
 }
 
-// accessChanged tells open tables that who may edit the character is changing, when it's in a campaign.
-func (h *CharacterRoutes) accessChanged(ctx context.Context, tx pgx.Tx, who access.Character, id, userID uuid.UUID) ([]tabletop.Event, error) {
+// accessChanged tells open tables that who may edit the character is changing, when it's in a campaign. Call away
+// after the change: it adds the token.away its tokens now need (a new editor on their scene, the last one gone).
+func (h *CharacterRoutes) accessChanged(ctx context.Context, tx pgx.Tx, who access.Character, id, userID uuid.UUID) (
+	[]tabletop.Event, func([]tabletop.Event) ([]tabletop.Event, error), error) {
 	if who.CampaignID == nil {
-		return nil, nil
+		return nil, func(events []tabletop.Event) ([]tabletop.Event, error) { return events, nil }, nil
 	}
-	return h.table.CharacterAccessChanged(ctx, tx, *who.CampaignID, id, userID)
+	campaignID := *who.CampaignID
+	events, err := h.table.CharacterAccessChanged(ctx, tx, campaignID, id, userID)
+	if err != nil {
+		return nil, nil, err
+	}
+	before, err := h.table.AwayBefore(ctx, tx, campaignID)
+	if err != nil {
+		return nil, nil, err
+	}
+	away := func(events []tabletop.Event) ([]tabletop.Event, error) {
+		more, err := h.table.AwayAfter(ctx, tx, campaignID, userID, before)
+		return append(events, more...), err
+	}
+	return events, away, nil
 }
 
 // RemoveCharacterEditor is DELETE /characters/{entity_id}/editors/{user_id}: the owner takes someone off
@@ -156,7 +174,7 @@ func (h *CharacterRoutes) RemoveCharacterEditor(w http.ResponseWriter, r *http.R
 				return nil, err
 			}
 		}
-		events, err := h.accessChanged(ctx, tx, who, id, userID)
+		events, away, err := h.accessChanged(ctx, tx, who, id, userID)
 		if err != nil {
 			return nil, err
 		}
@@ -166,6 +184,9 @@ func (h *CharacterRoutes) RemoveCharacterEditor(w http.ResponseWriter, r *http.R
 		}
 		if n == 0 {
 			return nil, httpx.NotFound("User %s isn't an editor of this character", editorID)
+		}
+		if events, err = away(events); err != nil {
+			return nil, err
 		}
 		eid := uuid.UUID(editorID)
 		return events, logChange(ctx, q, id, userID, nil, change{action: "editor.remove", entity: "user", entityID: &eid})
@@ -463,7 +484,8 @@ func (h *CharacterRoutes) AcceptCharacterTransfer(w http.ResponseWriter, r *http
 			return Detail{}, err
 		}
 		// a new owner and no editors: open tables update who may move its tokens
-		if events, err = h.accessChanged(ctx, tx, who, characterID, userID); err != nil {
+		var away func([]tabletop.Event) ([]tabletop.Event, error)
+		if events, away, err = h.accessChanged(ctx, tx, who, characterID, userID); err != nil {
 			return Detail{}, err
 		}
 		if err := q.SetOwner(ctx, db.SetOwnerParams{ID: characterID, OwnerID: userID}); err != nil {
@@ -473,6 +495,9 @@ func (h *CharacterRoutes) AcceptCharacterTransfer(w http.ResponseWriter, r *http
 			return Detail{}, err
 		}
 		if _, err := q.CancelTransfer(ctx, characterID); err != nil {
+			return Detail{}, err
+		}
+		if events, err = away(events); err != nil {
 			return Detail{}, err
 		}
 		if err := logChange(ctx, q, characterID, userID, nil, change{action: "character.transfer", entity: "user",

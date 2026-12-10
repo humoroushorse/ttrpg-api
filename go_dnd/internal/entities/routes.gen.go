@@ -18,7 +18,12 @@ type Routes struct{ c *catalog.Handler }
 func NewRoutes(c *catalog.Handler) *Routes { return &Routes{c: c} }
 
 func (h *Routes) QueryConditions(w http.ResponseWriter, r *http.Request, p api.QueryConditionsParams) {
-	h.c.Query(w, r, List[0].Entity, catalog.Params{Name: p.Name, Fields: p.Fields, Filter: p.Filter, Sort: p.Sort, Limit: p.Limit, Offset: p.Offset})
+	h.c.Query(w, r, List[0].Entity, catalog.Params{Name: p.Name, Fields: p.Fields, Filter: p.Filter, Sort: p.Sort,
+		VersionsOf: p.VersionsOf, Limit: p.Limit, Offset: p.Offset})
+}
+
+func (h *Routes) ReadConditionVersions(w http.ResponseWriter, r *http.Request, slug string, p api.ReadConditionVersionsParams) {
+	h.c.Versions(w, r, List[0].Entity, slug, p.Source, p.Edition)
 }
 
 func (h *Routes) ReadCondition(w http.ResponseWriter, r *http.Request, id api.EntityId, p api.ReadConditionParams) {
@@ -50,7 +55,12 @@ func (h *Routes) BulkLoadConditions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Routes) QueryGlossaryEntries(w http.ResponseWriter, r *http.Request, p api.QueryGlossaryEntriesParams) {
-	h.c.Query(w, r, List[1].Entity, catalog.Params{Name: p.Name, Fields: p.Fields, Filter: p.Filter, Sort: p.Sort, Limit: p.Limit, Offset: p.Offset})
+	h.c.Query(w, r, List[1].Entity, catalog.Params{Name: p.Name, Fields: p.Fields, Filter: p.Filter, Sort: p.Sort,
+		VersionsOf: p.VersionsOf, Limit: p.Limit, Offset: p.Offset})
+}
+
+func (h *Routes) ReadGlossaryEntryVersions(w http.ResponseWriter, r *http.Request, slug string, p api.ReadGlossaryEntryVersionsParams) {
+	h.c.Versions(w, r, List[1].Entity, slug, p.Source, p.Edition)
 }
 
 func (h *Routes) ReadGlossaryEntry(w http.ResponseWriter, r *http.Request, id api.EntityId, p api.ReadGlossaryEntryParams) {
@@ -82,7 +92,12 @@ func (h *Routes) BulkLoadGlossaryEntries(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *Routes) QuerySpecies(w http.ResponseWriter, r *http.Request, p api.QuerySpeciesParams) {
-	h.c.Query(w, r, List[2].Entity, catalog.Params{Name: p.Name, Fields: p.Fields, Filter: p.Filter, Sort: p.Sort, Limit: p.Limit, Offset: p.Offset})
+	h.c.Query(w, r, List[2].Entity, catalog.Params{Name: p.Name, Fields: p.Fields, Filter: p.Filter, Sort: p.Sort,
+		VersionsOf: p.VersionsOf, Limit: p.Limit, Offset: p.Offset})
+}
+
+func (h *Routes) ReadSpeciesVersions(w http.ResponseWriter, r *http.Request, slug string, p api.ReadSpeciesVersionsParams) {
+	h.c.Versions(w, r, List[2].Entity, slug, p.Source, p.Edition)
 }
 
 func (h *Routes) ReadSpecies(w http.ResponseWriter, r *http.Request, id api.EntityId, p api.ReadSpeciesParams) {
@@ -114,7 +129,12 @@ func (h *Routes) BulkLoadSpecies(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Routes) QueryClasses(w http.ResponseWriter, r *http.Request, p api.QueryClassesParams) {
-	h.c.Query(w, r, List[3].Entity, catalog.Params{Name: p.Name, Fields: p.Fields, Filter: p.Filter, Sort: p.Sort, Limit: p.Limit, Offset: p.Offset})
+	h.c.Query(w, r, List[3].Entity, catalog.Params{Name: p.Name, Fields: p.Fields, Filter: p.Filter, Sort: p.Sort,
+		VersionsOf: p.VersionsOf, Limit: p.Limit, Offset: p.Offset})
+}
+
+func (h *Routes) ReadClassVersions(w http.ResponseWriter, r *http.Request, slug string, p api.ReadClassVersionsParams) {
+	h.c.Versions(w, r, List[3].Entity, slug, p.Source, p.Edition)
 }
 
 func (h *Routes) ReadClass(w http.ResponseWriter, r *http.Request, id api.EntityId, p api.ReadClassParams) {
@@ -146,7 +166,12 @@ func (h *Routes) BulkLoadClasses(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Routes) QuerySubclasses(w http.ResponseWriter, r *http.Request, p api.QuerySubclassesParams) {
-	h.c.Query(w, r, List[4].Entity, catalog.Params{Name: p.Name, Fields: p.Fields, Filter: p.Filter, Sort: p.Sort, Limit: p.Limit, Offset: p.Offset})
+	h.c.Query(w, r, List[4].Entity, catalog.Params{Name: p.Name, Fields: p.Fields, Filter: p.Filter, Sort: p.Sort,
+		VersionsOf: p.VersionsOf, Limit: p.Limit, Offset: p.Offset})
+}
+
+func (h *Routes) ReadSubclassVersions(w http.ResponseWriter, r *http.Request, slug string, p api.ReadSubclassVersionsParams) {
+	h.c.Versions(w, r, List[4].Entity, slug, p.Source, p.Edition)
 }
 
 func (h *Routes) ReadSubclass(w http.ResponseWriter, r *http.Request, id api.EntityId, p api.ReadSubclassParams) {
@@ -178,7 +203,12 @@ func (h *Routes) BulkLoadSubclasses(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Routes) QueryBackgrounds(w http.ResponseWriter, r *http.Request, p api.QueryBackgroundsParams) {
-	h.c.Query(w, r, List[5].Entity, catalog.Params{Name: p.Name, Fields: p.Fields, Filter: p.Filter, Sort: p.Sort, Limit: p.Limit, Offset: p.Offset})
+	h.c.Query(w, r, List[5].Entity, catalog.Params{Name: p.Name, Fields: p.Fields, Filter: p.Filter, Sort: p.Sort,
+		VersionsOf: p.VersionsOf, Limit: p.Limit, Offset: p.Offset})
+}
+
+func (h *Routes) ReadBackgroundVersions(w http.ResponseWriter, r *http.Request, slug string, p api.ReadBackgroundVersionsParams) {
+	h.c.Versions(w, r, List[5].Entity, slug, p.Source, p.Edition)
 }
 
 func (h *Routes) ReadBackground(w http.ResponseWriter, r *http.Request, id api.EntityId, p api.ReadBackgroundParams) {
@@ -210,7 +240,12 @@ func (h *Routes) BulkLoadBackgrounds(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Routes) QueryFeats(w http.ResponseWriter, r *http.Request, p api.QueryFeatsParams) {
-	h.c.Query(w, r, List[6].Entity, catalog.Params{Name: p.Name, Fields: p.Fields, Filter: p.Filter, Sort: p.Sort, Limit: p.Limit, Offset: p.Offset})
+	h.c.Query(w, r, List[6].Entity, catalog.Params{Name: p.Name, Fields: p.Fields, Filter: p.Filter, Sort: p.Sort,
+		VersionsOf: p.VersionsOf, Limit: p.Limit, Offset: p.Offset})
+}
+
+func (h *Routes) ReadFeatVersions(w http.ResponseWriter, r *http.Request, slug string, p api.ReadFeatVersionsParams) {
+	h.c.Versions(w, r, List[6].Entity, slug, p.Source, p.Edition)
 }
 
 func (h *Routes) ReadFeat(w http.ResponseWriter, r *http.Request, id api.EntityId, p api.ReadFeatParams) {
@@ -240,7 +275,12 @@ func (h *Routes) BulkLoadFeats(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Routes) QueryItems(w http.ResponseWriter, r *http.Request, p api.QueryItemsParams) {
-	h.c.Query(w, r, List[7].Entity, catalog.Params{Name: p.Name, Fields: p.Fields, Filter: p.Filter, Sort: p.Sort, Limit: p.Limit, Offset: p.Offset})
+	h.c.Query(w, r, List[7].Entity, catalog.Params{Name: p.Name, Fields: p.Fields, Filter: p.Filter, Sort: p.Sort,
+		VersionsOf: p.VersionsOf, Limit: p.Limit, Offset: p.Offset})
+}
+
+func (h *Routes) ReadItemVersions(w http.ResponseWriter, r *http.Request, slug string, p api.ReadItemVersionsParams) {
+	h.c.Versions(w, r, List[7].Entity, slug, p.Source, p.Edition)
 }
 
 func (h *Routes) ReadItem(w http.ResponseWriter, r *http.Request, id api.EntityId, p api.ReadItemParams) {
@@ -270,7 +310,12 @@ func (h *Routes) BulkLoadItems(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Routes) QueryMonsters(w http.ResponseWriter, r *http.Request, p api.QueryMonstersParams) {
-	h.c.Query(w, r, List[8].Entity, catalog.Params{Name: p.Name, Fields: p.Fields, Filter: p.Filter, Sort: p.Sort, Limit: p.Limit, Offset: p.Offset})
+	h.c.Query(w, r, List[8].Entity, catalog.Params{Name: p.Name, Fields: p.Fields, Filter: p.Filter, Sort: p.Sort,
+		VersionsOf: p.VersionsOf, Limit: p.Limit, Offset: p.Offset})
+}
+
+func (h *Routes) ReadMonsterVersions(w http.ResponseWriter, r *http.Request, slug string, p api.ReadMonsterVersionsParams) {
+	h.c.Versions(w, r, List[8].Entity, slug, p.Source, p.Edition)
 }
 
 func (h *Routes) ReadMonster(w http.ResponseWriter, r *http.Request, id api.EntityId, p api.ReadMonsterParams) {

@@ -128,7 +128,7 @@ func (h *CharacterRoutes) options(r *http.Request, id uuid.UUID, kind string, p 
 			continue
 		}
 		ok, why := st.rules.Allows(rules.Entry{Category: kind, Year: int(e.DndVersionYear), UnearthedArcana: e.IsUnearthedArcana,
-			SourceSlug: e.SourceSlug, BaseEditionHasIt: e.BaseHasSlug})
+			SourceSlug: e.SourceSlug, BaseEditionHasIt: e.BaseHasVersion})
 		if !ok {
 			opt.Reasons = append(opt.Reasons, why)
 		}

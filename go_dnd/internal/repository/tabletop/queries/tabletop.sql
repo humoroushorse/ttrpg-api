@@ -9,9 +9,11 @@ VALUES (@campaign_id::uuid, @user_id::uuid, @user_id::uuid)
 ON CONFLICT (campaign_id) DO NOTHING;
 
 -- name: LockTableState :one
--- The active scene, the last seq, the table's settings, and the caller's own scene (null: they follow
--- the active one), with the campaign's state row locked until the transaction ends.
-SELECT s.active_scene_id, s.last_seq, s.settings, m.scene_id AS member_scene_id
+-- The active scene, the last seq, the table's settings, the curtain, and the caller's own scene (null: they
+-- follow the active one) and whether the curtain is lifted for them, with the campaign's state row locked until
+-- the transaction ends.
+SELECT s.active_scene_id, s.last_seq, s.settings, m.scene_id AS member_scene_id,
+       s.curtain, s.curtain_seq, COALESCE(m.curtain_lifted, false)::boolean AS curtain_lifted
 FROM dnd_vtt.campaign_state s
 LEFT JOIN dnd_vtt.member_state m ON m.campaign_id = s.campaign_id AND m.user_id = @user_id::uuid
 WHERE s.campaign_id = @campaign_id::uuid
@@ -19,7 +21,8 @@ FOR UPDATE OF s;
 
 -- name: TableState :one
 -- LockTableState without the lock, for reads. No row: nobody has set up this campaign's table yet.
-SELECT s.active_scene_id, s.last_seq, s.settings, m.scene_id AS member_scene_id
+SELECT s.active_scene_id, s.last_seq, s.settings, m.scene_id AS member_scene_id,
+       s.curtain, s.curtain_seq, COALESCE(m.curtain_lifted, false)::boolean AS curtain_lifted
 FROM dnd_vtt.campaign_state s
 LEFT JOIN dnd_vtt.member_state m ON m.campaign_id = s.campaign_id AND m.user_id = @user_id::uuid
 WHERE s.campaign_id = @campaign_id::uuid;
@@ -29,6 +32,32 @@ WHERE s.campaign_id = @campaign_id::uuid;
 UPDATE dnd_vtt.campaign_state
 SET settings = @settings::jsonb, updated_at = now(), updated_by = @by::uuid
 WHERE campaign_id = @campaign_id::uuid;
+
+-- name: SetCurtain :exec
+-- seq: the curtain.changed event's
+UPDATE dnd_vtt.campaign_state
+SET curtain = @curtain::boolean, curtain_seq = @seq::bigint, updated_at = now(), updated_by = @by::uuid
+WHERE campaign_id = @campaign_id::uuid;
+
+-- name: ClearCurtainLifted :exec
+-- The curtain comes down again for everyone lifted but these.
+UPDATE dnd_vtt.member_state
+SET curtain_lifted = false, updated_at = now(), updated_by = @by::uuid
+WHERE campaign_id = @campaign_id::uuid AND curtain_lifted AND NOT (user_id = ANY(@keep_user_ids::uuid[]));
+
+-- name: LiftCurtainFor :exec
+-- The route checks each is a player of the campaign first.
+INSERT INTO dnd_vtt.member_state (campaign_id, user_id, curtain_lifted, created_by, updated_by)
+SELECT @campaign_id::uuid, lifted, true, @by::uuid, @by::uuid FROM unnest(@user_ids::uuid[]) AS lifted
+ON CONFLICT (campaign_id, user_id)
+DO UPDATE SET curtain_lifted = true, updated_at = now(), updated_by = EXCLUDED.updated_by
+WHERE NOT dnd_vtt.member_state.curtain_lifted;
+
+-- name: CurtainLifted :many
+-- The players the curtain is lifted for (DMs' state).
+SELECT user_id FROM dnd_vtt.member_state
+WHERE campaign_id = @campaign_id::uuid AND curtain_lifted
+ORDER BY user_id;
 
 -- name: CountSummons :one
 -- Markers on a scene that a character controls: the cap on a player's summons.
@@ -242,12 +271,23 @@ SELECT t.id, t.campaign_id, t.scene_id, t.kind, t.character_id, t.controller_cha
        t.armor_class AS token_armor_class, t.effects AS token_effects,
        c.name AS character_name, COALESCE(c.details ->> 'portrait', '')::varchar AS character_portrait,
        cs.hp_current, cs.hp_max, cs.hp_temp, cs.armor_class, cs.effects, cs.exhaustion, cs.death_successes,
-       cs.death_failures, cs.concentrating_on
+       cs.death_failures, cs.concentrating_on,
+       dnd_vtt.character_players_at(t.campaign_id, COALESCE(t.character_id, t.controller_character_id))::uuid[] AS players_at
 FROM dnd_vtt.scene_token t
 LEFT JOIN dnd."character" c ON c.id = t.character_id
 LEFT JOIN dnd_vtt.character_state cs ON cs.campaign_id = t.campaign_id AND cs.character_id = t.character_id
 WHERE t.scene_id = @scene_id::uuid AND (t.character_id IS NULL OR c.deleted_at IS NULL)
 ORDER BY t.created_at, t.id;
+
+-- name: PlayedTokens :many
+-- The campaign's tokens a character plays (its own, or a summon it controls), with the scenes its players are on:
+-- what away is worked out from, before and after players move.
+SELECT t.id, t.scene_id, t.layer, t.seen_by, t.character_id, t.controller_character_id,
+       dnd_vtt.character_players_at(t.campaign_id, COALESCE(t.character_id, t.controller_character_id))::uuid[] AS players_at
+FROM dnd_vtt.scene_token t
+JOIN dnd_vtt.scene s ON s.id = t.scene_id AND s.deleted_at IS NULL
+WHERE t.campaign_id = @campaign_id::uuid AND COALESCE(t.character_id, t.controller_character_id) IS NOT NULL
+ORDER BY t.scene_id, t.id;
 
 -- name: Token :one
 -- A token of the campaign on a live scene.
@@ -258,14 +298,14 @@ WHERE t.id = @id::uuid AND t.campaign_id = @campaign_id::uuid;
 -- name: AddToken :one
 INSERT INTO dnd_vtt.scene_token (campaign_id, scene_id, kind, character_id, controller_character_id, name,
                                  player_name, number, disposition, player_disposition, image_url, x, y,
-                                 size_cells, layer, monster_id, hp_current, hp_max, armor_class, created_by,
-                                 updated_by)
+                                 size_cells, layer, monster_id, hp_current, hp_max, armor_class, seen_by,
+                                 created_by, updated_by)
 VALUES (@campaign_id::uuid, @scene_id::uuid, @kind::varchar, sqlc.narg(character_id)::uuid,
         sqlc.narg(controller_character_id)::uuid, sqlc.narg(name)::varchar, sqlc.narg(player_name)::varchar,
         sqlc.narg(number)::int, @disposition::varchar, sqlc.narg(player_disposition)::varchar,
         sqlc.narg(image_url)::varchar, @x::float8, @y::float8, @size_cells::float8, @layer::varchar,
         sqlc.narg(monster_id)::uuid, sqlc.narg(hp_current)::int, sqlc.narg(hp_max)::int,
-        sqlc.narg(armor_class)::int, @by::uuid, @by::uuid)
+        sqlc.narg(armor_class)::int, COALESCE(sqlc.narg(seen_by)::varchar, 'everyone'), @by::uuid, @by::uuid)
 RETURNING *;
 
 -- name: MoveToken :exec
@@ -297,7 +337,8 @@ SELECT t.id, t.campaign_id, t.scene_id, t.kind, t.character_id, t.controller_cha
        t.armor_class AS token_armor_class, t.effects AS token_effects,
        c.name AS character_name, COALESCE(c.details ->> 'portrait', '')::varchar AS character_portrait,
        cs.hp_current, cs.hp_max, cs.hp_temp, cs.armor_class, cs.effects, cs.exhaustion, cs.death_successes,
-       cs.death_failures, cs.concentrating_on
+       cs.death_failures, cs.concentrating_on,
+       dnd_vtt.character_players_at(t.campaign_id, COALESCE(t.character_id, t.controller_character_id))::uuid[] AS players_at
 FROM dnd_vtt.scene_token t
 LEFT JOIN dnd."character" c ON c.id = t.character_id
 LEFT JOIN dnd_vtt.character_state cs ON cs.campaign_id = t.campaign_id AND cs.character_id = t.character_id
@@ -439,6 +480,17 @@ WHERE cc.campaign_id = @campaign_id::uuid;
 -- Encounters (internal/tabletop/encounters.go). RecordKnownCombatants from a stream connecting runs
 -- outside the table lock; it only adds rows.
 
+-- name: PlayerFights :many
+-- The fights these characters are in (a token of theirs, or a summon they control): a player's fights on other
+-- scenes follow them.
+SELECT e.id AS encounter_id, e.scene_id, c.id AS combatant_id
+FROM dnd_vtt.encounter e
+JOIN dnd_vtt.combatant c ON c.encounter_id = e.id
+JOIN dnd_vtt.scene_token t ON t.id = c.token_id
+WHERE e.campaign_id = @campaign_id::uuid
+  AND COALESCE(t.character_id, t.controller_character_id) = ANY(@character_ids::uuid[])
+ORDER BY e.id, c.id;
+
 -- name: SceneEncounter :one
 -- No row: none is running there.
 SELECT * FROM dnd_vtt.encounter WHERE scene_id = @scene_id::uuid AND campaign_id = @campaign_id::uuid;
@@ -494,7 +546,7 @@ RETURNING *;
 UPDATE dnd_vtt.combatant
 SET initiative = sqlc.narg(initiative)::int, initiative_bonus = @initiative_bonus::int, roll = sqlc.narg(roll)::int,
     reaction_used = @reaction_used::bool, hidden_snapshot = sqlc.narg(hidden_snapshot)::jsonb,
-    updated_at = now(), updated_by = @by::uuid
+    moved_away = @moved_away::bool, updated_at = now(), updated_by = @by::uuid
 WHERE id = @id::uuid AND encounter_id = @encounter_id::uuid
 RETURNING *;
 
@@ -538,3 +590,125 @@ WHERE e.scene_id = @scene_id::uuid AND e.campaign_id = @campaign_id::uuid;
 -- name: EventAt :one
 -- The encounter.turned that turn.previous undoes, by the primary key's index.
 SELECT seq, type, payload FROM dnd_vtt.event WHERE campaign_id = @campaign_id::uuid AND seq = @seq::bigint;
+
+-- Areas (internal/tabletop/areas.go). cells are runs per row, [[y, x_from, x_to]], checked by the API.
+
+-- name: SceneAreas :many
+SELECT * FROM dnd_vtt.scene_area
+WHERE scene_id = @scene_id::uuid AND campaign_id = @campaign_id::uuid
+ORDER BY created_at, id;
+
+-- name: SceneArea :one
+SELECT * FROM dnd_vtt.scene_area WHERE id = @id::uuid AND campaign_id = @campaign_id::uuid;
+
+-- name: AddArea :one
+INSERT INTO dnd_vtt.scene_area (campaign_id, scene_id, kind, name, description, active, shown, difficult, cells,
+                                cell_count, caster_character_id, spell_name, created_by, updated_by)
+VALUES (@campaign_id::uuid, @scene_id::uuid, @kind::varchar, @name::varchar, sqlc.narg(description)::varchar,
+        @active::bool, @shown::bool, @difficult::bool, @cells::jsonb, @cell_count::int,
+        sqlc.narg(caster_character_id)::uuid, sqlc.narg(spell_name)::varchar, @by::uuid, @by::uuid)
+RETURNING *;
+
+-- name: UpdateArea :one
+-- The command merges into the current row first, so a null description means "the kind's".
+UPDATE dnd_vtt.scene_area
+SET name = @name::varchar, description = sqlc.narg(description)::varchar, active = @active::bool,
+    shown = @shown::bool, difficult = @difficult::bool, cells = @cells::jsonb, cell_count = @cell_count::int,
+    spell_name = sqlc.narg(spell_name)::varchar, updated_at = now(), updated_by = @by::uuid
+WHERE id = @id::uuid AND campaign_id = @campaign_id::uuid
+RETURNING *;
+
+-- name: RemoveArea :exec
+DELETE FROM dnd_vtt.scene_area WHERE id = @id::uuid AND campaign_id = @campaign_id::uuid;
+
+-- name: ArrivalArea :one
+-- The scene's arrival zone when it's on; no row: none.
+SELECT * FROM dnd_vtt.scene_area
+WHERE scene_id = @scene_id::uuid AND campaign_id = @campaign_id::uuid AND kind = 'arrival' AND active;
+
+-- name: SceneMeasures :many
+-- A scene's shared measures, with who drew them.
+SELECT m.user_id, m.measure, u.username
+FROM dnd_vtt.scene_measure m
+JOIN dnd."user" u ON u.id = m.user_id
+WHERE m.campaign_id = @campaign_id::uuid AND m.scene_id = @scene_id::uuid
+ORDER BY m.updated_at, m.user_id;
+
+-- name: UserName :one
+SELECT username FROM dnd."user" WHERE id = @id::uuid;
+
+-- name: MeasureScene :many
+-- Where the user's measure is: none, or its scene.
+SELECT scene_id FROM dnd_vtt.scene_measure WHERE campaign_id = @campaign_id::uuid AND user_id = @user_id::uuid;
+
+-- name: ShowMeasure :exec
+-- The user's one measure, here, replacing the one they had anywhere.
+INSERT INTO dnd_vtt.scene_measure (campaign_id, user_id, scene_id, measure, created_by, updated_by)
+VALUES (@campaign_id::uuid, @user_id::uuid, @scene_id::uuid, @measure::jsonb, @by::uuid, @by::uuid)
+ON CONFLICT (campaign_id, user_id) DO UPDATE
+SET scene_id = EXCLUDED.scene_id, measure = EXCLUDED.measure, updated_at = now(), updated_by = EXCLUDED.updated_by;
+
+-- name: ClearMeasure :many
+-- A user's measure, wherever it is: none, or the scene it was on.
+DELETE FROM dnd_vtt.scene_measure
+WHERE campaign_id = @campaign_id::uuid AND user_id = @user_id::uuid
+RETURNING scene_id;
+
+-- name: ClearMeasuresOffScene :many
+-- Everyone's measures not on the scene kept (null: all of them), as the table moves on.
+DELETE FROM dnd_vtt.scene_measure
+WHERE campaign_id = @campaign_id::uuid
+  AND (sqlc.narg(keep_scene_id)::uuid IS NULL OR scene_id <> sqlc.narg(keep_scene_id)::uuid)
+RETURNING user_id, scene_id;
+
+-- name: ClearMemberMeasureOffScene :many
+-- A member's measure unless it's on the scene they're going to (null: wherever it is).
+DELETE FROM dnd_vtt.scene_measure
+WHERE campaign_id = @campaign_id::uuid AND user_id = @user_id::uuid
+  AND (sqlc.narg(keep_scene_id)::uuid IS NULL OR scene_id <> sqlc.narg(keep_scene_id)::uuid)
+RETURNING user_id, scene_id;
+
+-- name: ClearScenesMeasures :many
+-- The measures on scenes being trashed.
+DELETE FROM dnd_vtt.scene_measure
+WHERE campaign_id = @campaign_id::uuid AND scene_id = ANY(@ids::uuid[])
+RETURNING user_id, scene_id;
+
+-- name: SavedMarkers :many
+SELECT * FROM dnd_vtt.saved_marker WHERE campaign_id = @campaign_id::uuid ORDER BY sort_order, created_at, id;
+
+-- name: SavedMarker :one
+SELECT * FROM dnd_vtt.saved_marker WHERE id = @id::uuid AND campaign_id = @campaign_id::uuid;
+
+-- name: SavedMarkerCampaign :one
+-- Whose it is, for the routes that name only the saved marker.
+SELECT campaign_id FROM dnd_vtt.saved_marker WHERE id = @id::uuid;
+
+-- name: AddSavedMarker :one
+-- Last in the list.
+INSERT INTO dnd_vtt.saved_marker (campaign_id, name, player_name, disposition, player_disposition, image_url, size_cells,
+                                  layer, seen_by, monster_id, hp_max, armor_class, sort_order, created_by, updated_by)
+VALUES (@campaign_id::uuid, @name::varchar, sqlc.narg(player_name)::varchar, @disposition::varchar,
+        sqlc.narg(player_disposition)::varchar, sqlc.narg(image_url)::varchar, @size_cells::float8, @layer::varchar,
+        @seen_by::varchar, sqlc.narg(monster_id)::uuid, sqlc.narg(hp_max)::int, sqlc.narg(armor_class)::int,
+        (SELECT COALESCE(MAX(sort_order) + 1, 0) FROM dnd_vtt.saved_marker WHERE campaign_id = @campaign_id::uuid),
+        @by::uuid, @by::uuid)
+RETURNING *;
+
+-- name: UpdateSavedMarker :one
+-- The route merges the request into the current row first.
+UPDATE dnd_vtt.saved_marker
+SET name = @name::varchar, player_name = sqlc.narg(player_name)::varchar, disposition = @disposition::varchar,
+    player_disposition = sqlc.narg(player_disposition)::varchar, image_url = sqlc.narg(image_url)::varchar,
+    size_cells = @size_cells::float8, layer = @layer::varchar, seen_by = @seen_by::varchar,
+    monster_id = sqlc.narg(monster_id)::uuid, hp_max = sqlc.narg(hp_max)::int, armor_class = sqlc.narg(armor_class)::int,
+    sort_order = @sort_order::int, updated_at = now(), updated_by = @by::uuid
+WHERE id = @id::uuid AND campaign_id = @campaign_id::uuid
+RETURNING *;
+
+-- name: RemoveSavedMarker :exec
+DELETE FROM dnd_vtt.saved_marker WHERE id = @id::uuid AND campaign_id = @campaign_id::uuid;
+
+-- name: MonsterExists :one
+-- A catalog monster a saved marker may link to, for its stat block.
+SELECT EXISTS (SELECT 1 FROM dnd.monster WHERE id = @id::uuid AND deleted_at IS NULL);

@@ -93,11 +93,11 @@ LIMIT 1;
 
 -- name: ClassForRules :one
 -- What the rules need to know about a class: its edition, UA, source, and whether the base edition
--- has a live class with the same slug (for other_edition: if_missing).
+-- has a live version of it (for other_edition: if_missing).
 SELECT k.dnd_version_year, k.is_unearthed_arcana, (k.deleted_at IS NOT NULL)::bool AS deleted, k.hit_die_size,
        s.slug AS source_slug,
-       EXISTS (SELECT 1 FROM dnd.dnd_class b WHERE b.slug = k.slug AND b.dnd_version_year = @base_edition::int
-               AND b.deleted_at IS NULL) AS base_has_slug
+       EXISTS (SELECT 1 FROM dnd.dnd_class b WHERE b.version_key = k.version_key AND b.dnd_version_year = @base_edition::int
+               AND b.deleted_at IS NULL) AS base_has_version
 FROM dnd.dnd_class k JOIN dnd.source s ON s.id = k.source_id
 WHERE k.id = @id;
 
@@ -116,16 +116,16 @@ FROM dnd.character_level l JOIN dnd.dnd_class k ON k.id = l.class_id
 WHERE l.character_id = @character_id AND l.level = 1;
 
 -- name: EntryForRules :one
--- One catalog entry as the content rules see it, and whether the base edition has a live entry with
--- its slug (other_edition: if_missing).
+-- One catalog entry as the content rules see it, and whether the base edition has a live version of
+-- it (other_edition: if_missing).
 SELECT e.name, e.dnd_version_year, e.is_unearthed_arcana, (e.deleted_at IS NOT NULL)::bool AS deleted,
        s.slug AS source_slug,
-       (base.slug IS NOT NULL)::bool AS base_has_slug
+       (base.version_key IS NOT NULL)::bool AS base_has_version
 FROM dnd.catalog_entry e
 JOIN dnd.source s ON s.id = e.source_id
-LEFT JOIN (SELECT DISTINCT b.category, b.slug FROM dnd.catalog_entry b
+LEFT JOIN (SELECT DISTINCT b.category, b.version_key FROM dnd.catalog_entry b
            WHERE b.dnd_version_year = @base_edition::int AND b.deleted_at IS NULL) base
-       ON base.category = e.category AND base.slug = e.slug
+       ON base.category = e.category AND base.version_key = e.version_key
 WHERE e.category = @category::text AND e.id = @id;
 
 -- name: CharacterPicks :many
@@ -133,7 +133,7 @@ WHERE e.category = @category::text AND e.id = @id;
 -- see it, for checking against a rule set.
 SELECT e.category, e.id AS ref_id, e.name, e.dnd_version_year, e.is_unearthed_arcana,
        (e.deleted_at IS NOT NULL)::bool AS deleted, s.slug AS source_slug,
-       (base.slug IS NOT NULL)::bool AS base_has_slug
+       (base.version_key IS NOT NULL)::bool AS base_has_version
 FROM (
     SELECT DISTINCT 'class'::text AS category, l.class_id AS ref_id FROM dnd.character_level l WHERE l.character_id = @character_id
     UNION SELECT 'subclass', c.subclass_id FROM dnd.character_choice c WHERE c.character_id = @character_id AND c.subclass_id IS NOT NULL
@@ -146,9 +146,9 @@ FROM (
 ) p
 JOIN dnd.catalog_entry e ON e.category = p.category AND e.id = p.ref_id
 JOIN dnd.source s ON s.id = e.source_id
-LEFT JOIN (SELECT DISTINCT b.category, b.slug FROM dnd.catalog_entry b
+LEFT JOIN (SELECT DISTINCT b.category, b.version_key FROM dnd.catalog_entry b
            WHERE b.dnd_version_year = @base_edition::int AND b.deleted_at IS NULL) base
-       ON base.category = e.category AND base.slug = e.slug
+       ON base.category = e.category AND base.version_key = e.version_key
 ORDER BY e.category, e.name;
 
 -- name: SubclassInfo :one
@@ -392,14 +392,14 @@ SELECT COALESCE((SELECT cc.approved_exceptions FROM dnd.campaign_character cc
 
 -- name: OptionEntries :many
 -- A category's live catalog entries as the content rules see them, with whether the base edition
--- has an entry with the same slug (other_edition: if_missing).
+-- has a version of it (other_edition: if_missing).
 SELECT e.id, e.name, e.slug, e.dnd_version_year, e.is_unearthed_arcana, s.slug AS source_slug,
-       (base.slug IS NOT NULL)::bool AS base_has_slug
+       (base.version_key IS NOT NULL)::bool AS base_has_version
 FROM dnd.catalog_entry e
 JOIN dnd.source s ON s.id = e.source_id
-LEFT JOIN (SELECT DISTINCT b.slug FROM dnd.catalog_entry b
+LEFT JOIN (SELECT DISTINCT b.version_key FROM dnd.catalog_entry b
            WHERE b.category = @category::text AND b.dnd_version_year = @base_edition::int AND b.deleted_at IS NULL) base
-       ON base.slug = e.slug
+       ON base.version_key = e.version_key
 WHERE e.category = @category::text AND e.deleted_at IS NULL
 ORDER BY e.name, e.dnd_version_year DESC, e.id;
 

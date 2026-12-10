@@ -85,6 +85,9 @@ type TokenView struct {
 	MonsterID *uuid.UUID `json:"monster_id,omitempty"`
 	// a character token's hit points (numbers for the DMs and its editors, a cue for others) and conditions
 	Health *Health `json:"health,omitempty"`
+	// none of its players is on its scene (away.go); DMs also get the scenes they're on
+	Away   bool        `json:"away,omitempty"`
+	AwayIn []uuid.UUID `json:"away_in,omitempty"`
 }
 
 // Viewer is who a copy of the table is built for. Current and Active change as the stream applies
@@ -96,10 +99,19 @@ type Viewer struct {
 	Active, Moved *uuid.UUID
 	// the campaign's live characters, and the ones the viewer may edit (access.EditableCharacters)
 	Known, Editable map[uuid.UUID]bool
+	// the DM's curtain is down, and lifted for the viewer (curtain.go); kept current by curtain.changed
+	Curtain, Lifted bool
 	// the table's settings: what players see of markers' health (kept current by table.updated)
 	Table TableSettings
 	// combatant_known for the viewer's scene, grown as combatants come into view
 	KnownCombatants map[uuid.UUID]bool
+	// Editable before the last SetCharacters, until the next Apply: what character.access_changed
+	// compares with
+	editableBefore map[uuid.UUID]bool
+	// players: the fights they play a combatant in (encounter -> their combatants, and its scene), followed
+	// from any scene (fights_elsewhere.go)
+	fights      map[uuid.UUID]map[uuid.UUID]bool
+	fightScenes map[uuid.UUID]uuid.UUID
 }
 
 // NewViewer builds a viewer from the table state and the campaign's characters.
@@ -117,6 +129,7 @@ func (v *Viewer) SetCharacters(rows []db.CampaignCharacterEditorsRow) {
 		facts[i] = access.CharacterFacts{ID: r.CharacterID, OwnerID: r.OwnerID, Editor: r.Editor}
 		v.Known[r.CharacterID] = true
 	}
+	v.editableBefore = v.Editable
 	v.Editable = access.EditableCharacters(v.UserID, facts)
 }
 
@@ -170,7 +183,7 @@ func (v *Viewer) Token(t TokenRecord) (TokenView, bool) {
 	out := TokenView{ID: t.ID, SceneID: t.SceneID, Kind: t.Kind, CharacterID: t.CharacterID,
 		ControllerCharacterID: t.ControllerCharacterID, Name: name, Number: t.Number, Disposition: t.Disposition,
 		ImageURL: image, X: t.X, Y: t.Y, SizeCells: t.SizeCells, Layer: t.Layer,
-		CanMove: v.Campaign.CanMoveToken(accessToken(t), v.Editable)}
+		CanMove: v.Campaign.CanMoveToken(accessToken(t), v.Editable), Away: isAway(t.PlayersAt, t.SceneID)}
 	if t.SeenBy != "" && t.SeenBy != access.SeenByEveryone {
 		seenBy := t.SeenBy
 		out.SeenBy = &seenBy
@@ -181,6 +194,9 @@ func (v *Viewer) Token(t TokenRecord) (TokenView, bool) {
 	}
 	if v.DM() {
 		out.PlayerName, out.PlayerDisposition, out.MonsterID = t.PlayerName, t.PlayerDisposition, t.MonsterID
+		if out.Away {
+			out.AwayIn = t.PlayersAt
+		}
 		return out, true
 	}
 	if t.PlayerName != nil {
@@ -217,6 +233,8 @@ const (
 	Continue StreamAction = iota
 	// the viewer's role changed: send `reload` and close, so they load the state as their new role
 	ReloadAndClose
+	// the viewer's side of the curtain changed: send `reload` and close, so they load what they see now
+	ReloadForCurtain
 	// the viewer left, or the campaign is gone
 	Close
 )
@@ -251,6 +269,9 @@ func (v *Viewer) Apply(e Event) ([]Outgoing, StreamAction) {
 			ActorID: e.ActorID, CreatedAt: httpx.Timestamp(e.CreatedAt), Payload: payload}}}
 	}
 	raw := json.RawMessage(e.Payload)
+	// only for the event the facts were reloaded for
+	editableBefore := v.editableBefore
+	v.editableBefore = nil
 
 	// events that move the viewer, or end the stream, before any filtering
 	switch e.Type {
@@ -261,12 +282,18 @@ func (v *Viewer) Apply(e Event) ([]Outgoing, StreamAction) {
 		if v.DM() {
 			return out(e.Type, raw), Continue
 		}
+		if v.Curtained() {
+			return nil, Continue // they load the scene they're on when it lifts
+		}
 		return out(e.Type, activatedPayload{SceneID: v.Current()}), Continue
 	case MemberMoved:
 		var p memberMovedPayload
 		_ = json.Unmarshal(e.Payload, &p)
 		if p.UserID == v.UserID {
 			v.Moved = p.SceneID
+			if v.Curtained() {
+				return nil, Continue
+			}
 			return out(e.Type, memberMovedPayload{UserID: p.UserID, SceneID: v.Current()}), Continue
 		}
 		if v.DM() {
@@ -289,15 +316,28 @@ func (v *Viewer) Apply(e Event) ([]Outgoing, StreamAction) {
 		return out(e.Type, raw), Continue
 	case CampaignDeleted:
 		return out(e.Type, raw), Close
+	case CurtainChanged:
+		changed := v.applyCurtain(e)
+		if v.DM() {
+			return out(e.Type, raw), Continue
+		}
+		if changed {
+			return nil, ReloadForCurtain
+		}
+		return nil, Continue
 	}
 
 	if e.Audience == AudienceDMs && !v.DM() {
 		return nil, Continue
 	}
-	// a scene's events go to players on that scene; DMs get every scene's, their tabs pick
+	following := isEncounterEvent(e.Type) && v.followsFight(e)
+	if v.Curtained() && !v.passesCurtain(e) {
+		return nil, v.curtainedAccessChanged(e, editableBefore)
+	}
+	// a scene's events go to players on that scene, and its fight's to those in it; DMs get every scene's
 	if e.SceneID != nil && !v.DM() {
 		current := v.Current()
-		if current == nil || *current != *e.SceneID {
+		if (current == nil || *current != *e.SceneID) && !following {
 			return nil, Continue
 		}
 	}
@@ -385,32 +425,25 @@ func (v *Viewer) Apply(e Event) ([]Outgoing, StreamAction) {
 		v.Table = p.Settings
 		return out(e.Type, raw), Continue
 	case CharacterAccessChanged:
-		// the stream reloaded v's facts (NeedsCharacters); tell a player the new can_move of the
-		// character's tokens on their scene. DMs already move everything
+		// the stream reloaded v's facts (NeedsCharacters). DMs already see and move everything
 		var p accessPayload
 		if v.DM() || json.Unmarshal(e.Payload, &p) != nil {
 			return nil, Continue
 		}
-		current := v.Current()
-		changes := []canMoveChange{}
-		for _, tok := range p.Tokens {
-			if current == nil || tok.SceneID != *current {
-				continue
-			}
-			at := access.Token{ID: tok.ID, Layer: tok.Layer, SeenBy: tok.SeenBy}
-			if tok.IsCharacter {
-				at.CharacterID = &p.CharacterID
-			} else {
-				at.ControllerCharacterID = &p.CharacterID
-			}
-			if v.Campaign.TokenVisible(at, v.Editable) {
-				changes = append(changes, canMoveChange{TokenID: tok.ID, CanMove: v.Campaign.CanMoveToken(at, v.Editable)})
-			}
+		if editableBefore == nil {
+			editableBefore = v.Editable // the reload failed: nothing changed for this stream
 		}
-		if len(changes) == 0 {
-			return nil, Continue
+		return v.accessChanged(e, p, editableBefore), Continue
+	case TokenAway:
+		if payload, ok := v.awayEvent(e); ok {
+			return out(e.Type, payload), Continue
 		}
-		return out(TokenCanMove, map[string]any{"tokens": changes}), Continue
+		return nil, Continue
+	case AreaAdded, AreaUpdated, AreaRemoved:
+		if typ, payload, ok := v.areaEvent(e); ok {
+			return out(typ, payload), Continue
+		}
+		return nil, Continue
 	case EncounterStarted, EncounterUpdated, EncounterTurned, EncounterEnded:
 		if payload, ok := v.encounterEvent(e); ok {
 			return out(e.Type, payload), Continue
@@ -420,9 +453,56 @@ func (v *Viewer) Apply(e Event) ([]Outgoing, StreamAction) {
 	return out(e.Type, raw), Continue
 }
 
-// Live: false for a scene they aren't on, or a DMs-only message.
+// accessChanged: the character's tokens on the viewer's scene after who plays it changed. A hidden one
+// they now play arrives (token.added), one they no longer see goes (token.removed), and the rest get
+// their new can_move. Only the last message carries the seq, since the client skips a seq it has seen.
+func (v *Viewer) accessChanged(e Event, p accessPayload, editableBefore map[uuid.UUID]bool) []Outgoing {
+	current := v.Current()
+	if current == nil {
+		return nil
+	}
+	var outs []Outgoing
+	send := func(typ string, payload any) {
+		outs = append(outs, Outgoing{Type: typ, Data: EventView{Type: typ, SceneID: current, ActorID: e.ActorID,
+			CreatedAt: httpx.Timestamp(e.CreatedAt), Payload: payload}})
+	}
+	changes := []canMoveChange{}
+	for _, tok := range p.Tokens {
+		if tok.SceneID != *current {
+			continue
+		}
+		at := access.Token{ID: tok.ID, Layer: tok.Layer, SeenBy: tok.SeenBy}
+		if tok.IsCharacter {
+			at.CharacterID = &p.CharacterID
+		} else {
+			at.ControllerCharacterID = &p.CharacterID
+		}
+		was, now := v.Campaign.TokenVisible(at, editableBefore), v.Campaign.TokenVisible(at, v.Editable)
+		switch {
+		case now && !was && tok.Record != nil:
+			if view, ok := v.Token(*tok.Record); ok {
+				send(TokenAdded, map[string]any{"token": view})
+			}
+		case now:
+			changes = append(changes, canMoveChange{TokenID: tok.ID, CanMove: v.Campaign.CanMoveToken(at, v.Editable)})
+		case was:
+			send(TokenRemoved, map[string]any{"token_id": tok.ID})
+		}
+	}
+	if len(changes) > 0 {
+		send(TokenCanMove, map[string]any{"tokens": changes})
+	}
+	if len(outs) > 0 {
+		last := &outs[len(outs)-1]
+		last.Seq, last.Data.Seq = e.Seq, e.Seq
+	}
+	return outs
+}
+
+// Live: false for a scene they aren't on, a DMs-only message, or anything behind the curtain (all live
+// messages are a scene's: pings, a combatant down).
 func (v *Viewer) Live(e Event) (Outgoing, bool) {
-	if e.Audience == AudienceDMs && !v.DM() {
+	if v.Curtained() || (e.Audience == AudienceDMs && !v.DM()) {
 		return Outgoing{}, false
 	}
 	if e.SceneID != nil && !v.DM() {

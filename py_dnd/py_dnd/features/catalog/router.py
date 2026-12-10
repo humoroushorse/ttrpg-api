@@ -2,8 +2,9 @@
 
 Each entity gets the same routes spells have:
 
-    GET    /query                   list: ?filter= ?sort= (AG Grid models), ?fields=, ?name=
+    GET    /query                   list: ?filter= ?sort= (AG Grid models), ?fields=, ?name=, ?versions_of=
     GET    /{id}                    one entry
+    GET    /versions/{slug}         the version to show (?source=, ?edition=) and every version of it
     GET    /{source_slug}/{slug}    one entry by its URL key (phb_2024/blinded)
     POST   ""                       create
     PUT    /{id}                    replace
@@ -21,7 +22,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from loguru import logger
 from pydantic import BaseModel
-from sqlalchemy import ColumnElement
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -30,6 +31,8 @@ from py_dnd.features.auth.schemas import AuthUserToken
 from py_dnd.features.auth.service import UserAuth, UserAuthOptional
 from py_dnd.features.catalog.repository import CatalogRepository
 from py_dnd.features.catalog.schemas import CatalogQuery, patch_model
+from py_dnd.features.catalog.versions import same_entry
+from py_dnd.features.catalog.versions_route import add_versions_route
 from py_dnd.features.core.unit_of_work import sqlalchemy_uow
 from py_dnd.features.sources.models import Source
 from py_dnd.features.sources.service import find_source_for_row
@@ -84,9 +87,20 @@ def shared_grid_columns(model: type[Any]) -> dict[str, GridColumn]:
     def by_source_slug(slugs: list[Any]) -> ColumnElement[bool]:
         return model.source.has(Source.slug.in_([str(s) for s in slugs]))  # type: ignore[no-any-return]
 
-    # the source's slug (phb_2024); sorting by source needs a join, so not yet
-    columns["source"] = GridColumn(model.source_id, ColumnKind.SET, sortable=False, set_condition=by_source_slug)
+    # filtered by the source's slug (phb_2024); sorted as the lists show it, "PHB 2014" before "PHB 2024"
+    columns["source"] = GridColumn(
+        model.source_id, ColumnKind.SET, set_condition=by_source_slug, sort_expression=source_sort(model)
+    )
     return columns
+
+
+def source_sort(model: type[Any]) -> ColumnElement[Any]:
+    """The entry's source as the lists show it, for sorting: its short name, then its edition."""
+    return (
+        select(func.concat(Source.name_short, " ", model.dnd_version_year))
+        .where(Source.id == model.source_id)
+        .scalar_subquery()
+    )
 
 
 def _log_user(current_user: AuthUserToken | None) -> dict[str, str]:
@@ -146,15 +160,16 @@ def catalog_router(spec: CatalogSpec) -> APIRouter:  # pylint: disable=too-many-
         try:
             filters = params.model_dump(exclude_none=True, exclude={"limit", "offset"})
             with logger.contextualize(user=_log_user(current_user), filters=filters, log_threads=True):
+                versions_of = [same_entry(model, params.versions_of)] if params.versions_of else []
                 async with sqlalchemy_uow(db, None) as uow:
                     entities, total = await spec.repository(uow.db_session).query(
-                        params=filters,
+                        params={k: v for k, v in filters.items() if k != "versions_of"},
                         offset=params.offset,
                         limit=params.limit,
                         # the defaults after the client's sort keep pages stable
                         order_by=(*grid_query_.order_by, model.name, model.dnd_version_year.desc(), model.id),
                         fields=fields,
-                        where=grid_query_.where,
+                        where=[*grid_query_.where, *versions_of],
                     )
                 return GenericListResponse[partial](  # type: ignore[valid-type]
                     entities=entities,
@@ -187,6 +202,8 @@ def catalog_router(spec: CatalogSpec) -> APIRouter:  # pylint: disable=too-many-
             raise
         except Exception as e:
             raise _internal_error(e) from e
+
+    add_versions_route(router, label, model, schema)
 
     @router.get(
         "/{source_slug}/{slug}",

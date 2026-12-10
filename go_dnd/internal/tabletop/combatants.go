@@ -397,7 +397,7 @@ func (c *command) updateCombatant() ([]Event, error) {
 	tok := f.tokens[f.combatants[i].TokenID]
 	dm := c.who.Can(access.RunFights)
 	if !dm {
-		for _, key := range []string{"initiative", "initiative_bonus", "before_combatant_id"} {
+		for _, key := range []string{"initiative", "initiative_bonus", "before_combatant_id", "moved_away"} {
 			if c.f.has(key) {
 				return nil, httpx.Forbidden("only the campaign's DMs change %s", key)
 			}
@@ -410,7 +410,15 @@ func (c *command) updateCombatant() ([]Event, error) {
 	if _, err := c.f.decode("reaction_used", &cb.ReactionUsed, false); err != nil {
 		return nil, err
 	}
+	wasAway := cb.MovedAway
+	if _, err := c.f.decode("moved_away", &cb.MovedAway, false); err != nil {
+		return nil, err
+	}
 	rerank := false
+	if wasAway && !cb.MovedAway {
+		backFromAway(cb)
+		rerank = true
+	}
 	if c.f.has("initiative") {
 		var total *int32
 		if _, err := c.f.decode("initiative", &total, true); err != nil {

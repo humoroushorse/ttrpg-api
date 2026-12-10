@@ -57,24 +57,30 @@ func fits(s db.DndVttScene, x, y, size float64) error {
 	return finite("y", y, 0, float64(s.HeightCells)-size)
 }
 
-func (c *command) move() (Event, error) {
+func (c *command) move() ([]Event, error) {
 	t, err := c.token()
 	if err != nil {
-		return Event{}, err
+		return nil, err
 	}
 	at := tokenAccess(t)
 	if err := c.who.RequireMoveToken(at, c.viewer.Editable); err != nil {
-		return Event{}, err
+		return nil, err
 	}
 	x, y := t.X, t.Y
 	if err := c.position(t.SizeCells, true, &x, &y); err != nil {
-		return Event{}, err
+		return nil, err
 	}
 	if err := c.q.MoveToken(c.ctx, db.MoveTokenParams{ID: t.ID, CampaignID: t.CampaignID, X: x, Y: y, By: c.userID}); err != nil {
-		return Event{}, err
+		return nil, err
 	}
-	return c.event(draft{typ: TokenMoved, audience: tokenAudience(at),
+	// first: the answer's seq is the move's, which the mover's stream gets (a trap's notice is the DMs')
+	entered, err := c.trapsEntered(t.ID, &[3]float64{t.X, t.Y, t.SizeCells}, x, y, t.SizeCells)
+	if err != nil {
+		return nil, err
+	}
+	e, err := c.event(draft{typ: TokenMoved, audience: tokenAudience(at),
 		payload: movePayload{TokenID: t.ID, X: x, Y: y, Sight: sightOf(at)}})
+	return append(entered, e), err
 }
 
 // tokenFields are the fields token.add and token.update share, applied to base.
@@ -167,34 +173,34 @@ func (c *command) tokenFields(base tokenFields, create bool) (tokenFields, map[s
 	return in, present, nil
 }
 
-func (c *command) add() (Event, error) {
+func (c *command) add() ([]Event, error) {
 	in := tokenFields{UpdateTokenParams: db.UpdateTokenParams{SizeCells: 1, Layer: access.LayerTokens}}
 	if present, err := c.f.decode("kind", &in.kind, false); err != nil || !present {
-		return Event{}, firstErr(err, httpx.Unprocessable("kind: field required"))
+		return nil, firstErr(err, httpx.Unprocessable("kind: field required"))
 	}
 	if err := oneOf("kind", in.kind, "character", "marker"); err != nil {
-		return Event{}, err
+		return nil, err
 	}
 	if _, err := c.f.decode("character_id", &in.characterID, true); err != nil {
-		return Event{}, err
+		return nil, err
 	}
 	dm := c.who.Can(access.PlaceTokens)
 	if !dm {
 		if err := c.playerAdd(in); err != nil {
-			return Event{}, err
+			return nil, err
 		}
 	}
 	switch {
 	case in.kind == "character" && in.characterID == nil:
-		return Event{}, httpx.Unprocessable("character_id: field required for a character token")
+		return nil, httpx.Unprocessable("character_id: field required for a character token")
 	case in.kind == "character" && !c.viewer.Known[*in.characterID]:
-		return Event{}, httpx.Unprocessable("character_id: not a character in this campaign")
+		return nil, httpx.Unprocessable("character_id: not a character in this campaign")
 	case in.kind == "marker" && in.characterID != nil:
-		return Event{}, httpx.Unprocessable("character_id: a marker isn't a character (give a copy its own marker)")
+		return nil, httpx.Unprocessable("character_id: a marker isn't a character (give a copy its own marker)")
 	}
 	in, present, err := c.tokenFields(in, true)
 	if err != nil {
-		return Event{}, err
+		return nil, err
 	}
 	if !present["disposition"] {
 		in.Disposition = "neutral"
@@ -211,17 +217,17 @@ func (c *command) add() (Event, error) {
 	if hiddenByDefault && !present["number"] {
 		n, err := c.q.NextTokenNumber(c.ctx, db.NextTokenNumberParams{SceneID: c.scene.ID, CampaignID: c.scene.CampaignID})
 		if err != nil {
-			return Event{}, err
+			return nil, err
 		}
 		in.Number = &n
 	}
 	var x, y float64
 	if err := c.position(in.SizeCells, true, &x, &y); err != nil {
-		return Event{}, err
+		return nil, err
 	}
 	if !dm {
 		if err := c.playerSpot(in, x, y); err != nil {
-			return Event{}, err
+			return nil, err
 		}
 	}
 	row, err := c.q.AddToken(c.ctx, db.AddTokenParams{CampaignID: c.scene.CampaignID, SceneID: c.scene.ID, Kind: in.kind,
@@ -229,16 +235,21 @@ func (c *command) add() (Event, error) {
 		PlayerName: in.PlayerName, Number: in.Number, Disposition: in.Disposition, PlayerDisposition: in.PlayerDisposition,
 		ImageUrl: in.ImageUrl, X: x, Y: y, SizeCells: in.SizeCells, Layer: in.Layer, By: c.userID})
 	if err != nil {
-		return Event{}, err
+		return nil, err
 	}
 	rec, err := c.record(row.ID)
 	if err != nil {
-		return Event{}, err
+		return nil, err
 	}
 	if view, ok := c.viewer.Token(rec); ok {
 		c.answer = &view
 	}
-	return c.event(draft{typ: TokenAdded, audience: tokenAudience(accessToken(rec)), payload: tokenPayload{Token: rec}})
+	e, err := c.event(draft{typ: TokenAdded, audience: tokenAudience(accessToken(rec)), payload: tokenPayload{Token: rec}})
+	if err != nil {
+		return nil, err
+	}
+	entered, err := c.trapsEntered(rec.ID, nil, x, y, in.SizeCells)
+	return append([]Event{e}, entered...), err
 }
 
 func (c *command) update() ([]Event, error) {
@@ -359,9 +370,17 @@ func (c *command) playerAdd(in tokenFields) error {
 // one; a summon anywhere, up to the table's cap per character.
 func (c *command) playerSpot(in tokenFields, x, y float64) error {
 	if in.kind == "character" {
-		z := parseSettings(c.scene.Settings).ArrivalZone
-		inside := z == nil || (x >= float64(z.X) && y >= float64(z.Y) &&
-			x+in.SizeCells <= float64(z.X+z.Width) && y+in.SizeCells <= float64(z.Y+z.Height))
+		zone, err := arrivalZone(c.ctx, c.q, c.scene)
+		if err != nil {
+			return err
+		}
+		inside := zone == nil
+		if !inside {
+			inside = true
+			for _, cell := range footprint(x, y, in.SizeCells) {
+				inside = inside && covers(zone, [][2]int32{cell})
+			}
+		}
 		if !inside {
 			return httpx.Unprocessable("place your character in the scene's arrival zone")
 		}

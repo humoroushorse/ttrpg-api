@@ -146,7 +146,7 @@ func (c *command) monster(id uuid.UUID, srdOnly bool) (db.MonsterToPlaceRow, err
 		return db.MonsterToPlaceRow{}, httpx.Unprocessable("monster_id: only monsters in the System Reference Document go on the map")
 	}
 	ok, why := ruleSet.Allows(rules.Entry{Category: "monster", Year: int(m.DndVersionYear), UnearthedArcana: m.IsUnearthedArcana,
-		SourceSlug: m.SourceSlug, BaseEditionHasIt: m.BaseHasSlug})
+		SourceSlug: m.SourceSlug, BaseEditionHasIt: m.BaseHasVersion})
 	if !ok {
 		return db.MonsterToPlaceRow{}, httpx.Unprocessable("monster_id: the campaign's rules don't allow %s: %s", m.Name, why)
 	}
