@@ -94,7 +94,8 @@ func (h *CharacterRoutes) options(r *http.Request, id uuid.UUID, kind string, p 
 			return optionsResponse{}, httpx.Unprocessable("slot: %s is answered by %s, not %s", *p.Slot, strings.Join(point.Kinds, " or "), kind)
 		}
 	}
-	filtersOff := p.Filters != nil && *p.Filters == api.ReadCharacterOptionsParamsFiltersOff
+	// by its value: the generated constant's name changes with the spec's other enums
+	filtersOff := p.Filters != nil && string(*p.Filters) == "off"
 	if filtersOff && st.from == "campaign" {
 		return optionsResponse{}, httpx.Unprocessable("filters: a campaign's rules are limits; they can't be switched off")
 	}

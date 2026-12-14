@@ -46,6 +46,10 @@ type CharacterStats struct {
 	PassivePerception int    `json:"passive_perception"`
 	Initiative        int    `json:"initiative"`
 	Size              string `json:"size"`
+	// spell slots per level (index 0 is level 1), and a warlock's pact slots and their level; none for a non-caster
+	Slots         []int `json:"slots,omitempty"`
+	PactSlots     int   `json:"pact_slots,omitempty"`
+	PactSlotLevel int   `json:"pact_slot_level,omitempty"`
 }
 
 // StatsFunc computes a character's sheet numbers. The caller has checked access.
@@ -63,6 +67,9 @@ type PlayState struct {
 	DeathSuccesses  int16    `json:"death_successes"`
 	DeathFailures   int16    `json:"death_failures"`
 	ConcentratingOn *string  `json:"concentrating_on"`
+	// spell slots used per level (index 0 is level 1), and pact slots; a character's only
+	SlotsUsed     []int16 `json:"slots_used,omitempty"`
+	PactSlotsUsed int16   `json:"pact_slots_used,omitempty"`
 }
 
 func emptyPlay() PlayState { return PlayState{Effects: []Effect{}} }
@@ -113,6 +120,9 @@ type Health struct {
 	Exhaustion      int16       `json:"exhaustion"`
 	DeathSaves      *DeathSaves `json:"death_saves,omitempty"`
 	ConcentratingOn *string     `json:"concentrating_on,omitempty"`
+	// spell slots used: for whoever sees its hit points in numbers
+	SlotsUsed     []int16 `json:"slots_used,omitempty"`
+	PactSlotsUsed *int16  `json:"pact_slots_used,omitempty"`
 }
 
 // sight is what a viewer may see of one token's play state.
@@ -140,6 +150,8 @@ func (p PlayState) view(s sight) Health {
 		if h.Cue == CueDown {
 			h.DeathSaves = &DeathSaves{Successes: p.DeathSuccesses, Failures: p.DeathFailures}
 		}
+		pact := p.PactSlotsUsed
+		h.SlotsUsed, h.PactSlotsUsed = p.SlotsUsed, &pact
 	} else if s.locked && p.Max != nil {
 		h.Cue = CueHidden
 	}
@@ -180,14 +192,24 @@ func loadPlayState(ctx context.Context, q *db.Queries, campaignID, characterID u
 	}
 	return PlayState{Current: row.HpCurrent, Max: row.HpMax, Temp: row.HpTemp, ArmorClass: row.ArmorClass,
 		Effects: parseEffects(row.Effects), Exhaustion: row.Exhaustion, DeathSuccesses: row.DeathSuccesses,
-		DeathFailures: row.DeathFailures, ConcentratingOn: row.ConcentratingOn}, nil
+		DeathFailures: row.DeathFailures, ConcentratingOn: row.ConcentratingOn, SlotsUsed: row.SlotsUsed,
+		PactSlotsUsed: row.PactSlotsUsed}, nil
 }
 
 func saveCharacterPlay(ctx context.Context, q *db.Queries, campaignID, characterID, by uuid.UUID, p PlayState) error {
 	return q.SaveCharacterState(ctx, db.SaveCharacterStateParams{CampaignID: campaignID, CharacterID: characterID,
 		HpCurrent: p.Current, HpMax: p.Max, HpTemp: p.Temp, ArmorClass: p.ArmorClass, Effects: effectsJSON(p.Effects),
 		Exhaustion: p.Exhaustion, DeathSuccesses: p.DeathSuccesses, DeathFailures: p.DeathFailures,
-		ConcentratingOn: p.ConcentratingOn, By: by})
+		ConcentratingOn: p.ConcentratingOn, SlotsUsed: slotsOrNone(p.SlotsUsed), PactSlotsUsed: p.PactSlotsUsed,
+		By: by})
+}
+
+// slotsOrNone: the column is NOT NULL, so none used is an empty array.
+func slotsOrNone(used []int16) []int16 {
+	if used == nil {
+		return []int16{}
+	}
+	return used
 }
 
 // markerPlay is a marker token's play state, from its columns.

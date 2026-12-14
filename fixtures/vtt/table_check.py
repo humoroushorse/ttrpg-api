@@ -9,7 +9,7 @@ each step checks what every one of them was sent (and wasn't), not just the HTTP
 Both instances need the same NATS and database. It creates the campaign "Table check <time>", three
 characters and some scenes, and deletes the campaign at the end. The fight is in encounters_check.py, monsters
 in monsters_check.py, who sees a token in seen_by_check.py, group moves in group_move_check.py, the curtain in
-curtain_check.py, away tokens in away_check.py, areas in areas_check.py, shared measures in measures_check.py, saved markers in saved_markers_check.py, and what
+curtain_check.py, away tokens in away_check.py, areas in areas_check.py, cast areas in casts_check.py, casting and active spells in spells_check.py, actions and movement on a turn in turn_check.py, summons in summons_check.py, shared measures in measures_check.py, saved markers in saved_markers_check.py, copy scene in copy_check.py, scene links in links_check.py and links_go_check.py, player view in player_view_check.py, and what
 they share in checklib.py.
 """
 
@@ -23,6 +23,14 @@ import checklib
 from checklib import Stream, User, expect, got, not_got, status, typed
 import away_check
 from areas_check import check_areas
+from casts_check import check_casts
+from spells_check import check_spells
+from turn_check import check_turns
+from summons_check import check_summons
+from copy_check import check_copy
+from links_check import check_links
+from links_go_check import check_links_go
+from player_view_check import check_player_view
 from curtain_check import check_curtain
 from encounters_check import SECRETS, check_encounters
 from group_move_check import check_group_moves
@@ -261,14 +269,24 @@ def main():
     check_seen_by({'vtt': vtt, 'scene_id': vid}, dm, p2, p1, s_dm, s_p2, s_p1, ezmerelda, ismark, members, command)
     check_group_moves({'vtt': vtt, 'scene_id': vid}, dm, p2, p1, s_dm, s_p2, s_p1, ezmerelda, command)
     check_areas({'vtt': vtt, 'scene_id': vid, 'crypt_id': crypt['id']}, dm, p2, p1, s_dm, s_p2, ezmerelda, ismark, command)
+    check_casts({'vtt': vtt, 'scene_id': vid}, dm, p2, p1, s_dm, s_p2, ezmerelda, command)
+    check_spells({'vtt': vtt, 'scene_id': vid, 'campaign_id': cid}, dm, p2, p1, s_dm, s_p2, s_p1, command, out)
+    check_turns({'vtt': vtt, 'scene_id': vid, 'campaign_id': cid}, dm, p2, s_dm, s_p2, command)
+    check_summons({'vtt': vtt, 'scene_id': vid}, dm, p2, out, s_dm, ezmerelda, ismark, command)
     check_measures({'vtt': vtt, 'scene_id': vid}, dm, p2, p1, s_dm, s_p2, s_p1, members, command)
     check_saved_markers({'vtt': vtt, 'scene_id': vid}, dm, p2, s_dm, s_p2, command)
+    check_copy({'vtt': vtt, 'campaign_id': cid}, dm, p2, out, s_dm, s_p2, ezmerelda, command)
+    check_links({'vtt': vtt, 'scene_id': vid}, dm, p2, s_dm, s_p2, command)
+    check_player_view({'vtt': vtt, 'scene_id': vid, 'campaign_id': cid, 'crypt_id': crypt['id'], 'ezmerelda': ezmerelda},
+                      dm, p2, members, command)
+    check_links_go({'vtt': vtt, 'scene_id': vid, 'ezmerelda': ezmerelda}, dm, p2, s_dm, s_p2, members, command)
     s_p2, s_p1 = check_curtain({'vtt': vtt, 'scene_id': vid, 'campaign_id': cid, 'ismark': ismark}, dm, p2, p1, s_dm, s_p2, s_p1,
                                ezmerelda, members, command)
 
     print('who places tokens: arrival and summons')
     expect('the table starts DM-placed, no player summons', p2.call('GET', f'{vtt}/state')[1].get('settings'),
-           {'arrival': 'dm', 'summons': 'dms', 'summons_per_character': 8, 'marker_health': 'cue', 'spell_areas': 'dms'})
+           {'arrival': 'dm', 'summons': 'dms', 'summons_per_character': 8, 'marker_health': 'cue', 'spell_areas': 'dms',
+            'cast_without_slot': 'players'})
     status(p2, 'PATCH', f'{vtt}/settings', 403, 'changes the table\'s settings', {'arrival': 'players'})
     status(dm, 'PATCH', f'/vtt/scenes/{vid}', 422, 'sets an arrival zone the old way', {'settings': {'arrival_zone': None}})
     command(dm, 200, 'gives the village a 2 × 2 arrival zone', scene_id=vid, type='area.add', area_kind='arrival',
@@ -406,8 +424,9 @@ def main():
     expect('their stream ends', s_p2.ended(), True)
 
     print('what the players never received, on any stream opened as a player')
-    # ttrpg_user2's stream while they were a DM may see everything; every other player stream may not
-    as_player = [s for s in Stream.opened if s.user.name != 'ttrpg_dm' and s is not dm_stream_of_p2]
+    # ttrpg_user2's stream while they were a DM may see everything; every other player stream may not, nor a DM's
+    # player view
+    as_player = [s for s in Stream.opened if (s.user.name != 'ttrpg_dm' or s.as_player) and s is not dm_stream_of_p2]
     expect('player streams that were sent tokens at all (so the next check means something)',
            sum('token.added' in s.everything() for s in as_player) >= 2, True)
     secrets = ('Vampire Spawn', 'Ambush', 'Skeleton', 'previous_scene_id', 'player_name', 'player_disposition', *SECRETS,

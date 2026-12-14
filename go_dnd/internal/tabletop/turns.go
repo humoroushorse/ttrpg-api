@@ -87,6 +87,16 @@ func (c *command) nextTurnCommand() ([]Event, error) {
 		return nil, err
 	}
 	events = append(events, saved...)
+	// spells whose time ran out, then those starting to count down (the fight beginning, a caster joining it)
+	expired, err := c.expireSpells(f, step)
+	if err != nil {
+		return nil, err
+	}
+	started, err := c.startSpellClocks(f, to)
+	if err != nil {
+		return nil, err
+	}
+	events = append(append(events, expired...), started...)
 	p := turnedPayload{EncounterID: f.encounter.ID, Round: to.Round, CombatantID: to.CombatantID, Sort: to.Sort,
 		From:  turnFrom{Round: from.Round, CombatantID: from.CombatantID, Sort: from.Sort, Seq: f.encounter.TurnSeq},
 		Ended: ended, Concentration: concentration}
@@ -97,6 +107,24 @@ func (c *command) nextTurnCommand() ([]Event, error) {
 		}
 		p.ReactionCleared = to.CombatantID
 	}
+	cleared, wrote, err := c.startTurn(f, f.index(*to.CombatantID))
+	if err != nil {
+		return nil, err
+	}
+	p.TurnCleared = cleared
+	if wrote {
+		e, err := c.encounterEvent(EncounterUpdated, c.updatedPayload(f, []uuid.UUID{*to.CombatantID}, false))
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, e)
+	}
+	// a spell with no duration was for the turn just gone
+	gone, err := c.dropTurnAreas()
+	if err != nil {
+		return nil, err
+	}
+	events = append(events, gone...)
 	turned, err := c.encounterEvent(EncounterTurned, p)
 	if err != nil {
 		return nil, err
@@ -170,11 +198,15 @@ func (c *command) endDue(s turnStep) ([]endedEffect, []endedConcentration, []Eve
 		if err != nil {
 			return nil, nil, nil, err
 		}
+		spells, err := c.endConcentrationSpells(caster, nil)
+		if err != nil {
+			return nil, nil, nil, err
+		}
 		held, err := c.endConcentration(caster, "")
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		events = append(events, held...)
+		events = append(append(events, spells...), held...)
 		ev, err := c.setConcentration(caster, nil)
 		if err != nil {
 			return nil, nil, nil, err
@@ -264,6 +296,15 @@ func (c *command) previousTurnCommand() ([]Event, error) {
 				}
 				p.ReactionRestored = id
 			}
+		}
+		if back, err := c.restoreTurn(f, step.TurnCleared); err != nil {
+			return nil, err
+		} else if back {
+			e, err := c.encounterEvent(EncounterUpdated, c.updatedPayload(f, []uuid.UUID{step.TurnCleared.CombatantID}, false))
+			if err != nil {
+				return nil, err
+			}
+			events = append(events, e)
 		}
 		restored, err := c.restoreEffects(step.Ended, step.Concentration)
 		if err != nil {

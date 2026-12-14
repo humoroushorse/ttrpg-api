@@ -6,8 +6,10 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from loguru import logger
-from sqlalchemy import exists
+from sqlalchemy import Boolean, cast, exists
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.types import Text
 
 from py_dnd.database.db import (
     AsyncMasterSessionDependency,
@@ -127,6 +129,7 @@ SPELL_GRID_COLUMNS = {
                 "are_materials_consumed",
                 "is_concentration",
                 "has_saving_throw",
+                "has_summon",
             ),
             ColumnKind.SET: ("school", "damage_type", "difficulty_class_type"),
         },
@@ -137,6 +140,15 @@ SPELL_GRID_COLUMNS = {
         ColumnKind.SET,
         set_condition=lambda slugs: Spell.source.has(Source.slug.in_([str(s) for s in slugs])),
         sort_expression=source_sort(Spell),
+    ),
+    # any of these shapes among its areas' (sphere, cone, ...)
+    "area_shapes": GridColumn(
+        Spell.area_shapes,
+        ColumnKind.SET,
+        sortable=False,
+        set_condition=lambda shapes: Spell.area_shapes.op("&&", return_type=Boolean)(
+            cast([str(s) for s in shapes], ARRAY(Text))
+        ),
     ),
     # on any of these classes' spell lists, by class slug (wizard); pair with dnd_version_year
     "classes": GridColumn(

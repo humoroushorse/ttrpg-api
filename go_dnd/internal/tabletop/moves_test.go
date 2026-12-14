@@ -28,7 +28,7 @@ func TestParseMoves(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(moves) != 2 || moves[0] != (tokenMove{TokenID: first, X: 1, Y: 2.5}) || moves[1].TokenID != second {
+	if len(moves) != 2 || moves[0].TokenID != first || moves[0].X != 1 || moves[0].Y != 2.5 || moves[0].Path != nil || moves[1].TokenID != second {
 		t.Errorf("two moves, in order: got %+v", moves)
 	}
 

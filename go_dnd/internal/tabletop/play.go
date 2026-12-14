@@ -358,6 +358,14 @@ func (c *command) addEffect() ([]Event, error) {
 			events = append(events, *ev)
 		}
 	}
+	if e.Concentration {
+		// a new concentration ends the caster's active spells its old one held up
+		ended, err := c.endConcentrationSpells(*e.SourceCharacterID, &e.Name)
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, ended...)
+	}
 	return events, nil
 }
 
@@ -411,10 +419,15 @@ func (c *command) dropConcentration() ([]Event, error) {
 	if !c.viewer.fullHealth(id) {
 		return nil, httpx.Forbidden("only the campaign's DMs and its player can end its concentration")
 	}
-	events, err := c.endConcentration(id, "")
+	events, err := c.endConcentrationSpells(id, nil)
 	if err != nil {
 		return nil, err
 	}
+	held, err := c.endConcentration(id, "")
+	if err != nil {
+		return nil, err
+	}
+	events = append(events, held...)
 	ev, err := c.setConcentration(id, nil)
 	if err != nil {
 		return nil, err

@@ -28,8 +28,11 @@ type CurtainView struct {
 	LiftedUserIDs []uuid.UUID `json:"lifted_user_ids"`
 }
 
-// Curtained reports whether the viewer is behind the curtain. DMs never are.
-func (v *Viewer) Curtained() bool { return !v.DM() && v.Curtain && !v.Lifted }
+// Curtained reports whether the viewer is behind the curtain. DMs never are, nor is a player view.
+func (v *Viewer) Curtained() bool { return v.Pinned == nil && v.behindCurtain() }
+
+// behindCurtain: the curtain is down for this player, a player view's too (which shows the scene anyway).
+func (v *Viewer) behindCurtain() bool { return !v.DM() && v.Curtain && !v.Lifted }
 
 // applyCurtain is curtain.changed for v: true when v's side of it changed.
 func (v *Viewer) applyCurtain(e Event) bool {
@@ -49,6 +52,8 @@ func (v *Viewer) passesCurtain(e Event) bool {
 	case CharacterUpdated:
 		var p characterUpdatedPayload
 		return json.Unmarshal(e.Payload, &p) == nil && v.Editable[p.CharacterID]
+	case SpellStarted, SpellUpdated, SpellEnded, SpellCastInstant:
+		return v.spellEvent(e)
 	}
 	return false
 }
@@ -79,11 +84,22 @@ func (v *Viewer) ownCharacters() []uuid.UUID {
 	return out
 }
 
-// characterCommand: a change to a character (hit points, statuses, concentration), the one kind of command a
-// player behind the curtain may still send. Whether it's theirs to change is the command's own check.
+// characterCommand: a change to a character (hit points, statuses, concentration, slots, its spells, a rest), the
+// one kind of command a player behind the curtain may still send. Whether it's theirs to change is the command's own
+// check. One putting something on the map (a token, a cast's area) needs a scene.
 func characterCommand(typ string, f fields) bool {
-	return slices.Contains([]string{HealthUpdate, HealthUndo, EffectAdd, EffectRemove, ConcentrationDrop}, typ) &&
-		f.has("character_id") && !f.has("token_id")
+	if f.has("token_id") || f.has("area") {
+		return false
+	}
+	switch typ {
+	case HealthUpdate, HealthUndo, EffectAdd, EffectRemove, ConcentrationDrop, SlotsUpdate, SpellCast:
+		return f.has("character_id")
+	case SpellCancel, SpellEnd:
+		return f.has("active_spell_id")
+	case Rest:
+		return f.has("character_ids")
+	}
+	return false
 }
 
 // commandScene is the scene a command is made on: the one named, or the caller's. A change to a character names none

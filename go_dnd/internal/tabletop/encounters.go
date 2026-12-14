@@ -42,9 +42,10 @@ var encounterCommandFields = map[string][]string{
 	CombatantRemove: {"combatant_id"},
 	InitiativeRoll:  {"combatant_ids", "mode"},
 	InitiativeSort:  {},
-	CombatantUpdate: {"combatant_id", "initiative", "initiative_bonus", "reaction_used", "before_combatant_id", "moved_away"},
-	TurnNext:        {"from"},
-	TurnPrevious:    {"from"},
+	CombatantUpdate: {"combatant_id", "initiative", "initiative_bonus", "reaction_used", "before_combatant_id", "moved_away",
+		"action_used", "bonus_action_used", "movement_used", "movement_extra"},
+	TurnNext:     {"from"},
+	TurnPrevious: {"from"},
 }
 
 const maxCombatants = 100
@@ -63,8 +64,9 @@ type CombatantRecord struct {
 	InitiativeBonus int32     `json:"initiative_bonus"`
 	Roll            *int32    `json:"roll"`
 	// both d20s, on the event that rolled them with advantage or disadvantage (only the kept one is saved)
-	Dice                  []int32    `json:"dice,omitempty"`
-	ReactionUsed          bool       `json:"reaction_used"`
+	Dice         []int32 `json:"dice,omitempty"`
+	ReactionUsed bool    `json:"reaction_used"`
+	TurnUse
 	Layer                 string     `json:"layer"`
 	SeenBy                string     `json:"seen_by,omitempty"`
 	Kind                  string     `json:"kind"`
@@ -76,6 +78,8 @@ type CombatantRecord struct {
 	MovedAway bool `json:"moved_away,omitempty"`
 	// its token as players see it, for those following the fight from another scene
 	Face *CombatantLook `json:"face,omitempty"`
+	// the scene its token is on: another than the fight's once it went through a link (a fight across scenes)
+	TokenSceneID uuid.UUID `json:"token_scene_id"`
 }
 
 // CombatantSnapshot is the same for every player; hit points stay out of it.
@@ -126,7 +130,9 @@ type (
 		// so turn.previous can go back
 		From turnFrom `json:"from"`
 		// what the turn cleared and ended; the effects' states before are in the events just before this one
-		ReactionCleared  *uuid.UUID           `json:"reaction_cleared,omitempty"`
+		ReactionCleared *uuid.UUID `json:"reaction_cleared,omitempty"`
+		// the turn's actions and movement its start cleared, as they were (turn.previous puts them back)
+		TurnCleared      *turnCleared         `json:"turn_cleared,omitempty"`
 		ReactionRestored *uuid.UUID           `json:"reaction_restored,omitempty"`
 		Ended            []endedEffect        `json:"ended,omitempty"`
 		Concentration    []endedConcentration `json:"concentration,omitempty"`
@@ -166,8 +172,9 @@ type (
 
 func combatantRecord(cb db.DndVttCombatant, tok TokenRecord) CombatantRecord {
 	out := CombatantRecord{ID: cb.ID, TokenID: cb.TokenID, Initiative: cb.Initiative, InitiativeBonus: cb.InitiativeBonus,
-		Roll: cb.Roll, ReactionUsed: cb.ReactionUsed, Layer: tok.Layer, SeenBy: tok.SeenBy, Kind: tok.Kind, CharacterID: tok.CharacterID,
-		ControllerCharacterID: tok.ControllerCharacterID, MovedAway: cb.MovedAway, Face: playerLook(tok)}
+		Roll: cb.Roll, ReactionUsed: cb.ReactionUsed, TurnUse: turnUseOf(cb), Layer: tok.Layer, SeenBy: tok.SeenBy, Kind: tok.Kind, CharacterID: tok.CharacterID,
+		ControllerCharacterID: tok.ControllerCharacterID, MovedAway: cb.MovedAway, Face: playerLook(tok),
+		TokenSceneID: tok.SceneID}
 	if len(cb.HiddenSnapshot) > 0 {
 		var snap CombatantSnapshot
 		if json.Unmarshal(cb.HiddenSnapshot, &snap) == nil {

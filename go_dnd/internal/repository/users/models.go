@@ -498,6 +498,7 @@ type DndSpell struct {
 	DeletedAt                          pgtype.Timestamptz `json:"deleted_at"`
 	DeletedBy                          pgtype.UUID        `json:"deleted_by"`
 	VersionKey                         string             `json:"version_key"`
+	AreaShapes                         []string           `json:"area_shapes"`
 }
 
 type DndSpellClass struct {

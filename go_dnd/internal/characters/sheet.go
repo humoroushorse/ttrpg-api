@@ -1,6 +1,7 @@
 package characters
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -58,9 +59,13 @@ func (h *CharacterRoutes) TableStats(ctx context.Context, id uuid.UUID) (tableto
 		return tabletop.CharacterStats{}, err
 	}
 	sh := sheet.Compute(snap)
-	return tabletop.CharacterStats{ArmorClass: sh.ArmorClass.Value, MaxHP: sh.HitPoints.Max.Value,
+	out := tabletop.CharacterStats{ArmorClass: sh.ArmorClass.Value, MaxHP: sh.HitPoints.Max.Value,
 		Speed: sh.Speed["walk"].Value, PassivePerception: sh.Passive["perception"].Value,
-		Initiative: sh.Initiative.Value, Size: sh.Size}, nil
+		Initiative: sh.Initiative.Value, Size: sh.Size}
+	if sc := sh.Spellcasting; sc != nil {
+		out.Slots, out.PactSlots, out.PactSlotLevel = sc.Slots, sc.PactSlots, sc.PactSlotLevel
+	}
+	return out, nil
 }
 
 var leadingNumber = regexp.MustCompile(`^\s*(\d+)`)
@@ -347,6 +352,8 @@ func features(raw []byte, withEffects bool) []sheet.Feature {
 		Level   *int           `json:"level"`
 		Levels  []int          `json:"levels"` // a repeated feature: Ability Score Improvement at 4, 8, 12, ...
 		Effects []sheet.Effect `json:"effects"`
+		Text    string         `json:"description_markdown"`
+		Plain   string         `json:"description"`
 	}
 	_ = json.Unmarshal(raw, &list)
 	out := make([]sheet.Feature, 0, len(list))
@@ -359,7 +366,7 @@ func features(raw []byte, withEffects bool) []sheet.Feature {
 			}
 		}
 		for i, level := range levels {
-			sf := sheet.Feature{Name: f.Name, Level: level}
+			sf := sheet.Feature{Name: f.Name, Level: level, Text: cmp.Or(f.Text, f.Plain)}
 			if withEffects && i == 0 {
 				sf.Effects = f.Effects
 			}

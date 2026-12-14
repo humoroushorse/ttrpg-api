@@ -16,17 +16,19 @@ import (
 
 // Event types.
 const (
-	SceneCreated    = "scene.created"
-	SceneUpdated    = "scene.updated"
-	SceneTrashed    = "scene.trashed"
-	SceneActivated  = "scene.activated"
-	MemberMoved     = "member.moved"
-	MemberUpdated   = "member.updated"
-	MemberLeft      = "member.left"
-	TokenAdded      = "token.added"
-	TokenUpdated    = "token.updated"
-	TokenMoved      = "token.moved"
-	TokenRemoved    = "token.removed"
+	SceneCreated   = "scene.created"
+	SceneUpdated   = "scene.updated"
+	SceneTrashed   = "scene.trashed"
+	SceneActivated = "scene.activated"
+	MemberMoved    = "member.moved"
+	MemberUpdated  = "member.updated"
+	MemberLeft     = "member.left"
+	TokenAdded     = "token.added"
+	TokenUpdated   = "token.updated"
+	TokenMoved     = "token.moved"
+	TokenRemoved   = "token.removed"
+	// a token went through a scene link: on the scene it left and the one it reached
+	TokenWent       = "token.went"
 	CampaignDeleted = "campaign.deleted"
 	// who may edit a character changed (an editor added or removed, a new owner). Never sent as is:
 	// each player's stream reloads its can_move facts and sends token.can_move for that character's
@@ -117,7 +119,10 @@ func tokenRecord(r db.SceneTokenRow) TokenRecord {
 	// hp_temp is NOT NULL in the table, so it's null here only when the character has no state row
 	case r.CharacterID != nil && r.HpTemp != nil:
 		play := PlayState{Current: r.HpCurrent, Max: r.HpMax, Temp: *r.HpTemp, ArmorClass: r.ArmorClass,
-			Effects: parseEffects(r.Effects), ConcentratingOn: r.ConcentratingOn}
+			Effects: parseEffects(r.Effects), ConcentratingOn: r.ConcentratingOn, SlotsUsed: r.SlotsUsed}
+		if r.PactSlotsUsed != nil {
+			play.PactSlotsUsed = *r.PactSlotsUsed
+		}
 		for _, n := range []struct {
 			v   *int16
 			dst *int16
@@ -154,8 +159,26 @@ type (
 		TokenID uuid.UUID `json:"token_id"`
 		X       float64   `json:"x"`
 		Y       float64   `json:"y"`
+		// a DM's move allowing a player's move.request
+		RequestID *uuid.UUID `json:"request_id,omitempty"`
 		// who may see it, so each stream sends it only to them (not sent on: Viewer.Apply)
 		Sight *tokenSight `json:"sight,omitempty"`
+	}
+	// wentEnd: one end of a trip through a link; x, y the tile's (where it went in) or where it landed
+	wentEnd struct {
+		SceneID     uuid.UUID `json:"scene_id"`
+		X           float64   `json:"x"`
+		Y           float64   `json:"y"`
+		Description string    `json:"description"`
+	}
+	wentPayload struct {
+		TokenID uuid.UUID `json:"token_id"`
+		LinkID  uuid.UUID `json:"link_id"`
+		// the link's players setting, so a hidden one's ends aren't named to them (not sent on)
+		LinkPlayers string      `json:"link_players,omitempty"`
+		From        wentEnd     `json:"from"`
+		To          wentEnd     `json:"to"`
+		Sight       *tokenSight `json:"sight,omitempty"`
 	}
 	removePayload struct {
 		TokenID uuid.UUID   `json:"token_id"`

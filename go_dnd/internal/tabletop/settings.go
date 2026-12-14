@@ -36,6 +36,12 @@ const (
 	SpellAreasPlayers = "players"
 )
 
+// Who may cast a spell without spending a slot (a scroll, an item, the DM's say-so): players too, or the DMs only.
+const (
+	CastWithoutSlotPlayers = "players"
+	CastWithoutSlotDMs     = "dms"
+)
+
 // What players see of a marker's hit points (the DMs and a summon's controller see the numbers).
 const (
 	// healthy, wounded, bloodied, down
@@ -52,13 +58,14 @@ type TableSettings struct {
 	SummonsPerCharacter int    `json:"summons_per_character"`
 	MarkerHealth        string `json:"marker_health"`
 	SpellAreas          string `json:"spell_areas"`
+	CastWithoutSlot     string `json:"cast_without_slot"`
 }
 
 const maxSummonsPerCharacter = 20
 
 func defaultTableSettings() TableSettings {
 	return TableSettings{Arrival: ArrivalDM, Summons: SummonsDMs, SummonsPerCharacter: 8, MarkerHealth: MarkerHealthCue,
-		SpellAreas: SpellAreasDMs}
+		SpellAreas: SpellAreasDMs, CastWithoutSlot: CastWithoutSlotPlayers}
 }
 
 // parseTableSettings reads stored settings; a missing or unknown value is its default.
@@ -70,6 +77,7 @@ func parseTableSettings(raw []byte) TableSettings {
 		SummonsPerCharacter *int    `json:"summons_per_character"`
 		MarkerHealth        *string `json:"marker_health"`
 		SpellAreas          *string `json:"spell_areas"`
+		CastWithoutSlot     *string `json:"cast_without_slot"`
 	}
 	if len(raw) == 0 || json.Unmarshal(raw, &stored) != nil {
 		return out
@@ -88,6 +96,9 @@ func parseTableSettings(raw []byte) TableSettings {
 	}
 	if stored.SpellAreas != nil && *stored.SpellAreas == SpellAreasPlayers {
 		out.SpellAreas = SpellAreasPlayers
+	}
+	if stored.CastWithoutSlot != nil && *stored.CastWithoutSlot == CastWithoutSlotDMs {
+		out.CastWithoutSlot = CastWithoutSlotDMs
 	}
 	return out
 }
@@ -130,6 +141,12 @@ func (f fields) tableSettings(current TableSettings) (TableSettings, error) {
 	if err := oneOf("spell_areas", out.SpellAreas, SpellAreasDMs, SpellAreasPlayers); err != nil {
 		return current, err
 	}
+	if _, err := f.decode("cast_without_slot", &out.CastWithoutSlot, false); err != nil {
+		return current, err
+	}
+	if err := oneOf("cast_without_slot", out.CastWithoutSlot, CastWithoutSlotPlayers, CastWithoutSlotDMs); err != nil {
+		return current, err
+	}
 	return out, nil
 }
 
@@ -141,7 +158,8 @@ type tableSettingsPayload struct {
 // whether players place summons. Everyone gets table.updated, so their tools follow.
 func (h *TableRoutes) UpdateVttTableSettings(w http.ResponseWriter, r *http.Request, id api.EntityId) {
 	ctx := r.Context()
-	f, err := readFields(r, "arrival", "summons", "summons_per_character", "marker_health", "spell_areas")
+	f, err := readFields(r, "arrival", "summons", "summons_per_character", "marker_health", "spell_areas",
+		"cast_without_slot")
 	if err != nil {
 		writeError(w, r, err)
 		return

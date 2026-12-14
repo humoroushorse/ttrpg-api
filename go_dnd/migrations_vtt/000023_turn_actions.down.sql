@@ -1,0 +1,10 @@
+DROP TABLE IF EXISTS dnd_vtt.character_action;
+DROP TABLE IF EXISTS dnd_vtt.token_move;
+ALTER TABLE dnd_vtt.scene_area DROP COLUMN IF EXISTS ends_with_turn;
+ALTER TABLE dnd_vtt.combatant DROP CONSTRAINT IF EXISTS ck_combatant_speed;
+ALTER TABLE dnd_vtt.combatant DROP CONSTRAINT IF EXISTS ck_combatant_movement;
+ALTER TABLE dnd_vtt.combatant DROP COLUMN IF EXISTS speed;
+ALTER TABLE dnd_vtt.combatant DROP COLUMN IF EXISTS movement_extra;
+ALTER TABLE dnd_vtt.combatant DROP COLUMN IF EXISTS movement_used;
+ALTER TABLE dnd_vtt.combatant DROP COLUMN IF EXISTS bonus_action_used;
+ALTER TABLE dnd_vtt.combatant DROP COLUMN IF EXISTS action_used;

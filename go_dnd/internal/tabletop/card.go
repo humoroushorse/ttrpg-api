@@ -22,13 +22,18 @@ type characterCard struct {
 	CanEdit bool `json:"can_edit"`
 	// the viewer may open its sheet
 	CanViewSheet bool `json:"can_view_sheet"`
+	// for whoever may edit it: its active spells, and whether they may cast it a spell without a slot
+	ActiveSpells       []ActiveSpellRecord `json:"active_spells,omitempty"`
+	CanCastWithoutSlot bool                `json:"can_cast_without_slot,omitempty"`
 }
 
 // ReadVttCharacter is GET /vtt/campaigns/{entity_id}/characters/{character_id}: a character's card, as
 // the caller may see it. The sheet's numbers need its sheet; hit points in numbers need editing it (or
 // being a DM). When the sheet's maximum or armor class differs from the one kept for the token's HP bar
-// and AC shield (a level up, new armor), they're kept again and everyone gets character.updated.
-func (h *TableRoutes) ReadVttCharacter(w http.ResponseWriter, r *http.Request, id api.EntityId, characterID api.CharacterId) {
+// and AC shield (a level up, new armor), they're kept again and everyone gets character.updated; not for a DM
+// reading it as a player would (view_as), which writes nothing.
+func (h *TableRoutes) ReadVttCharacter(w http.ResponseWriter, r *http.Request, id api.EntityId, characterID api.CharacterId,
+	p api.ReadVttCharacterParams) {
 	ctx := r.Context()
 	out, refresh, err := func() (characterCard, *CharacterStats, error) {
 		userID, err := h.users.CurrentUserID(ctx)
@@ -39,6 +44,13 @@ func (h *TableRoutes) ReadVttCharacter(w http.ResponseWriter, r *http.Request, i
 		who, err := require(ctx, q, id, userID, access.ViewTable)
 		if err != nil {
 			return characterCard{}, nil, err
+		}
+		view, err := viewAs(ctx, q, who, userID, (*string)(p.ViewAs))
+		if err != nil {
+			return characterCard{}, nil, err
+		}
+		if view != nil {
+			userID, who = view.UserID, view.Campaign
 		}
 		characters, err := q.CampaignCharacterEditors(ctx, db.CampaignCharacterEditorsParams{CampaignID: id, UserID: userID})
 		if err != nil {
@@ -65,11 +77,21 @@ func (h *TableRoutes) ReadVttCharacter(w http.ResponseWriter, r *http.Request, i
 				out.Stats = &stats
 			}
 			m, ac := int32(max(stats.MaxHP, 1)), int32(max(stats.ArmorClass, 0))
-			if !sameInt(play.Max, &m) || !sameInt(play.ArmorClass, &ac) {
+			if view == nil && (!sameInt(play.Max, &m) || !sameInt(play.ArmorClass, &ac)) {
 				play.Max, play.ArmorClass, refresh = &m, &ac, &stats
 			}
 		}
 		out.Health = play.view(s)
+		if full {
+			if out.ActiveSpells, err = characterActiveSpells(ctx, q, id, characterID); err != nil {
+				return characterCard{}, nil, err
+			}
+			st, err := tableState(ctx, q, id, userID)
+			if err != nil {
+				return characterCard{}, nil, err
+			}
+			out.CanCastWithoutSlot = viewer.DM() || parseTableSettings(st.Settings).CastWithoutSlot == CastWithoutSlotPlayers
+		}
 		return out, refresh, nil
 	}()
 	if err != nil {

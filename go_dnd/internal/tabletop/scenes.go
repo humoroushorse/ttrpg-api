@@ -259,7 +259,10 @@ func (h *TableRoutes) UpdateVttScene(w http.ResponseWriter, r *http.Request, sce
 				}
 			}
 			in.ID, in.CampaignID, in.By = sceneID, campaignID, userID
-			// smaller: the areas lose what's past the new edge first, or it's refused
+			// smaller: a link's end past the new edge refuses it; the areas lose what's past it first, or it's refused
+			if err := linksFit(ctx, q, cur, in.WidthCells, in.HeightCells); err != nil {
+				return nil, err
+			}
 			clipped, err := clipAreas(ctx, q, cur, in.WidthCells, in.HeightCells, parseTableSettings(st.Settings), userID)
 			if err != nil {
 				return nil, err
@@ -319,6 +322,11 @@ func (h *TableRoutes) DeleteVttScene(w http.ResponseWriter, r *http.Request, sce
 			if err != nil {
 				return nil, err
 			}
+			// their links are hidden from everyone while they're in the trash
+			hidden, err := linksEvents(ctx, q, campaignID, userID, ids, LinkRemoved)
+			if err != nil {
+				return nil, err
+			}
 			if err := q.TrashScenes(ctx, db.TrashScenesParams{CampaignID: campaignID, Ids: ids, By: userID}); err != nil {
 				return nil, err
 			}
@@ -329,7 +337,7 @@ func (h *TableRoutes) DeleteVttScene(w http.ResponseWriter, r *http.Request, sce
 			trashed = ids
 			e, err := appendEvent(ctx, q, campaignID, userID, nil, draft{typ: SceneTrashed, audience: AudienceDMs,
 				payload: trashPayload{SceneIDs: ids}})
-			return append(append(ended, measures...), e), err
+			return append(append(append(ended, hidden...), measures...), e), err
 		})
 	}()
 	if err != nil {
@@ -357,6 +365,8 @@ type seqResult struct {
 	Seq    *int64      `json:"seq"`
 	Token  *TokenView  `json:"token,omitempty"`
 	Tokens []TokenView `json:"tokens,omitempty"`
+	// what the rules warn about, done anyway (a DM's move past a speed, an action used twice)
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // SetVttActiveScene is PUT /vtt/campaigns/{entity_id}/active-scene: everyone goes to the scene.
@@ -470,30 +480,16 @@ func (h *TableRoutes) SetVttMemberScene(w http.ResponseWriter, r *http.Request, 
 			}
 			scene = s
 		}
-		if err := q.SetMemberScene(ctx, db.SetMemberSceneParams{CampaignID: id, UserID: memberID, SceneID: sceneID, By: userID}); err != nil {
-			return nil, err
-		}
-		if arriving != nil {
-			if err := q.RecordKnownCombatants(ctx, db.RecordKnownCombatantsParams{By: userID, SceneID: *arriving,
-				CampaignID: id, UserID: &memberID}); err != nil {
-				return nil, err
-			}
-		}
-		e, err := appendEvent(ctx, q, id, userID, nil, draft{typ: MemberMoved, audience: AudienceDMs,
-			payload: memberMovedPayload{UserID: memberID, SceneID: sceneID}})
+		moved, err := moveMember(ctx, q, id, userID, nil, memberID, sceneID, arriving)
 		if err != nil {
 			return nil, err
 		}
-		measures, err := clearMemberMeasure(ctx, q, id, userID, memberID, arriving)
-		if err != nil {
-			return nil, err
-		}
-		out.Seq = &e.Seq
+		out.Seq = &moved[0].Seq
 		away, err := awayChanged(ctx, q, who, st, userID, before, h.table.stats)
 		if err != nil {
 			return nil, err
 		}
-		events := append(append([]Event{e}, measures...), away...)
+		events := append(moved, away...)
 		if arriving != nil && parseTableSettings(st.Settings).Arrival == ArrivalAuto {
 			theirs, err := partyOf(ctx, q, id, &memberID)
 			if err != nil {
@@ -512,4 +508,27 @@ func (h *TableRoutes) SetVttMemberScene(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+// moveMember puts a player on a scene, or back with everyone (sceneID nil; arriving is then the active scene): their
+// member.moved first, and their measure cleared. The caller logs what that changes of away tokens (awayChanged),
+// once for everyone it moves.
+func moveMember(ctx context.Context, q *db.Queries, campaignID, by uuid.UUID, commandID *uuid.UUID,
+	memberID uuid.UUID, sceneID, arriving *uuid.UUID) ([]Event, error) {
+	if err := q.SetMemberScene(ctx, db.SetMemberSceneParams{CampaignID: campaignID, UserID: memberID, SceneID: sceneID, By: by}); err != nil {
+		return nil, err
+	}
+	if arriving != nil {
+		if err := q.RecordKnownCombatants(ctx, db.RecordKnownCombatantsParams{By: by, SceneID: *arriving,
+			CampaignID: campaignID, UserID: &memberID}); err != nil {
+			return nil, err
+		}
+	}
+	e, err := appendEvent(ctx, q, campaignID, by, commandID, draft{typ: MemberMoved, audience: AudienceDMs,
+		payload: memberMovedPayload{UserID: memberID, SceneID: sceneID}})
+	if err != nil {
+		return nil, err
+	}
+	measures, err := clearMemberMeasure(ctx, q, campaignID, by, memberID, arriving)
+	return append([]Event{e}, measures...), err
 }

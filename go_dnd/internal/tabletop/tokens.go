@@ -70,6 +70,51 @@ func (c *command) move() ([]Event, error) {
 	if err := c.position(t.SizeCells, true, &x, &y); err != nil {
 		return nil, err
 	}
+	path, err := readPath(c.f)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.readRequestID(); err != nil {
+		return nil, err
+	}
+	cost, err := c.moveCost(t, x, y, path)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.allowMove(cost); err != nil {
+		return nil, err
+	}
+	moved, err := c.moveTo(t, x, y)
+	if err != nil {
+		return nil, err
+	}
+	spent, err := c.spendMove(t, x, y, cost)
+	if err != nil {
+		return nil, err
+	}
+	t.X, t.Y = x, y
+	through, err := c.arrived(t)
+	return append(append(moved, spent...), through...), err
+}
+
+// readRequestID reads token.move's request_id: a DM allowing a player's move.request by making it.
+func (c *command) readRequestID() error {
+	if !c.f.has("request_id") {
+		return nil
+	}
+	if err := c.who.Require(access.RunFights); err != nil {
+		return err
+	}
+	var id uuid.UUID
+	if _, err := c.f.decode("request_id", &id, false); err != nil {
+		return err
+	}
+	c.requestID = &id
+	return nil
+}
+
+// moveTo puts a token at x, y on this scene: the hidden traps it enters, the areas following it, its token.moved.
+func (c *command) moveTo(t db.DndVttSceneToken, x, y float64) ([]Event, error) {
 	if err := c.q.MoveToken(c.ctx, db.MoveTokenParams{ID: t.ID, CampaignID: t.CampaignID, X: x, Y: y, By: c.userID}); err != nil {
 		return nil, err
 	}
@@ -78,8 +123,14 @@ func (c *command) move() ([]Event, error) {
 	if err != nil {
 		return nil, err
 	}
+	followed, err := c.followCaster(t.ID, t.X, t.Y, x, y)
+	if err != nil {
+		return nil, err
+	}
+	entered = append(entered, followed...)
+	at := tokenAccess(t)
 	e, err := c.event(draft{typ: TokenMoved, audience: tokenAudience(at),
-		payload: movePayload{TokenID: t.ID, X: x, Y: y, Sight: sightOf(at)}})
+		payload: movePayload{TokenID: t.ID, X: x, Y: y, RequestID: c.requestID, Sight: sightOf(at)}})
 	return append(entered, e), err
 }
 
@@ -328,6 +379,11 @@ func (c *command) remove() ([]Event, error) {
 			return nil, err
 		}
 	}
+	return c.removeToken(t)
+}
+
+// removeToken takes a token off this scene, and out of its fight.
+func (c *command) removeToken(t db.DndVttSceneToken) ([]Event, error) {
 	// the foreign key takes its combatant; players who knew it hidden aren't told the token went
 	fought, err := tokenLeavingFight(c.ctx, c.q, c.scene.CampaignID, c.userID, c.commandID, []uuid.UUID{t.ID})
 	if err != nil {

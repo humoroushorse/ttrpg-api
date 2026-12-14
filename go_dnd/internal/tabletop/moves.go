@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/humoroushorse/go_dnd/internal/httpx"
-	db "github.com/humoroushorse/go_dnd/internal/repository/tabletop"
 )
 
 // TokensMove moves several tokens at once (a group drag): all of them or none.
@@ -20,6 +19,8 @@ const maxMoves = 50
 type tokenMove struct {
 	TokenID uuid.UUID
 	X, Y    float64
+	// the drag's path, counted on its turn (movement.go)
+	Path [][2]int
 }
 
 // parseMoves reads tokens.move's moves: 1 to maxMoves of {token_id, x, y}, each token once.
@@ -39,7 +40,7 @@ func parseMoves(f fields) ([]tokenMove, error) {
 			return nil, httpx.Unprocessable("moves[%d] must be an object", i)
 		}
 		for key := range entry {
-			if key != "token_id" && key != "x" && key != "y" {
+			if key != "token_id" && key != "x" && key != "y" && key != "path" {
 				return nil, httpx.Unprocessable("moves[%d].%s: extra field not permitted", i, key)
 			}
 		}
@@ -52,6 +53,9 @@ func parseMoves(f fields) ([]tokenMove, error) {
 			if err != nil || !present {
 				return nil, inMove(i, firstErr(err, httpx.Unprocessable("%s: field required", part.key)))
 			}
+		}
+		if move.Path, err = readPath(fields(entry)); err != nil {
+			return nil, inMove(i, err)
 		}
 		if seen[move.TokenID] {
 			return nil, httpx.Unprocessable("moves[%d]: token %s is in moves twice", i, move.TokenID)
@@ -81,21 +85,27 @@ func (c *command) moveMany() ([]Event, error) {
 		if err := fits(c.scene, move.X, move.Y, t.SizeCells); err != nil {
 			return nil, inMove(i, err)
 		}
-		if err := c.q.MoveToken(c.ctx, db.MoveTokenParams{ID: t.ID, CampaignID: t.CampaignID, X: move.X, Y: move.Y, By: c.userID}); err != nil {
-			return nil, err
+		cost, err := c.moveCost(t, move.X, move.Y, move.Path)
+		if err != nil {
+			return nil, inMove(i, err)
 		}
-		// before its move: the answer's seq is the last move's, which the mover's stream gets
-		entered, err := c.trapsEntered(t.ID, &[3]float64{t.X, t.Y, t.SizeCells}, move.X, move.Y, t.SizeCells)
+		if err := c.allowMove(cost); err != nil {
+			return nil, inMove(i, err)
+		}
+		moved, err := c.moveTo(t, move.X, move.Y)
 		if err != nil {
 			return nil, err
 		}
-		events = append(events, entered...)
-		e, err := c.event(draft{typ: TokenMoved, audience: tokenAudience(sight),
-			payload: movePayload{TokenID: t.ID, X: move.X, Y: move.Y, Sight: sightOf(sight)}})
+		spent, err := c.spendMove(t, move.X, move.Y, cost)
 		if err != nil {
 			return nil, err
 		}
-		events = append(events, e)
+		t.X, t.Y = move.X, move.Y
+		through, err := c.arrived(t)
+		if err != nil {
+			return nil, inMove(i, err)
+		}
+		events = append(append(append(events, moved...), spent...), through...)
 	}
 	return events, nil
 }

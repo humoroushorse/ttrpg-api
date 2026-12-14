@@ -21,6 +21,20 @@ def _any_roll(condition: str) -> str:
     return f"vtt @? '$.modes[*].rolls[*] ? ({condition})' OR vtt @? '$.modes[*].ongoing[*].rolls[*] ? ({condition})'"
 
 
+# Every shape an area option may have (vtt_spell.v1.schema.json, AreaOption.shape), in the schema's order
+AREA_SHAPES = ("sphere", "emanation", "cube", "cone", "line", "cylinder", "wall", "hemisphere", "square", "circle")
+
+
+def _area_shapes() -> str:
+    """The shapes of every mode's area options, as written: a generated column can't take a subquery or a
+    set-returning function, so one CASE per shape. Spells with no area get an empty array."""
+    cases = ", ".join(
+        f"""CASE WHEN vtt @? '$.modes[*].areas.options[*] ? (@.shape == "{shape}")' THEN '{shape}' END"""
+        for shape in AREA_SHAPES
+    )
+    return f"array_remove(ARRAY[{cases}], NULL)"
+
+
 # The database only checks the version; the API validates the whole block on every write
 VTT_V1_CHECK = "jsonb_typeof(vtt) = 'object' AND vtt ->> 'schema_version' = 'v1'"
 
@@ -49,6 +63,7 @@ class MixinVttSpell:
     )
     has_save: Mapped[bool | None] = mapped_column(_from_vtt(_any_roll('@.roll == "save"')))
     has_summon: Mapped[bool | None] = mapped_column(_from_vtt("vtt @? '$.modes[*].summons[*]'"))
+    area_shapes: Mapped[list[str] | None] = mapped_column(_from_vtt(_area_shapes()))
 
 
 class Spell(MixinVttSpell, MixinBookeeping, MixinSoftDelete, DndSchemaBase):

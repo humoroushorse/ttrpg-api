@@ -199,6 +199,11 @@ func (c *command) endFight(f *fight) ([]Event, error) {
 			events = append(events, ev)
 		}
 	}
+	stopped, err := c.stopSpellClocks(f)
+	if err != nil {
+		return nil, err
+	}
+	events = append(events, stopped...)
 	tokenIDs := make([]uuid.UUID, len(f.combatants))
 	for i, cb := range f.combatants {
 		tokenIDs[i] = cb.TokenID
@@ -383,7 +388,7 @@ func (c *command) sortInitiative() ([]Event, error) {
 	return []Event{e}, err
 }
 
-// updateCombatant: players may only set reaction_used. A DM's bonus moves the total with the rolled d20.
+// updateCombatant: players may only set what they used this turn (reaction, action, bonus action, movement used). A DM's bonus moves the total with the rolled d20.
 func (c *command) updateCombatant() ([]Event, error) {
 	f, err := c.requireFight()
 	if err != nil {
@@ -397,7 +402,7 @@ func (c *command) updateCombatant() ([]Event, error) {
 	tok := f.tokens[f.combatants[i].TokenID]
 	dm := c.who.Can(access.RunFights)
 	if !dm {
-		for _, key := range []string{"initiative", "initiative_bonus", "before_combatant_id", "moved_away"} {
+		for _, key := range []string{"initiative", "initiative_bonus", "before_combatant_id", "moved_away", "movement_extra"} {
 			if c.f.has(key) {
 				return nil, httpx.Forbidden("only the campaign's DMs change %s", key)
 			}
@@ -408,6 +413,9 @@ func (c *command) updateCombatant() ([]Event, error) {
 	}
 	cb := &f.combatants[i]
 	if _, err := c.f.decode("reaction_used", &cb.ReactionUsed, false); err != nil {
+		return nil, err
+	}
+	if err := c.updateTurnUse(cb); err != nil {
 		return nil, err
 	}
 	wasAway := cb.MovedAway

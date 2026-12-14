@@ -104,6 +104,8 @@ type Feature struct {
 	Name    string   `json:"name"`
 	Level   int      `json:"level"`
 	Effects []Effect `json:"effects,omitempty"`
+	// its description (markdown), for the table's action lists to read its action cost from
+	Text string `json:"text,omitempty"`
 }
 
 // Level is one planned level.

@@ -98,7 +98,12 @@ var Table = (&table.Table{
 		{Name: "sustain", Type: table.Text, Nullable: true, Server: true},
 		{Name: "has_attack_roll", Type: table.Bool, Nullable: true, Server: true},
 		{Name: "has_save", Type: table.Bool, Nullable: true, Server: true},
-		{Name: "has_summon", Type: table.Bool, Nullable: true, Server: true},
+		{Name: "has_summon", Type: table.Bool, Nullable: true, Server: true, Grid: grid.Boolean},
+		// every shape of its areas (sphere, cone, ...); filtering on some finds a spell with any of them
+		{Name: "area_shapes", Type: table.TextArray, Nullable: true, Server: true, Grid: grid.Set, NoSort: true,
+			SetCondition: func(arg func(any) string, shapes []string) string {
+				return fmt.Sprintf("t.area_shapes && %s::text[]", arg(shapes))
+			}},
 		{Name: "created_at", Type: table.Time, Server: true},
 		{Name: "created_by", Type: table.UUID, Server: true, Nullable: true},
 		{Name: "updated_at", Type: table.Time, Server: true},

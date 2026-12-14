@@ -115,3 +115,172 @@ func (q *Queries) MonsterToPlace(ctx context.Context, arg MonsterToPlaceParams) 
 	)
 	return i, err
 }
+
+const spellToSummon = `-- name: SpellToSummon :one
+SELECT sp.id, sp.name, sp.slug, sp.level, sp.dnd_version_year, sp.vtt, s.slug AS source_slug
+FROM dnd.spell sp
+JOIN dnd.source s ON s.id = sp.source_id
+WHERE sp.id = $1::uuid AND sp.deleted_at IS NULL
+`
+
+type SpellToSummonRow struct {
+	ID             uuid.UUID `json:"id"`
+	Name           string    `json:"name"`
+	Slug           string    `json:"slug"`
+	Level          int32     `json:"level"`
+	DndVersionYear int32     `json:"dnd_version_year"`
+	Vtt            []byte    `json:"vtt"`
+	SourceSlug     string    `json:"source_slug"`
+}
+
+// Summons from spells (internal/tabletop/summons.go).
+// A live catalog spell with its VTT block, for what it summons.
+func (q *Queries) SpellToSummon(ctx context.Context, id uuid.UUID) (SpellToSummonRow, error) {
+	row := q.db.QueryRow(ctx, spellToSummon, id)
+	var i SpellToSummonRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Slug,
+		&i.Level,
+		&i.DndVersionYear,
+		&i.Vtt,
+		&i.SourceSlug,
+	)
+	return i, err
+}
+
+const summonMonstersByQuery = `-- name: SummonMonstersByQuery :many
+SELECT m.id, m.name, m.slug, m.size, m.creature_type, m.challenge_rating, m.is_srd, s.slug AS source_slug
+FROM dnd.monster m
+JOIN dnd.source s ON s.id = m.source_id
+WHERE m.dnd_version_year = $1::int AND m.deleted_at IS NULL
+  AND (cardinality($2::text[]) = 0
+       OR regexp_split_to_array(lower(m.creature_type), ',\s*|\s+or\s+') && $2::text[])
+  AND (cardinality($3::text[]) = 0
+       OR (SELECT array_agg(lower(st)) FROM unnest(m.creature_subtypes) AS st) && $3::text[])
+  AND ($4::float8 IS NULL
+       OR (CASE WHEN m.challenge_rating ~ '^[0-9]+$' THEN m.challenge_rating::float8
+                WHEN m.challenge_rating ~ '^[0-9]+/[0-9]+$'
+                    THEN split_part(m.challenge_rating, '/', 1)::float8
+                         / NULLIF(split_part(m.challenge_rating, '/', 2)::float8, 0) END) <= $4::float8)
+  AND ($5::int IS NULL
+       OR (SELECT min(array_position(ARRAY['tiny', 'small', 'medium', 'large', 'huge', 'gargantuan'], lower(sz)))
+           FROM unnest(m.size) AS sz) <= $5::int)
+ORDER BY (CASE WHEN m.challenge_rating ~ '^[0-9]+$' THEN m.challenge_rating::float8
+               WHEN m.challenge_rating ~ '^[0-9]+/[0-9]+$'
+                   THEN split_part(m.challenge_rating, '/', 1)::float8
+                        / NULLIF(split_part(m.challenge_rating, '/', 2)::float8, 0) END) NULLS LAST, m.name, m.id
+LIMIT 200
+`
+
+type SummonMonstersByQueryParams struct {
+	Year             int32    `json:"year"`
+	CreatureTypes    []string `json:"creature_types"`
+	CreatureSubtypes []string `json:"creature_subtypes"`
+	CrMax            *float64 `json:"cr_max"`
+	SizeMax          *int32   `json:"size_max"`
+}
+
+type SummonMonstersByQueryRow struct {
+	ID              uuid.UUID `json:"id"`
+	Name            string    `json:"name"`
+	Slug            string    `json:"slug"`
+	Size            []string  `json:"size"`
+	CreatureType    string    `json:"creature_type"`
+	ChallengeRating *string   `json:"challenge_rating"`
+	IsSrd           bool      `json:"is_srd"`
+	SourceSlug      string    `json:"source_slug"`
+}
+
+// An edition's monsters a summon's query allows: any of its creature types (a compound type, "Celestial, Fey or
+// Fiend", counts as each) and subtypes (lowercase; none: any), a challenge rating at most cr_max, and a smallest
+// size at most size_max (1 Tiny to 6 Gargantuan). Lowest challenge rating first.
+func (q *Queries) SummonMonstersByQuery(ctx context.Context, arg SummonMonstersByQueryParams) ([]SummonMonstersByQueryRow, error) {
+	rows, err := q.db.Query(ctx, summonMonstersByQuery,
+		arg.Year,
+		arg.CreatureTypes,
+		arg.CreatureSubtypes,
+		arg.CrMax,
+		arg.SizeMax,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SummonMonstersByQueryRow{}
+	for rows.Next() {
+		var i SummonMonstersByQueryRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Slug,
+			&i.Size,
+			&i.CreatureType,
+			&i.ChallengeRating,
+			&i.IsSrd,
+			&i.SourceSlug,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const summonMonstersBySlug = `-- name: SummonMonstersBySlug :many
+SELECT m.id, m.name, m.slug, m.size, m.creature_type, m.challenge_rating, m.is_srd, s.slug AS source_slug
+FROM dnd.monster m
+JOIN dnd.source s ON s.id = m.source_id
+WHERE m.dnd_version_year = $1::int AND m.slug = ANY($2::text[]) AND m.deleted_at IS NULL
+ORDER BY m.name, m.id
+`
+
+type SummonMonstersBySlugParams struct {
+	Year  int32    `json:"year"`
+	Slugs []string `json:"slugs"`
+}
+
+type SummonMonstersBySlugRow struct {
+	ID              uuid.UUID `json:"id"`
+	Name            string    `json:"name"`
+	Slug            string    `json:"slug"`
+	Size            []string  `json:"size"`
+	CreatureType    string    `json:"creature_type"`
+	ChallengeRating *string   `json:"challenge_rating"`
+	IsSrd           bool      `json:"is_srd"`
+	SourceSlug      string    `json:"source_slug"`
+}
+
+// The stat blocks a summon names (bare slugs, unique in an edition).
+func (q *Queries) SummonMonstersBySlug(ctx context.Context, arg SummonMonstersBySlugParams) ([]SummonMonstersBySlugRow, error) {
+	rows, err := q.db.Query(ctx, summonMonstersBySlug, arg.Year, arg.Slugs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SummonMonstersBySlugRow{}
+	for rows.Next() {
+		var i SummonMonstersBySlugRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Slug,
+			&i.Size,
+			&i.CreatureType,
+			&i.ChallengeRating,
+			&i.IsSrd,
+			&i.SourceSlug,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

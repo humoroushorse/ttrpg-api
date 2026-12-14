@@ -72,6 +72,9 @@ class MixinVttSpellColumns(BaseModel):
     has_attack_roll: bool | None = Field(default=None, title="Has Attack Roll")
     has_save: bool | None = Field(default=None, title="Has Save")
     has_summon: bool | None = Field(default=None, title="Has Summon")
+    area_shapes: list[str] | None = Field(
+        default=None, title="Area Shapes", description="Every shape of its areas (sphere, cone, ...); empty: none"
+    )
 
 
 def _dc_as_text(value: Any) -> Any:

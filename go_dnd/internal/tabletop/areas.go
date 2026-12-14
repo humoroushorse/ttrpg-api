@@ -35,8 +35,10 @@ const maxAreaCells = 10_000
 var areaKinds = []string{"arrival", "difficult_terrain", "trap", "spell", "other"}
 
 var areaCommandFields = map[string][]string{
-	AreaAdd:    {"area_kind", "name", "description", "active", "shown", "difficult", "cells", "caster_character_id", "spell_name"},
-	AreaUpdate: {"area_id", "name", "description", "active", "shown", "difficult", "cells", "spell_name"},
+	AreaAdd: {"area_kind", "name", "description", "active", "shown", "difficult", "cells", "caster_character_id",
+		"spell_name", "spell_id", "caster_token_id", "shape", "follows_caster"},
+	AreaUpdate: {"area_id", "name", "description", "active", "shown", "difficult", "cells", "spell_name",
+		"caster_token_id", "shape", "follows_caster"},
 	AreaRemove: {"area_id"},
 }
 
@@ -55,9 +57,21 @@ type AreaRecord struct {
 	Shown       bool      `json:"shown"`
 	Difficult   bool      `json:"difficult"`
 	Cells       []CellRun `json:"cells"`
-	// a spell area's: who cast it, and what
+	// a spell area's: who cast it (the character, from the token when cast from one), and what
 	CasterCharacterID *uuid.UUID `json:"caster_character_id,omitempty"`
 	SpellName         *string    `json:"spell_name,omitempty"`
+	// a cast's (casts.go): the catalog spell, the token it was cast from, the shape as cast, and whether it moves
+	// with that token
+	SpellID       *uuid.UUID      `json:"spell_id,omitempty"`
+	CasterTokenID *uuid.UUID      `json:"caster_token_id,omitempty"`
+	Shape         json.RawMessage `json:"shape,omitempty"`
+	FollowsCaster bool            `json:"follows_caster,omitempty"`
+	// who drew it: a player's freeform spell area is theirs
+	CreatedBy *uuid.UUID `json:"created_by,omitempty"`
+	// a cast from a character's spells (active_spells.go): it ends with that active spell
+	ActiveSpellID *uuid.UUID `json:"active_spell_id,omitempty"`
+	// an instantaneous spell's shape, gone when the fight's turn moves on
+	EndsWithTurn bool `json:"ends_with_turn,omitempty"`
 }
 
 func areaRecord(a db.DndVttSceneArea) AreaRecord {
@@ -65,7 +79,9 @@ func areaRecord(a db.DndVttSceneArea) AreaRecord {
 	_ = json.Unmarshal(a.Cells, &cells)
 	return AreaRecord{ID: a.ID, SceneID: a.SceneID, Kind: a.Kind, Name: a.Name, Description: a.Description,
 		Active: a.Active, Shown: a.Shown, Difficult: a.Difficult, Cells: cells, CasterCharacterID: a.CasterCharacterID,
-		SpellName: a.SpellName}
+		SpellName: a.SpellName, SpellID: a.SpellID, CasterTokenID: a.CasterTokenID, Shape: a.Shape,
+		FollowsCaster: a.FollowsCaster, CreatedBy: a.CreatedBy, ActiveSpellID: a.ActiveSpellID,
+		EndsWithTurn: a.EndsWithTurn}
 }
 
 // seenByPlayers: on, and shown to them. The arrival zone is shown while the table lets players place their own
@@ -74,9 +90,15 @@ func (a AreaRecord) seenByPlayers(table TableSettings) bool {
 	return a.Active && (a.Shown || (a.Kind == "arrival" && table.Arrival == ArrivalPlayers))
 }
 
-// casts: a spell area of a character v plays, which they always see while it's on.
+// casts: a spell area of a character v plays, or one they drew with no caster, which they always see while it's on.
 func (v *Viewer) casts(a AreaRecord) bool {
-	return a.Kind == "spell" && a.CasterCharacterID != nil && v.Editable[*a.CasterCharacterID]
+	if a.Kind != "spell" {
+		return false
+	}
+	if a.CasterCharacterID != nil {
+		return v.Editable[*a.CasterCharacterID]
+	}
+	return a.CasterTokenID == nil && a.CreatedBy != nil && *a.CreatedBy == v.UserID
 }
 
 // Area is the area as v may see it; false when they may not know it's there.
@@ -96,8 +118,10 @@ type (
 		AreaID    uuid.UUID `json:"area_id"`
 		WasSeen   bool      `json:"was_seen"`
 		WasActive bool      `json:"was_active"`
-		// a spell area's caster, whose players saw it
+		// a spell area's caster, whose players saw it, or the player who drew it with none
 		CasterCharacterID *uuid.UUID `json:"caster_character_id,omitempty"`
+		CasterTokenID     *uuid.UUID `json:"caster_token_id,omitempty"`
+		CreatedBy         *uuid.UUID `json:"created_by,omitempty"`
 	}
 )
 
@@ -178,13 +202,17 @@ func (c *command) areaFields(base AreaRecord) (AreaRecord, int, error) {
 	return in, count, err
 }
 
-// mayDraw: DMs draw any area; players a spell area of a character they play, adding one only when the table lets
-// them.
-func (c *command) mayDraw(kind string, caster *uuid.UUID, adding bool) error {
+// mayDraw: DMs draw any area; players a spell area of a character they play, or one with no caster that they drew
+// (a new one is theirs), adding one only when the table lets them.
+func (c *command) mayDraw(a AreaRecord, adding bool) error {
 	if c.who.Can(access.ManageScenes) {
 		return nil
 	}
-	if kind != "spell" || caster == nil || !c.viewer.Editable[*caster] {
+	ours := a.Kind == "spell" && c.viewer.casts(a)
+	if adding && a.Kind == "spell" && a.CasterCharacterID == nil && a.CasterTokenID == nil {
+		ours = true
+	}
+	if !ours {
 		return c.who.Require(access.ManageScenes)
 	}
 	if adding && c.table.SpellAreas != SpellAreasPlayers {
@@ -201,29 +229,17 @@ func (c *command) addArea() (Event, error) {
 	if err := oneOf("area_kind", kind, areaKinds...); err != nil {
 		return Event{}, err
 	}
-	var caster *uuid.UUID
-	if _, err := c.f.decode("caster_character_id", &caster, true); err != nil {
-		return Event{}, err
-	}
-	spell, _, err := c.f.text("spell_name", 200, true, false)
-	if err != nil {
-		return Event{}, err
-	}
-	switch {
-	case kind != "spell" && (caster != nil || spell != nil):
-		return Event{}, httpx.Unprocessable("caster_character_id, spell_name: only a spell area has them")
-	case kind == "spell" && (caster == nil || spell == nil):
-		return Event{}, httpx.Unprocessable("caster_character_id, spell_name: a spell area needs both")
-	case caster != nil && !c.viewer.Known[*caster]:
-		return Event{}, httpx.Unprocessable("caster_character_id: not a character in this campaign")
-	}
-	if err := c.mayDraw(kind, caster, true); err != nil {
-		return Event{}, err
-	}
 	// a trap drawn in play mustn't give itself away
 	// the arrival zone's players see it when the table says (seenByPlayers)
 	shown := kind != "trap" && kind != "arrival"
-	in, count, err := c.areaFields(AreaRecord{Kind: kind, Active: true, Shown: shown, Difficult: kind == "difficult_terrain"})
+	base, err := c.castFields(AreaRecord{Kind: kind, Active: true, Shown: shown, Difficult: kind == "difficult_terrain"}, true)
+	if err != nil {
+		return Event{}, err
+	}
+	if err := c.mayDraw(base, true); err != nil {
+		return Event{}, err
+	}
+	in, count, err := c.areaFields(base)
 	if err != nil {
 		return Event{}, err
 	}
@@ -233,7 +249,9 @@ func (c *command) addArea() (Event, error) {
 	}
 	row, err := c.q.AddArea(c.ctx, db.AddAreaParams{CampaignID: c.scene.CampaignID, SceneID: c.scene.ID, Kind: kind,
 		Name: in.Name, Description: in.Description, Active: in.Active, Shown: in.Shown, Difficult: in.Difficult,
-		Cells: cells, CellCount: int32(count), CasterCharacterID: caster, SpellName: spell, By: c.userID})
+		Cells: cells, CellCount: int32(count), CasterCharacterID: in.CasterCharacterID, SpellName: in.SpellName,
+		SpellID: in.SpellID, CasterTokenID: in.CasterTokenID, Shape: in.Shape, FollowsCaster: in.FollowsCaster,
+		ActiveSpellID: c.areaOfSpell, EndsWithTurn: c.areaEndsWithTurn, By: c.userID})
 	if err != nil {
 		return Event{}, err
 	}
@@ -259,27 +277,26 @@ func (c *command) updateArea() (Event, error) {
 		return Event{}, err
 	}
 	before := areaRecord(row)
-	if err := c.mayDraw(before.Kind, before.CasterCharacterID, false); err != nil {
+	if err := c.mayDraw(before, false); err != nil {
 		return Event{}, err
 	}
-	in, count, err := c.areaFields(before)
+	changed, err := c.castFields(before, false)
 	if err != nil {
 		return Event{}, err
 	}
-	if spell, ok, err := c.f.text("spell_name", 200, false, false); err != nil {
+	// a new caster must be one they play too
+	if err := c.mayDraw(changed, false); err != nil {
 		return Event{}, err
-	} else if ok && before.Kind != "spell" {
-		return Event{}, httpx.Unprocessable("spell_name: only a spell area has one")
-	} else if ok {
-		in.SpellName = spell
+	}
+	in, count, err := c.areaFields(changed)
+	if err != nil {
+		return Event{}, err
 	}
 	cells, err := json.Marshal(in.Cells)
 	if err != nil {
 		return Event{}, err
 	}
-	row, err = c.q.UpdateArea(c.ctx, db.UpdateAreaParams{Name: in.Name, Description: in.Description, Active: in.Active,
-		Shown: in.Shown, Difficult: in.Difficult, Cells: cells, CellCount: int32(count), SpellName: in.SpellName,
-		By: c.userID, ID: row.ID, CampaignID: row.CampaignID})
+	row, err = c.q.UpdateArea(c.ctx, updateAreaParams(row, in, cells, count, c.userID))
 	if err != nil {
 		return Event{}, err
 	}
@@ -294,14 +311,22 @@ func (c *command) removeArea() (Event, error) {
 		return Event{}, err
 	}
 	gone := areaRecord(row)
-	if err := c.mayDraw(gone.Kind, gone.CasterCharacterID, false); err != nil {
+	if err := c.mayDraw(gone, false); err != nil {
 		return Event{}, err
 	}
+	return c.dropArea(row)
+}
+
+// dropArea removes an area of this command's scene, whoever may: area.remove's checks are done, or it ends with
+// its active spell.
+func (c *command) dropArea(row db.DndVttSceneArea) (Event, error) {
+	gone := areaRecord(row)
 	if err := c.q.RemoveArea(c.ctx, db.RemoveAreaParams{ID: row.ID, CampaignID: row.CampaignID}); err != nil {
 		return Event{}, err
 	}
 	return c.event(draft{typ: AreaRemoved, audience: AudienceAll, payload: areaRemovedPayload{AreaID: row.ID,
-		WasSeen: gone.seenByPlayers(c.table), WasActive: gone.Active, CasterCharacterID: gone.CasterCharacterID}})
+		WasSeen: gone.seenByPlayers(c.table), WasActive: gone.Active, CasterCharacterID: gone.CasterCharacterID,
+		CasterTokenID: gone.CasterTokenID, CreatedBy: gone.CreatedBy}})
 }
 
 // clipAreas cuts the scene's areas to a new width × height, before the scene is saved at that size: the cells past
@@ -352,9 +377,7 @@ func clipAreas(ctx context.Context, q *db.Queries, scene db.DndVttScene, width, 
 			return nil, err
 		}
 		before := areaRecord(c.row)
-		row, err := q.UpdateArea(ctx, db.UpdateAreaParams{Name: c.row.Name, Description: c.row.Description,
-			Active: c.row.Active, Shown: c.row.Shown, Difficult: c.row.Difficult, Cells: cells, CellCount: int32(c.count),
-			SpellName: c.row.SpellName, By: by, ID: c.row.ID, CampaignID: c.row.CampaignID})
+		row, err := q.UpdateArea(ctx, updateAreaParams(c.row, before, cells, c.count, by))
 		if err != nil {
 			return nil, err
 		}
@@ -378,7 +401,8 @@ func (v *Viewer) areaEvent(e Event) (string, any, bool) {
 		if json.Unmarshal(e.Payload, &p) != nil {
 			return "", nil, false
 		}
-		theirs := p.WasActive && v.casts(AreaRecord{Kind: "spell", CasterCharacterID: p.CasterCharacterID})
+		theirs := p.WasActive && v.casts(AreaRecord{Kind: "spell", CasterCharacterID: p.CasterCharacterID,
+			CasterTokenID: p.CasterTokenID, CreatedBy: p.CreatedBy})
 		if !v.DM() && !p.WasSeen && !theirs {
 			return "", nil, false
 		}

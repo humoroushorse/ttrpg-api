@@ -1,0 +1,11 @@
+DROP INDEX dnd_vtt.ix_dnd_vtt_scene_area_spell_id;
+DROP INDEX dnd_vtt.ix_dnd_vtt_scene_area_caster_token_id;
+ALTER TABLE dnd_vtt.scene_area
+    DROP CONSTRAINT fk_scene_area_spell,
+    DROP CONSTRAINT ck_scene_area_follows_caster,
+    DROP CONSTRAINT ck_scene_area_cast,
+    DROP CONSTRAINT ck_scene_area_shape,
+    DROP COLUMN follows_caster,
+    DROP COLUMN shape,
+    DROP COLUMN caster_token_id,
+    DROP COLUMN spell_id;

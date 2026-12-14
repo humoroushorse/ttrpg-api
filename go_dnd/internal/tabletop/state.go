@@ -30,6 +30,8 @@ type stateView struct {
 	Tokens        []TokenView `json:"tokens"`
 	// the scene's areas the viewer may see
 	Areas []AreaRecord `json:"areas"`
+	// the scene's links the viewer may see; a player gets only their ends on this scene
+	Links []LinkRecord `json:"links"`
 	// the scene's shared measures, one a user
 	Measures []sharedMeasure `json:"measures"`
 	Members  []memberScene   `json:"members,omitempty"`
@@ -43,6 +45,10 @@ type stateView struct {
 	// a player behind the curtain: no scene, only their own characters (their cards)
 	Curtained    bool        `json:"curtained,omitempty"`
 	CharacterIDs []uuid.UUID `json:"character_ids,omitempty"`
+	// player view: whom a DM reads it as, and where they really are
+	Viewing *viewingView `json:"viewing,omitempty"`
+	// the campaign's active spells the caller sees: DMs every one, players their characters'
+	ActiveSpells []ActiveSpellRecord `json:"active_spells"`
 }
 
 // errSceneNotRead: the scene asked for (?scene=) isn't in the snapshot. Trashed, never made, or made a
@@ -65,10 +71,10 @@ func (h *TableRoutes) ReadVttState(w http.ResponseWriter, r *http.Request, id ap
 		if p.MinSeq != nil && *p.MinSeq < 0 {
 			return stateView{}, httpx.Unprocessable("min_seq can't be negative")
 		}
-		out, err := h.readState(ctx, h.replica, id, userID, p.Scene)
+		out, err := h.readState(ctx, h.replica, id, userID, p.Scene, (*string)(p.ViewAs))
 		behind := err == nil && p.MinSeq != nil && out.Seq < *p.MinSeq
 		if behind || errors.Is(err, errSceneNotRead) {
-			out, err = h.readState(ctx, h.master, id, userID, p.Scene)
+			out, err = h.readState(ctx, h.master, id, userID, p.Scene, (*string)(p.ViewAs))
 		}
 		if errors.Is(err, errSceneNotRead) {
 			err = sceneNotFound(*p.Scene)
@@ -83,8 +89,9 @@ func (h *TableRoutes) ReadVttState(w http.ResponseWriter, r *http.Request, id ap
 }
 
 // readState is the table as userID may see it, in one snapshot of pool: requested, or their current
-// scene when it's nil.
-func (h *TableRoutes) readState(ctx context.Context, pool *pgxpool.Pool, id, userID uuid.UUID, requested *uuid.UUID) (stateView, error) {
+// scene when it's nil. viewAsParam: a DM reading it as one of the players would, on requested.
+func (h *TableRoutes) readState(ctx context.Context, pool *pgxpool.Pool, id, userID uuid.UUID, requested *uuid.UUID,
+	viewAsParam *string) (stateView, error) {
 	tx, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return stateView{}, err
@@ -95,20 +102,31 @@ func (h *TableRoutes) readState(ctx context.Context, pool *pgxpool.Pool, id, use
 	if err != nil {
 		return stateView{}, err
 	}
-	st, err := tableState(ctx, q, id, userID)
+	view, err := viewAs(ctx, q, who, userID, viewAsParam)
 	if err != nil {
 		return stateView{}, err
 	}
-	characters, err := q.CampaignCharacterEditors(ctx, db.CampaignCharacterEditorsParams{CampaignID: id, UserID: userID})
+	if view != nil {
+		if requested == nil {
+			return stateView{}, httpx.Unprocessable("scene: required with view_as, the scene to see")
+		}
+		userID, who = view.UserID, view.Campaign
+	}
+	viewer, st, err := tableViewer(ctx, q, id, userID, who)
 	if err != nil {
 		return stateView{}, err
 	}
-	viewer := NewViewer(userID, who, st.ActiveSceneID, st.MemberSceneID, characters)
-	viewer.Table = parseTableSettings(st.Settings)
-	viewer.Curtain, viewer.Lifted = st.Curtain, st.CurtainLifted
-	out := stateView{UserID: userID, Role: string(who.Role), Seq: st.LastSeq, Tokens: []TokenView{}, Areas: []AreaRecord{},
+	var seen *viewingView
+	if view != nil {
+		where := view.on(viewer, st, *requested)
+		seen = &where
+	}
+	out := stateView{UserID: userID, Viewing: seen, Role: string(who.Role), Seq: st.LastSeq, Tokens: []TokenView{}, Areas: []AreaRecord{}, Links: []LinkRecord{},
 		Measures: []sharedMeasure{},
 		Settings: parseTableSettings(st.Settings)}
+	if out.ActiveSpells, err = sceneActiveSpells(ctx, q, viewer, id); err != nil {
+		return stateView{}, err
+	}
 	if viewer.Curtained() {
 		out.Curtained, out.CharacterIDs = true, viewer.ownCharacters()
 		return out, nil
@@ -181,6 +199,9 @@ func (h *TableRoutes) readState(ctx context.Context, pool *pgxpool.Pool, id, use
 			out.Areas = append(out.Areas, a)
 		}
 	}
+	if out.Links, err = sceneLinks(ctx, q, viewer, id, *sceneID); err != nil {
+		return stateView{}, err
+	}
 	if out.Measures, err = sceneMeasures(ctx, q, id, *sceneID); err != nil {
 		return stateView{}, err
 	}
@@ -212,6 +233,9 @@ func sceneFight(ctx context.Context, q *db.Queries, viewer *Viewer, campaignID, 
 		for _, row := range rows {
 			records[row.ID] = tokenRecordFromList(row)
 		}
+	}
+	if err := combatantTokensElsewhere(ctx, q, enc, records); err != nil {
+		return nil, err
 	}
 	knownBy := viewer.UserID
 	if viewer.DM() {
