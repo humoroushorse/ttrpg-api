@@ -247,6 +247,8 @@ func constraintError(err error) error {
 		return httpx.Conflict("that character already has a token in this scene")
 	case "uq_scene_token_scene_id_number":
 		return httpx.Conflict("another token in this scene already has that number")
+	case "uq_scene_link_end_tile":
+		return httpx.Conflict("that tile has a scene link already; one a tile")
 	case "uq_scene_area_scene_id_arrival":
 		return httpx.Conflict("this scene has an arrival zone already; redraw it instead")
 	case "fk_scene_token_character", "fk_scene_token_controller_character":

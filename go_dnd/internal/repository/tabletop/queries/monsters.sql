@@ -20,3 +20,42 @@ SELECT t.id AS token_id, m.initiative_bonus::int AS initiative_bonus
 FROM dnd_vtt.scene_token t
 JOIN dnd.monster m ON m.id = t.monster_id
 WHERE t.id = ANY(@token_ids::uuid[]) AND t.campaign_id = @campaign_id::uuid AND m.initiative_bonus IS NOT NULL;
+-- Summons from spells (internal/tabletop/summons.go).
+-- name: SpellToSummon :one
+-- A live catalog spell with its VTT block, for what it summons.
+SELECT sp.id, sp.name, sp.slug, sp.level, sp.dnd_version_year, sp.vtt, s.slug AS source_slug
+FROM dnd.spell sp
+JOIN dnd.source s ON s.id = sp.source_id
+WHERE sp.id = @id::uuid AND sp.deleted_at IS NULL;
+-- name: SummonMonstersBySlug :many
+-- The stat blocks a summon names (bare slugs, unique in an edition).
+SELECT m.id, m.name, m.slug, m.size, m.creature_type, m.challenge_rating, m.is_srd, s.slug AS source_slug
+FROM dnd.monster m
+JOIN dnd.source s ON s.id = m.source_id
+WHERE m.dnd_version_year = @year::int AND m.slug = ANY(@slugs::text[]) AND m.deleted_at IS NULL
+ORDER BY m.name, m.id;
+-- name: SummonMonstersByQuery :many
+-- An edition's monsters a summon's query allows: any of its creature types (a compound type, "Celestial, Fey or
+-- Fiend", counts as each) and subtypes (lowercase; none: any), a challenge rating at most cr_max, and a smallest
+-- size at most size_max (1 Tiny to 6 Gargantuan). Lowest challenge rating first.
+SELECT m.id, m.name, m.slug, m.size, m.creature_type, m.challenge_rating, m.is_srd, s.slug AS source_slug
+FROM dnd.monster m
+JOIN dnd.source s ON s.id = m.source_id
+WHERE m.dnd_version_year = @year::int AND m.deleted_at IS NULL
+  AND (cardinality(@creature_types::text[]) = 0
+       OR regexp_split_to_array(lower(m.creature_type), ',\s*|\s+or\s+') && @creature_types::text[])
+  AND (cardinality(@creature_subtypes::text[]) = 0
+       OR (SELECT array_agg(lower(st)) FROM unnest(m.creature_subtypes) AS st) && @creature_subtypes::text[])
+  AND (sqlc.narg(cr_max)::float8 IS NULL
+       OR (CASE WHEN m.challenge_rating ~ '^[0-9]+$' THEN m.challenge_rating::float8
+                WHEN m.challenge_rating ~ '^[0-9]+/[0-9]+$'
+                    THEN split_part(m.challenge_rating, '/', 1)::float8
+                         / NULLIF(split_part(m.challenge_rating, '/', 2)::float8, 0) END) <= sqlc.narg(cr_max)::float8)
+  AND (sqlc.narg(size_max)::int IS NULL
+       OR (SELECT min(array_position(ARRAY['tiny', 'small', 'medium', 'large', 'huge', 'gargantuan'], lower(sz)))
+           FROM unnest(m.size) AS sz) <= sqlc.narg(size_max)::int)
+ORDER BY (CASE WHEN m.challenge_rating ~ '^[0-9]+$' THEN m.challenge_rating::float8
+               WHEN m.challenge_rating ~ '^[0-9]+/[0-9]+$'
+                   THEN split_part(m.challenge_rating, '/', 1)::float8
+                        / NULLIF(split_part(m.challenge_rating, '/', 2)::float8, 0) END) NULLS LAST, m.name, m.id
+LIMIT 200;

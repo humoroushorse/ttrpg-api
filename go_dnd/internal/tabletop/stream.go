@@ -26,8 +26,8 @@ import (
 const replayLimit = 1000
 
 // StreamVttEvents is GET /vtt/campaigns/{entity_id}/events: server-sent events for the whole campaign,
-// built for the caller. It replays what they missed from the log (from the primary), then follows the
-// hub.
+// built for the caller, or for the player a DM views the table as (view_as, on scene). It replays what they
+// missed from the log (from the primary), then follows the hub.
 func (h *TableRoutes) StreamVttEvents(w http.ResponseWriter, r *http.Request, id api.EntityId, p api.StreamVttEventsParams) {
 	ctx := r.Context()
 	logger := logging.FromContext(ctx)
@@ -47,12 +47,7 @@ func (h *TableRoutes) StreamVttEvents(w http.ResponseWriter, r *http.Request, id
 		writeError(w, r, err)
 		return
 	}
-	st, err := tableState(ctx, q, id, userID)
-	if err != nil {
-		writeError(w, r, err)
-		return
-	}
-	characters, err := q.CampaignCharacterEditors(ctx, db.CampaignCharacterEditorsParams{CampaignID: id, UserID: userID})
+	viewer, st, err := streamViewer(ctx, q, id, userID, who, p)
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -62,14 +57,12 @@ func (h *TableRoutes) StreamVttEvents(w http.ResponseWriter, r *http.Request, id
 		writeError(w, r, err)
 		return
 	}
-	viewer := NewViewer(userID, who, st.ActiveSceneID, st.MemberSceneID, characters)
-	viewer.Table = parseTableSettings(st.Settings)
-	viewer.Curtain, viewer.Lifted = st.Curtain, st.CurtainLifted
 	if err := viewer.loadFights(ctx, q, id); err != nil {
 		writeError(w, r, err)
 		return
 	}
-	if err := h.loadKnownCombatants(ctx, viewer, id, true); err != nil {
+	// a player view writes nothing: the player's own stream records what they've seen
+	if err := h.loadKnownCombatants(ctx, viewer, id, viewer.Pinned == nil); err != nil {
 		writeError(w, r, err)
 		return
 	}
@@ -125,7 +118,7 @@ func (h *TableRoutes) StreamVttEvents(w http.ResponseWriter, r *http.Request, id
 	apply := func(e Event) bool {
 		if viewer.NeedsCharacters(e) {
 			if rows, err := db.New(h.master).CampaignCharacterEditors(ctx,
-				db.CampaignCharacterEditorsParams{CampaignID: id, UserID: userID}); err == nil {
+				db.CampaignCharacterEditorsParams{CampaignID: id, UserID: viewer.UserID}); err == nil {
 				viewer.SetCharacters(rows)
 			}
 		}
@@ -276,6 +269,34 @@ func (s *sse) flush() {
 			s.err = err
 		}
 	}
+}
+
+// streamViewer is the viewer the stream is built for: the caller, or the player a DM views the table as, pinned
+// to the scene the DM has open.
+func streamViewer(ctx context.Context, q *db.Queries, id, userID uuid.UUID, who access.Campaign,
+	p api.StreamVttEventsParams) (*Viewer, db.TableStateRow, error) {
+	view, err := viewAs(ctx, q, who, userID, (*string)(p.ViewAs))
+	if err != nil {
+		return nil, db.TableStateRow{}, err
+	}
+	if view == nil {
+		if p.Scene != nil {
+			return nil, db.TableStateRow{}, httpx.Unprocessable("scene: only with view_as")
+		}
+		return tableViewer(ctx, q, id, userID, who)
+	}
+	if p.Scene == nil {
+		return nil, db.TableStateRow{}, httpx.Unprocessable("scene: required with view_as, the scene to see")
+	}
+	if _, err := liveScene(ctx, q, id, *p.Scene); err != nil {
+		return nil, db.TableStateRow{}, err
+	}
+	viewer, st, err := tableViewer(ctx, q, id, view.UserID, view.Campaign)
+	if err != nil {
+		return nil, st, err
+	}
+	view.on(viewer, st, *p.Scene)
+	return viewer, st, nil
 }
 
 // loadKnownCombatants: the viewer's scene's, and those of fights they're in on other scenes. On connect it

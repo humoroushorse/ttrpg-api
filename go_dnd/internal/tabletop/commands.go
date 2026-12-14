@@ -20,7 +20,7 @@ import (
 
 // Each command's fields, besides type, command_id and scene_id.
 var commandFields = map[string][]string{
-	TokenMove:   {"token_id", "x", "y"},
+	TokenMove:   {"token_id", "x", "y", "path", "request_id"},
 	TokensMove:  {"moves"},
 	TokenAdd:    {"kind", "character_id", "controller_character_id", "name", "player_name", "number", "disposition", "player_disposition", "image_url", "x", "y", "size_cells", "layer"},
 	TokenUpdate: {"token_id", "controller_character_id", "name", "player_name", "number", "disposition", "player_disposition", "image_url", "size_cells", "layer", "seen_by"},
@@ -31,9 +31,11 @@ var commandFields = map[string][]string{
 
 func init() {
 	// hit points, effects, concentration (play.go); fights (encounters.go); monsters (monsters.go); areas (areas.go);
-	// shared measures (measures.go); saved markers (saved_markers.go)
+	// shared measures (measures.go); saved markers (saved_markers.go); summons (summon_place.go); scene links (links.go);
+	// active spells and slots (active_spells.go, slots.go); actions and movement (actions.go, movement.go)
 	for _, more := range []map[string][]string{playCommandFields, encounterCommandFields, monsterCommandFields,
-		areaCommandFields, measureCommandFields, savedMarkerCommandFields} {
+		areaCommandFields, measureCommandFields, savedMarkerCommandFields, summonCommandFields, linkCommandFields,
+		spellCommandFields, actionCommandFields, movementCommandFields} {
 		for typ, keys := range more {
 			commandFields[typ] = keys
 		}
@@ -149,6 +151,36 @@ func (h *TableRoutes) PostVttCommand(w http.ResponseWriter, r *http.Request, id 
 			events, err = one(c.updateArea())
 		case AreaRemove:
 			events, err = one(c.removeArea())
+		case LinkAdd:
+			events, err = one(c.addLink())
+		case LinkUpdate:
+			events, err = one(c.updateLink())
+		case LinkRemove:
+			events, err = one(c.removeLink())
+		case LinkGo:
+			events, err = c.goThroughLink()
+		case SpellCast:
+			events, err = c.castActiveSpell()
+		case SpellPlace:
+			events, err = c.placeSpell()
+		case SpellCancel:
+			events, err = c.cancelSpell()
+		case SpellEnd:
+			events, err = c.endSpell()
+		case SlotsUpdate:
+			events, err = one(c.updateSlots())
+		case ActionTake:
+			events, err = c.takeAction()
+		case StandUp:
+			events, err = c.standUp()
+		case MoveRequest:
+			events, err = c.requestMove()
+		case MoveRefuse:
+			events, err = c.refuseMove()
+		case MoveUndo:
+			events, err = c.undoMove()
+		case Rest:
+			events, err = c.rest()
 		case MeasureShow:
 			events, err = c.showMeasure()
 		case MeasureClear:
@@ -165,6 +197,8 @@ func (h *TableRoutes) PostVttCommand(w http.ResponseWriter, r *http.Request, id 
 			events, err = c.placeMonsters()
 		case SavedMarkerPlace:
 			events, err = c.placeSaved()
+		case SummonPlace:
+			events, err = c.placeSummon()
 		case HealthUpdate:
 			events, err = one(c.updateHealth())
 		case HealthUndo:
@@ -201,7 +235,7 @@ func (h *TableRoutes) PostVttCommand(w http.ResponseWriter, r *http.Request, id 
 		if len(events) > 0 {
 			out.Seq = &events[len(events)-1].Seq
 		}
-		out.Token, out.Tokens = c.answer, c.placed
+		out.Token, out.Tokens, out.Warnings = c.answer, c.placed, c.warnings
 		live = c.live
 		return events, nil
 	})
@@ -236,6 +270,11 @@ type command struct {
 	viewer    *Viewer
 	table     TableSettings
 	stats     StatsFunc
+	// the table's state, locked: going through a link moves players, and makes a command for the far scene
+	st db.LockTableStateRow
+	// the active spell an area.add made by a cast belongs to, or that it's an instantaneous one's, gone with the turn
+	areaOfSpell      *uuid.UUID
+	areaEndsWithTurn bool
 	// the token as the caller sees it, for token.add and token.update
 	answer *TokenView
 	// the tokens monster.place added, as the caller sees them
@@ -246,6 +285,12 @@ type command struct {
 	ended *[]endedEffect
 	// published after the commit, never saved
 	live []Event
+	// what the command did that the rules warn about (an action used twice, a move past its speed), for the answer
+	warnings []string
+	// the moves of this command, undone together
+	batchID uuid.UUID
+	// the move.request a DM's token.move allows
+	requestID *uuid.UUID
 }
 
 // newCommand: f is empty for a command the API makes itself (a reset ending a fight).
@@ -257,7 +302,7 @@ func newCommand(ctx context.Context, q *db.Queries, who access.Campaign, st db.L
 	}
 	c := &command{ctx: ctx, q: q, f: f, who: who, scene: scene, userID: userID, commandID: commandID,
 		viewer: NewViewer(userID, who, st.ActiveSceneID, st.MemberSceneID, characters),
-		table:  parseTableSettings(st.Settings), stats: stats}
+		table:  parseTableSettings(st.Settings), stats: stats, st: st}
 	c.viewer.Table = c.table
 	c.viewer.Curtain, c.viewer.Lifted = st.Curtain, st.CurtainLifted
 	return c, nil

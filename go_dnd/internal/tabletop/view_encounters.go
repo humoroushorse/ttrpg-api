@@ -36,14 +36,20 @@ type CombatantView struct {
 	Dice            []int32 `json:"dice,omitempty"`
 	InitiativeBonus *int32  `json:"initiative_bonus,omitempty"`
 	ReactionUsed    bool    `json:"reaction_used"`
+	TurnUse
 	// a player's look of one they knew stays as it was while hidden
 	Hidden bool           `json:"hidden"`
 	Look   *CombatantLook `json:"look,omitempty"`
 	CanAct bool           `json:"can_act"`
 	// in the tracker's Away section, out of the order (the DM's call; everyone sees it)
 	MovedAway bool `json:"moved_away"`
-	// players: its token as they see it, for a fight followed from another scene (Look is a hidden one's)
+	// players: its token as they see it, for a fight followed from another scene (Look is a hidden one's); DMs too
+	// while it's elsewhere, as the fight's scene doesn't have it
 	Face *CombatantLook `json:"face,omitempty"`
+	// its token went to another scene through a link: the fight spans both
+	Elsewhere bool `json:"elsewhere,omitempty"`
+	// DMs: that scene
+	TokenSceneID *uuid.UUID `json:"token_scene_id,omitempty"`
 }
 
 func (v *Viewer) know(id uuid.UUID) {
@@ -55,8 +61,8 @@ func (v *Viewer) know(id uuid.UUID) {
 
 func (v *Viewer) knows(id uuid.UUID) bool { return v.DM() || v.KnownCombatants[id] }
 
-// Combatant: a player seeing it knows it from here on.
-func (v *Viewer) Combatant(r CombatantRecord) (CombatantView, bool) {
+// Combatant: a player seeing it knows it from here on. fightScene: the fight's, to tell a token elsewhere.
+func (v *Viewer) Combatant(r CombatantRecord, fightScene uuid.UUID) (CombatantView, bool) {
 	tok := access.Token{ID: r.TokenID, Layer: r.Layer, CharacterID: r.CharacterID, ControllerCharacterID: r.ControllerCharacterID,
 		SeenBy: r.SeenBy}
 	if !v.Campaign.TokenVisible(tok, v.Editable) {
@@ -70,7 +76,7 @@ func (v *Viewer) Combatant(r CombatantRecord) (CombatantView, bool) {
 	}
 	plays := v.Campaign.CanMoveToken(tok, v.Editable)
 	out := CombatantView{ID: r.ID, TokenID: r.TokenID, Rolled: r.Initiative != nil, ReactionUsed: r.ReactionUsed,
-		Hidden: tok.HiddenFromPlayers(), CanAct: plays, MovedAway: r.MovedAway}
+		TurnUse: r.TurnUse, Hidden: tok.HiddenFromPlayers(), CanAct: plays, MovedAway: r.MovedAway}
 	if plays || r.Kind == "character" {
 		out.Initiative = r.Initiative
 	}
@@ -78,9 +84,14 @@ func (v *Viewer) Combatant(r CombatantRecord) (CombatantView, bool) {
 		bonus := r.InitiativeBonus
 		out.Roll, out.Dice, out.InitiativeBonus = r.Roll, r.Dice, &bonus
 	}
+	// a record from before fights spanned scenes has no token scene
+	out.Elsewhere = r.TokenSceneID != uuid.Nil && r.TokenSceneID != fightScene
 	if !v.DM() {
 		v.know(r.ID)
 		out.Face = r.Face
+	} else if out.Elsewhere {
+		scene := r.TokenSceneID
+		out.Face, out.TokenSceneID = r.Face, &scene
 	}
 	return out, true
 }
@@ -101,7 +112,7 @@ func (v *Viewer) Encounter(enc db.DndVttEncounter, rows []db.CombatantsRow, toke
 		if !ok {
 			continue // a soft-deleted character's
 		}
-		if view, ok := v.Combatant(combatantRecord(combatantFromRow(r), tok)); ok {
+		if view, ok := v.Combatant(combatantRecord(combatantFromRow(r), tok), enc.SceneID); ok {
 			out.Combatants = append(out.Combatants, view)
 		}
 	}
@@ -153,7 +164,7 @@ func (v *Viewer) encounterEvent(e Event) (any, bool) {
 		view := EncounterView{ID: p.Encounter.ID, SceneID: p.Encounter.SceneID, Round: p.Encounter.Round, TurnSeq: &seq,
 			Combatants: []CombatantView{}}
 		for _, r := range p.Combatants {
-			if c, ok := v.Combatant(r); ok {
+			if c, ok := v.Combatant(r, p.Encounter.SceneID); ok {
 				view.Combatants = append(view.Combatants, c)
 			}
 		}
@@ -164,8 +175,12 @@ func (v *Viewer) encounterEvent(e Event) (any, bool) {
 			return nil, false
 		}
 		out := encounterUpdatedView{EncounterID: p.EncounterID, Combatants: []CombatantView{}, Removed: []uuid.UUID{}}
+		var fightScene uuid.UUID
+		if e.SceneID != nil {
+			fightScene = *e.SceneID
+		}
 		for _, r := range p.Combatants {
-			if c, ok := v.Combatant(r); ok {
+			if c, ok := v.Combatant(r, fightScene); ok {
 				out.Combatants = append(out.Combatants, c)
 			}
 		}

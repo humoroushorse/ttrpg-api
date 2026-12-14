@@ -1,6 +1,7 @@
 package tabletop
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -58,6 +59,34 @@ func (h *TableRoutes) SaveVttSceneStart(w http.ResponseWriter, r *http.Request, 
 	httpx.WriteJSON(w, http.StatusOK, sceneView(saved))
 }
 
+// takeBackStartTokens removes, from wherever they are, the tokens of the scene's start layout that went to another
+// scene through a link: a token.removed on each, and out of a fight there.
+func takeBackStartTokens(ctx context.Context, q *db.Queries, who access.Campaign, st db.LockTableStateRow,
+	s db.DndVttScene, by uuid.UUID, stats StatsFunc) ([]Event, error) {
+	elsewhere, err := q.StartTokensElsewhere(ctx, db.StartTokensElsewhereParams{SceneID: s.ID, CampaignID: s.CampaignID})
+	if err != nil {
+		return nil, err
+	}
+	var events []Event
+	for _, t := range elsewhere {
+		// a scene in the trash too: the token's id is still taken
+		there, err := q.Scene(ctx, t.SceneID)
+		if err != nil {
+			return nil, err
+		}
+		c, err := newCommand(ctx, q, who, st, there, by, nil, fields{}, stats)
+		if err != nil {
+			return nil, err
+		}
+		gone, err := c.removeToken(t)
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, gone...)
+	}
+	return events, nil
+}
+
 // ResetVttScene is POST /vtt/scenes/{entity_id}/reset: the scene goes back to its start layout. Tokens
 // placed since go, removed ones come back, every token goes back to its spot; a token of a character
 // that left the campaign stays gone.
@@ -85,6 +114,13 @@ func (h *TableRoutes) ResetVttScene(w http.ResponseWriter, r *http.Request, scen
 			if err != nil {
 				return nil, err
 			}
+			// tokens of its start that went to another scene through a link come back: off that scene first, as
+			// the start puts them back under their own ids
+			back, err := takeBackStartTokens(ctx, q, who, st, s, userID, h.table.stats)
+			if err != nil {
+				return nil, err
+			}
+			ended = append(ended, back...)
 			// all of them out, then the start's in: updating in place could briefly give two tokens the
 			// same number (or character) and trip the scene's unique constraints
 			if err := q.ClearSceneTokens(ctx, db.ClearSceneTokensParams{SceneID: sceneID, CampaignID: campaignID}); err != nil {

@@ -114,6 +114,9 @@ const (
 	ManageScenes CampaignAction = "create, change or delete scenes, or move players between them"
 	PlaceTokens  CampaignAction = "add, change or remove tokens"
 	RunFights    CampaignAction = "run a fight"
+	// player view: the table read as one of its players would. Its own action so that permissions, when they come,
+	// can grant it apart from running the table; the DMs only, for now
+	ViewAsPlayer CampaignAction = "see the table as one of its players"
 )
 
 // Can reports whether the caller may take the action.
@@ -125,7 +128,7 @@ func (c Campaign) Can(a CampaignAction) bool {
 	case Leave:
 		return member && !c.Owner // the owner is a permanent DM
 	case EditCampaign, ManageDMs, ManageInvites, RemoveMember, ApproveExceptions, Give, ManageScenes, PlaceTokens,
-		RunFights:
+		RunFights, ViewAsPlayer:
 		return c.Role == DM
 	case DeleteCampaign:
 		return c.Owner

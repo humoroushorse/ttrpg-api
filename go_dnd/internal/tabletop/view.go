@@ -97,6 +97,10 @@ type Viewer struct {
 	Campaign access.Campaign
 	// the campaign's active scene, and the viewer's scene when a DM moved them elsewhere
 	Active, Moved *uuid.UUID
+	// player view (viewing.go): the scene the DM has open, which the viewer stays on wherever the player goes, and
+	// the DM, whose stream it is: it ends when they're no longer a DM
+	Pinned   *uuid.UUID
+	ViewedBy uuid.UUID
 	// the campaign's live characters, and the ones the viewer may edit (access.EditableCharacters)
 	Known, Editable map[uuid.UUID]bool
 	// the DM's curtain is down, and lifted for the viewer (curtain.go); kept current by curtain.changed
@@ -136,8 +140,11 @@ func (v *Viewer) SetCharacters(rows []db.CampaignCharacterEditorsRow) {
 // DM reports whether the viewer is one of the campaign's DMs.
 func (v *Viewer) DM() bool { return v.Campaign.Role == access.DM }
 
-// Current is the scene the viewer is on: where a DM moved them, else the active scene.
+// Current is the scene the viewer is on: a player view's, else where a DM moved them, else the active scene.
 func (v *Viewer) Current() *uuid.UUID {
+	if v.Pinned != nil {
+		return v.Pinned
+	}
 	if v.Moved != nil {
 		return v.Moved
 	}
@@ -303,6 +310,9 @@ func (v *Viewer) Apply(e Event) ([]Outgoing, StreamAction) {
 	case MemberUpdated:
 		var p memberPayload
 		_ = json.Unmarshal(e.Payload, &p)
+		if v.Pinned != nil && p.UserID == v.ViewedBy && access.Role(p.Role) != access.DM {
+			return out(e.Type, raw), ReloadAndClose
+		}
 		if p.UserID == v.UserID && access.Role(p.Role) != v.Campaign.Role {
 			return out(e.Type, raw), ReloadAndClose
 		}
@@ -310,16 +320,21 @@ func (v *Viewer) Apply(e Event) ([]Outgoing, StreamAction) {
 	case MemberLeft:
 		var p memberPayload
 		_ = json.Unmarshal(e.Payload, &p)
-		if p.UserID == v.UserID {
+		if p.UserID == v.UserID || (v.Pinned != nil && p.UserID == v.ViewedBy) {
 			return out(e.Type, raw), Close
 		}
 		return out(e.Type, raw), Continue
 	case CampaignDeleted:
 		return out(e.Type, raw), Close
 	case CurtainChanged:
+		was := v.behindCurtain()
 		changed := v.applyCurtain(e)
 		if v.DM() {
 			return out(e.Type, raw), Continue
+		}
+		if v.Pinned != nil && v.behindCurtain() != was {
+			// a player view shows no curtain, but its banner says whether the player sees one
+			return nil, ReloadForCurtain
 		}
 		if changed {
 			return nil, ReloadForCurtain
@@ -389,7 +404,24 @@ func (v *Viewer) Apply(e Event) ([]Outgoing, StreamAction) {
 		if json.Unmarshal(e.Payload, &p) != nil || !v.Campaign.TokenVisible(p.Sight.token(p.TokenID), v.Editable) {
 			return nil, Continue
 		}
-		return out(e.Type, movePayload{TokenID: p.TokenID, X: p.X, Y: p.Y}), Continue
+		return out(e.Type, movePayload{TokenID: p.TokenID, X: p.X, Y: p.Y, RequestID: p.RequestID}), Continue
+	case TokenWent:
+		var p wentPayload
+		if json.Unmarshal(e.Payload, &p) != nil || !v.Campaign.TokenVisible(p.Sight.token(p.TokenID), v.Editable) {
+			return nil, Continue
+		}
+		hidden := p.LinkPlayers == "hidden"
+		p.Sight, p.LinkPlayers = nil, ""
+		if !v.DM() {
+			// a player is told the end on their scene, and nothing of a link hidden from them
+			if hidden || e.SceneID == nil || *e.SceneID != p.From.SceneID {
+				p.From.Description = ""
+			}
+			if hidden || e.SceneID == nil || *e.SceneID != p.To.SceneID {
+				p.To.Description = ""
+			}
+		}
+		return out(e.Type, p), Continue
 	case TokenRemoved:
 		var p removePayload
 		_ = json.Unmarshal(e.Payload, &p)
@@ -403,6 +435,16 @@ func (v *Viewer) Apply(e Event) ([]Outgoing, StreamAction) {
 			return nil, Continue
 		}
 		return out(e.Type, scenePayload{Scene: v.Scene(p.Scene)}), Continue
+	case MoveRefused:
+		if !v.moveRefusedFor(e) {
+			return nil, Continue
+		}
+		return out(e.Type, raw), Continue
+	case SpellStarted, SpellUpdated, SpellEnded, SpellCastInstant:
+		if !v.spellEvent(e) {
+			return nil, Continue
+		}
+		return out(e.Type, raw), Continue
 	case CharacterUpdated:
 		// each viewer's copy, sent only when what they see of it changed
 		var p characterUpdatedPayload
@@ -441,6 +483,11 @@ func (v *Viewer) Apply(e Event) ([]Outgoing, StreamAction) {
 		return nil, Continue
 	case AreaAdded, AreaUpdated, AreaRemoved:
 		if typ, payload, ok := v.areaEvent(e); ok {
+			return out(typ, payload), Continue
+		}
+		return nil, Continue
+	case LinkAdded, LinkUpdated, LinkRemoved:
+		if typ, payload, ok := v.linkEvent(e); ok {
 			return out(typ, payload), Continue
 		}
 		return nil, Continue

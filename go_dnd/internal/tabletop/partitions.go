@@ -51,6 +51,11 @@ func RunDailyJobs(ctx context.Context, master *pgxpool.Pool, logger *slog.Logger
 		} else if purged > 0 {
 			logger.Info("scene trash purge", "scenes", purged)
 		}
+		if moves, err := db.New(master).PurgeTokenMoves(ctx); err != nil {
+			logger.Error("token moves purge: failed (retried tomorrow, or at the next start)", "error", err)
+		} else if moves > 0 {
+			logger.Info("token moves purge", "moves", moves)
+		}
 	}
 	run()
 	ticker := time.NewTicker(24 * time.Hour)
@@ -119,6 +124,10 @@ func purgeBatch(ctx context.Context, master *pgxpool.Pool, keepDays int) (n int6
 		return 0, true, err
 	}
 	if n, err = q.PurgeTrashedScenes(ctx, db.PurgeTrashedScenesParams{KeepDays: int32(keepDays), MaxScenes: purgeBatchSize}); err != nil {
+		return 0, true, err
+	}
+	// a link can't be half there: one whose other end's scene went too goes now
+	if _, err = q.DeleteBrokenLinks(ctx); err != nil {
 		return 0, true, err
 	}
 	return n, true, tx.Commit(ctx)

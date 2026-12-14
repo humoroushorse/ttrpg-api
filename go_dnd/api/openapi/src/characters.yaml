@@ -903,6 +903,34 @@ paths:
           $ref: '#/components/responses/Error'
         '422':
           $ref: '#/components/responses/Error'
+  /api/v1/characters/{entity_id}/spells:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    get:
+      tags:
+      - Characters
+      operationId: readCharacterSpells
+      summary: The spells the character has, for the sheet's Spells card (whoever may see its sheet)
+      description: Its picks, prepared spells and those its feats and traits grant (from), and under the spellbook
+        rule its spellbook's (in_book while not prepared), with what each takes to cast, its concentration and duration.
+        Always-prepared subclass spells aren't listed yet (the catalog has only their names).
+      responses:
+        '200':
+          description: The spells
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [character_id, spells]
+                properties:
+                  character_id: {type: string, format: uuid}
+                  spells:
+                    type: array
+                    items: {$ref: '#/components/schemas/VttSpellEntry'}
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
   /api/v1/characters/{entity_id}/editors:
     parameters:
     - $ref: '#/components/parameters/EntityId'

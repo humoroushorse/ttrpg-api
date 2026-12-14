@@ -1,0 +1,128 @@
+package tabletop
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/humoroushorse/go_dnd/internal/httpx"
+	db "github.com/humoroushorse/go_dnd/internal/repository/tabletop"
+)
+
+func codeOf(err error) string {
+	var answer *httpx.Error
+	if !errors.As(err, &answer) {
+		return ""
+	}
+	return answer.Code
+}
+
+func TestCastingUses(t *testing.T) {
+	for cost, want := range map[string]string{"action": UsesAction, "bonus_action": UsesBonusAction,
+		"reaction": UsesReaction, "minute": UsesLonger, "hour": UsesLonger, "special": UsesAction} {
+		if got := castingUses(ptr(cost)); got != want {
+			t.Errorf("%s takes %s, got %s", cost, want, got)
+		}
+	}
+	if castingUses(nil) != UsesAction {
+		t.Error("a casting time the data doesn't name is an action")
+	}
+}
+
+func TestSpellEntry(t *testing.T) {
+	row := db.TableSpellsRow{Name: "Identify", Level: 1, ActivationCost: ptr("minute"), ActivationAmount: ptr(int32(1)),
+		IsRitual: true, DurationKind: ptr("instantaneous"), Sustain: nil}
+	e := spellEntry(row, true, false, nil, "spell:x")
+	if e.Uses != UsesLonger || e.CastingUnit != "minute" || e.CastingAmount != 1 || !e.Ritual || e.Concentration {
+		t.Errorf("Identify takes a minute, a ritual: %+v", e)
+	}
+	if e.AreaShapes == nil {
+		t.Error("no shapes is an empty list")
+	}
+	guardians := db.TableSpellsRow{Name: "Spirit Guardians", Level: 3, ActivationCost: ptr("action"),
+		Sustain: ptr("concentration"), DurationAmount: ptr(int32(10)), DurationUnit: ptr("minute"),
+		AreaShapes: []string{"emanation"}}
+	if e := spellEntry(guardians, false, true, nil, "spell:y"); !e.Concentration || e.Duration == nil ||
+		e.Duration.Unit != "minutes" || e.CastingUnit != "" || !e.Favorite || e.Yours {
+		t.Errorf("Spirit Guardians, concentration, 10 minutes: %+v", e)
+	}
+}
+
+func TestActionKeys(t *testing.T) {
+	for key, want := range map[string]bool{
+		"action:dash":       true,
+		"bonus_action:hide": true,
+		"spell:00000000-0000-0000-0000-0000000000e2": true,
+		"reaction:shield":   false,
+		"action:Dash":       false,
+		"spell:fireball":    false,
+		"action:dash; drop": false,
+	} {
+		if actionKey.MatchString(key) != want {
+			t.Errorf("%q is a key: %v", key, !want)
+		}
+	}
+	if !knownAction("study") || !knownAction("use_an_object") || knownAction("fly") {
+		t.Error("the standard actions of both editions, nothing else")
+	}
+}
+
+func TestTurnUseOf(t *testing.T) {
+	cb := db.DndVttCombatant{ActionUsed: true, MovementUsed: 15, MovementExtra: 30, Speed: ptr(int32(30))}
+	if u := turnUseOf(cb); !u.ActionUsed || u.BonusActionUsed || u.MovementUsed != 15 || *u.Speed != 30 {
+		t.Errorf("what it used this turn: %+v", u)
+	}
+}
+
+func TestFeatureUses(t *testing.T) {
+	cases := map[string]string{
+		"You can take the Magic action to channel divine energy.":                              UsesAction,
+		"As a Bonus Action, you can enter a Rage.":                                             UsesBonusAction,
+		"When a creature you can see hits you, you can use your reaction to halve the damage.": UsesReaction,
+		"You can take a Bonus Action to Dash. Later, as a Reaction, you can dodge.":            UsesBonusAction,
+		"As an action, you can touch a creature (2014).":                                       UsesAction,
+	}
+	for text, want := range cases {
+		if got, ok := featureUses(text); !ok || got != want {
+			t.Errorf("%q takes %s, got %s %v", text, want, got, ok)
+		}
+	}
+	if _, ok := featureUses("You gain proficiency with heavy armor."); ok {
+		t.Error("a feature that takes nothing isn't listed")
+	}
+}
+
+func TestFeatureAndAttackEntries(t *testing.T) {
+	features := []CharacterFeature{
+		{Name: "Rage", Source: "Barbarian", Text: "*As a Bonus Action*, you can enter a Rage. It lasts 10 minutes."},
+		{Name: "Rage", Source: "Barbarian", Text: "As a Bonus Action, you can enter a Rage."},
+		{Name: "Cunning Action", Source: "Rogue", Text: "you can take one of the following actions as a Bonus Action"},
+		{Name: "Unarmored Defense", Source: "Barbarian", Text: "Your AC equals 10 plus your Dexterity."},
+	}
+	got := featureEntries(features)
+	if len(got) != 1 || got[0].Key != "feature:rage" || got[0].Uses != UsesBonusAction || got[0].Detail != "As a Bonus Action, you can enter a Rage." {
+		t.Errorf("Rage once, its first sentence without markdown; Cunning Action is the standard ones: %+v", got)
+	}
+	if !cunning(CharacterSpells{Features: features}) || cunning(CharacterSpells{Features: features[:1]}) {
+		t.Error("Cunning Action comes from the feature")
+	}
+	attacks := attackEntries([]CharacterAttack{{Name: "Longsword", Bonus: 5, Damage: "1d8+3 Slashing", Versatile: "1d10+3"}})
+	if len(attacks) != 1 || attacks[0].Key != "attack:longsword" || attacks[0].Detail != "+5 to hit, 1d8+3 Slashing (1d10+3 two-handed)" {
+		t.Errorf("an attack with its numbers: %+v", attacks)
+	}
+	for _, key := range []string{"feature:rage", "attack:longsword", "feature:channel-divinity-turn-undead"} {
+		if !actionKey.MatchString(key) {
+			t.Errorf("%s is a key", key)
+		}
+	}
+}
+
+func TestMonsterEntries(t *testing.T) {
+	raw := []byte(`{"actions": [{"name": "Scimitar", "description_markdown": "*Melee Attack Roll:* +4, reach 5 ft. *Hit:* 5."}],
+		"bonus_actions": [{"name": "Nimble Escape", "description_markdown": "The goblin takes the Disengage or Hide action."}],
+		"reactions": null}`)
+	got := monsterEntries(raw)
+	if len(got) != 2 || got[0].Name != "Scimitar" || got[0].Uses != UsesAction || got[1].Uses != UsesBonusAction ||
+		got[0].Detail != "Melee Attack Roll: +4, reach 5 ft." {
+		t.Errorf("its actions then bonus actions, each a sentence: %+v", got)
+	}
+}

@@ -103,7 +103,12 @@ func (h *TableRoutes) RestoreVttScene(w http.ResponseWriter, r *http.Request, sc
 			restored = row
 			e, err := appendEvent(ctx, q, campaignID, userID, nil, draft{typ: SceneRestored, audience: AudienceDMs,
 				sceneID: &row.ID, payload: trashPayload{SceneIDs: ids}})
-			return []Event{e}, err
+			if err != nil {
+				return nil, err
+			}
+			// the links of the scenes back, unless their other end is still in the trash
+			shown, err := linksEvents(ctx, q, campaignID, userID, ids, LinkAdded)
+			return append([]Event{e}, shown...), err
 		})
 	}()
 	if err != nil {

@@ -271,13 +271,61 @@ SELECT t.id, t.campaign_id, t.scene_id, t.kind, t.character_id, t.controller_cha
        t.armor_class AS token_armor_class, t.effects AS token_effects,
        c.name AS character_name, COALESCE(c.details ->> 'portrait', '')::varchar AS character_portrait,
        cs.hp_current, cs.hp_max, cs.hp_temp, cs.armor_class, cs.effects, cs.exhaustion, cs.death_successes,
-       cs.death_failures, cs.concentrating_on,
+       cs.death_failures, cs.concentrating_on, cs.slots_used, cs.pact_slots_used,
        dnd_vtt.character_players_at(t.campaign_id, COALESCE(t.character_id, t.controller_character_id))::uuid[] AS players_at
 FROM dnd_vtt.scene_token t
 LEFT JOIN dnd."character" c ON c.id = t.character_id
 LEFT JOIN dnd_vtt.character_state cs ON cs.campaign_id = t.campaign_id AND cs.character_id = t.character_id
 WHERE t.scene_id = @scene_id::uuid AND (t.character_id IS NULL OR c.deleted_at IS NULL)
 ORDER BY t.created_at, t.id;
+
+-- name: CombatantTokensElsewhere :many
+-- The tokens of a fight's combatants that went to another scene through a link (the fight spans both), as
+-- SceneTokens has them: a fight reads its combatants' tokens wherever they are.
+SELECT t.id, t.campaign_id, t.scene_id, t.kind, t.character_id, t.controller_character_id, t.name,
+       t.player_name, t.number, t.disposition, t.player_disposition, t.image_url, t.x, t.y, t.size_cells,
+       t.layer, t.monster_id, t.seen_by, t.created_at, t.created_by, t.updated_at, t.updated_by,
+       t.hp_current AS token_hp_current, t.hp_max AS token_hp_max, t.hp_temp AS token_hp_temp,
+       t.armor_class AS token_armor_class, t.effects AS token_effects,
+       c.name AS character_name, COALESCE(c.details ->> 'portrait', '')::varchar AS character_portrait,
+       cs.hp_current, cs.hp_max, cs.hp_temp, cs.armor_class, cs.effects, cs.exhaustion, cs.death_successes,
+       cs.death_failures, cs.concentrating_on, cs.slots_used, cs.pact_slots_used,
+       dnd_vtt.character_players_at(t.campaign_id, COALESCE(t.character_id, t.controller_character_id))::uuid[] AS players_at
+FROM dnd_vtt.combatant cb
+JOIN dnd_vtt.scene_token t ON t.id = cb.token_id
+LEFT JOIN dnd."character" c ON c.id = t.character_id
+LEFT JOIN dnd_vtt.character_state cs ON cs.campaign_id = t.campaign_id AND cs.character_id = t.character_id
+WHERE cb.encounter_id = @encounter_id::uuid AND t.scene_id <> @scene_id::uuid
+  AND (t.character_id IS NULL OR c.deleted_at IS NULL)
+ORDER BY t.created_at, t.id;
+
+-- name: MoveTokenToScene :exec
+-- Through a scene link to another scene: the same token (its id, play state and fight), there.
+UPDATE dnd_vtt.scene_token
+SET scene_id = @scene_id::uuid, x = @x::float8, y = @y::float8, number = sqlc.narg(number)::int,
+    updated_at = now(), updated_by = @by::uuid
+WHERE id = @id::uuid AND campaign_id = @campaign_id::uuid;
+
+-- name: StartTokensElsewhere :many
+-- A start layout's tokens that are on another scene now (through a link): a reset takes them back.
+SELECT t.* FROM dnd_vtt.scene_start_token st
+JOIN dnd_vtt.scene_token t ON t.id = st.token_id
+WHERE st.scene_id = @scene_id::uuid AND st.campaign_id = @campaign_id::uuid AND t.scene_id <> st.scene_id
+ORDER BY t.id;
+
+-- name: CharacterPlayersOn :many
+-- The players of a character (its owner, its editors) who are on this scene: the active one, or where a DM moved
+-- them. They follow it through a link.
+SELECT m.user_id
+FROM dnd."character" c
+JOIN dnd.campaign g ON g.id = @campaign_id::uuid
+JOIN dnd.campaign_member m ON m.campaign_id = g.id AND m.role = 'player' AND m.user_id <> g.owner_id
+     AND (m.user_id = c.owner_id
+          OR EXISTS (SELECT 1 FROM dnd.character_editor e WHERE e.character_id = c.id AND e.user_id = m.user_id))
+LEFT JOIN dnd_vtt.member_state ms ON ms.campaign_id = g.id AND ms.user_id = m.user_id
+LEFT JOIN dnd_vtt.campaign_state cs ON cs.campaign_id = g.id
+WHERE c.id = @character_id::uuid AND COALESCE(ms.scene_id, cs.active_scene_id) = @scene_id::uuid
+ORDER BY m.user_id;
 
 -- name: PlayedTokens :many
 -- The campaign's tokens a character plays (its own, or a summon it controls), with the scenes its players are on:
@@ -337,7 +385,7 @@ SELECT t.id, t.campaign_id, t.scene_id, t.kind, t.character_id, t.controller_cha
        t.armor_class AS token_armor_class, t.effects AS token_effects,
        c.name AS character_name, COALESCE(c.details ->> 'portrait', '')::varchar AS character_portrait,
        cs.hp_current, cs.hp_max, cs.hp_temp, cs.armor_class, cs.effects, cs.exhaustion, cs.death_successes,
-       cs.death_failures, cs.concentrating_on,
+       cs.death_failures, cs.concentrating_on, cs.slots_used, cs.pact_slots_used,
        dnd_vtt.character_players_at(t.campaign_id, COALESCE(t.character_id, t.controller_character_id))::uuid[] AS players_at
 FROM dnd_vtt.scene_token t
 LEFT JOIN dnd."character" c ON c.id = t.character_id
@@ -397,27 +445,102 @@ LEFT JOIN dnd."character" c ON c.id = st.character_id
 WHERE st.scene_id = @scene_id::uuid AND st.campaign_id = @campaign_id::uuid
   AND (st.character_id IS NULL OR c.deleted_at IS NULL)
 ORDER BY st.token_id;
+-- Copying a scene (internal/tabletop/copy.go): one scene at a time, parents first.
+-- name: CopyScene :one
+-- A live scene's map, grid and settings as a new scene; no start layout yet. A null sort_order puts it last among
+-- its new siblings.
+INSERT INTO dnd_vtt.scene (campaign_id, parent_id, sort_order, name, background_sources, grid_type, width_cells,
+                           height_cells, cell_px, grid_offset_x, grid_offset_y, grid_distance, grid_units, settings,
+                           created_by, updated_by)
+SELECT @campaign_id::uuid, sqlc.narg(parent_id)::uuid,
+       COALESCE(sqlc.narg(sort_order)::int,
+                (SELECT COALESCE(max(o.sort_order) + 1, 0)::int FROM dnd_vtt.scene o
+                 WHERE o.campaign_id = @campaign_id::uuid AND o.parent_id IS NOT DISTINCT FROM sqlc.narg(parent_id)::uuid
+                   AND o.deleted_at IS NULL)),
+       @name::varchar, s.background_sources, s.grid_type, s.width_cells, s.height_cells, s.cell_px, s.grid_offset_x,
+       s.grid_offset_y, s.grid_distance, s.grid_units, s.settings, @by::uuid, @by::uuid
+FROM dnd_vtt.scene s
+WHERE s.id = @source_id::uuid AND s.deleted_at IS NULL
+RETURNING *;
+-- name: CopySceneMarkers :many
+-- A scene's markers, from its start layout or as they are now, onto the copy under new ids: hit points full, no
+-- temporary ones, no effects. keep_controllers is false across campaigns (the controller is this campaign's).
+-- Spots past the edge (a start saved before the scene shrank) come onto it, as a reset puts them. Each original's
+-- id with its copy's, for the spell areas cast from them. The new ids are made after the sort, so in its order.
+WITH src AS MATERIALIZED (
+SELECT uuidv7()::uuid AS new_id, m.id, m.controller_character_id, m.name, m.player_name, m.number, m.disposition,
+       m.player_disposition, m.image_url, m.x, m.y, m.size_cells, m.layer, m.hp_max, m.armor_class, m.monster_id,
+       m.seen_by
+FROM (SELECT st.token_id AS id, st.controller_character_id, st.name, st.player_name, st.number, st.disposition,
+             st.player_disposition, st.image_url, st.x, st.y, st.size_cells, st.layer, st.hp_max, st.armor_class,
+             st.monster_id, st.seen_by
+      FROM dnd_vtt.scene_start_token st
+      WHERE @from_start::bool AND st.scene_id = @source_id::uuid AND st.kind = 'marker'
+      UNION ALL
+      SELECT t.id, t.controller_character_id, t.name, t.player_name, t.number, t.disposition, t.player_disposition,
+             t.image_url, t.x, t.y, t.size_cells, t.layer, t.hp_max, t.armor_class, t.monster_id, t.seen_by
+      FROM dnd_vtt.scene_token t
+      WHERE NOT @from_start::bool AND t.scene_id = @source_id::uuid AND t.kind = 'marker') m
+ORDER BY m.id
+), copied AS (
+INSERT INTO dnd_vtt.scene_token (id, campaign_id, scene_id, kind, controller_character_id, name, player_name, number,
+                                 disposition, player_disposition, image_url, x, y, size_cells, layer, hp_current,
+                                 hp_max, hp_temp, armor_class, effects, monster_id, seen_by, created_by, updated_by)
+SELECT src.new_id, @campaign_id::uuid, @scene_id::uuid, 'marker',
+       CASE WHEN @keep_controllers::bool THEN src.controller_character_id END,
+       src.name, src.player_name, src.number, src.disposition, src.player_disposition, src.image_url,
+       LEAST(GREATEST(src.x, 0), GREATEST(s.width_cells - src.size_cells, 0))::float8,
+       LEAST(GREATEST(src.y, 0), GREATEST(s.height_cells - src.size_cells, 0))::float8,
+       src.size_cells, src.layer, src.hp_max, src.hp_max, 0, src.armor_class, '[]'::jsonb, src.monster_id, src.seen_by,
+       @by::uuid, @by::uuid
+FROM src
+JOIN dnd_vtt.scene s ON s.id = @scene_id::uuid
+ORDER BY src.new_id
+RETURNING id
+)
+SELECT src.id AS source_token_id, src.new_id AS token_id FROM src;
+-- name: CopySceneAreas :execrows
+-- A scene's areas onto the copy, in the order they were made: the others, spell areas, or both. A spell area keeps
+-- the token it was cast from when that token was copied too (source_token_ids[i] became token_ids[i]).
+INSERT INTO dnd_vtt.scene_area (campaign_id, scene_id, kind, name, description, active, shown, difficult, cells,
+                                cell_count, caster_character_id, spell_name, spell_id, caster_token_id, shape,
+                                follows_caster, created_by, updated_by)
+SELECT @campaign_id::uuid, @scene_id::uuid, a.kind, a.name, a.description, a.active, a.shown, a.difficult, a.cells,
+       a.cell_count, a.caster_character_id, a.spell_name, a.spell_id,
+       (@token_ids::uuid[])[array_position(@source_token_ids::uuid[], a.caster_token_id)], a.shape,
+       a.follows_caster AND array_position(@source_token_ids::uuid[], a.caster_token_id) IS NOT NULL,
+       @by::uuid, @by::uuid
+FROM dnd_vtt.scene_area a
+WHERE a.scene_id = @source_id::uuid
+  AND CASE WHEN a.kind = 'spell' THEN @spell_areas::bool ELSE @areas::bool END
+ORDER BY a.created_at, a.id;
+-- name: SetLastTokenNumber :exec
+-- A copy's counter starts past the numbers it was given, as the original's is past its own.
+UPDATE dnd_vtt.scene s
+SET last_token_number = COALESCE((SELECT max(t.number) FROM dnd_vtt.scene_token t WHERE t.scene_id = s.id), 0)
+WHERE s.id = @scene_id::uuid AND s.campaign_id = @campaign_id::uuid;
 
 -- name: CharacterState :one
 -- A character's play state in its campaign. No row: never changed (full hit points, no effects).
 SELECT hp_current, hp_max, hp_temp, armor_class, effects, exhaustion, death_successes, death_failures,
-       concentrating_on
+       concentrating_on, slots_used, pact_slots_used
 FROM dnd_vtt.character_state
 WHERE campaign_id = @campaign_id::uuid AND character_id = @character_id::uuid;
 
 -- name: SaveCharacterState :exec
 INSERT INTO dnd_vtt.character_state (campaign_id, character_id, hp_current, hp_max, hp_temp, armor_class,
                                      effects, exhaustion, death_successes, death_failures, concentrating_on,
-                                     created_by, updated_by)
+                                     slots_used, pact_slots_used, created_by, updated_by)
 VALUES (@campaign_id::uuid, @character_id::uuid, sqlc.narg(hp_current)::int, sqlc.narg(hp_max)::int,
         @hp_temp::int, sqlc.narg(armor_class)::int, @effects::jsonb, @exhaustion::smallint,
         @death_successes::smallint, @death_failures::smallint, sqlc.narg(concentrating_on)::varchar,
-        @by::uuid, @by::uuid)
+        @slots_used::smallint[], @pact_slots_used::smallint, @by::uuid, @by::uuid)
 ON CONFLICT (campaign_id, character_id) DO UPDATE
 SET hp_current = EXCLUDED.hp_current, hp_max = EXCLUDED.hp_max, hp_temp = EXCLUDED.hp_temp,
     armor_class = EXCLUDED.armor_class, effects = EXCLUDED.effects, exhaustion = EXCLUDED.exhaustion,
     death_successes = EXCLUDED.death_successes, death_failures = EXCLUDED.death_failures,
-    concentrating_on = EXCLUDED.concentrating_on, updated_at = now(), updated_by = EXCLUDED.updated_by;
+    concentrating_on = EXCLUDED.concentrating_on, slots_used = EXCLUDED.slots_used,
+    pact_slots_used = EXCLUDED.pact_slots_used, updated_at = now(), updated_by = EXCLUDED.updated_by;
 
 -- name: SetTokenPlay :exec
 -- A marker's hit points, armor class and effects (a character's are on character_state).
@@ -546,7 +669,9 @@ RETURNING *;
 UPDATE dnd_vtt.combatant
 SET initiative = sqlc.narg(initiative)::int, initiative_bonus = @initiative_bonus::int, roll = sqlc.narg(roll)::int,
     reaction_used = @reaction_used::bool, hidden_snapshot = sqlc.narg(hidden_snapshot)::jsonb,
-    moved_away = @moved_away::bool, updated_at = now(), updated_by = @by::uuid
+    moved_away = @moved_away::bool, action_used = @action_used::bool, bonus_action_used = @bonus_action_used::bool,
+    movement_used = @movement_used::int, movement_extra = @movement_extra::int, speed = sqlc.narg(speed)::int,
+    updated_at = now(), updated_by = @by::uuid
 WHERE id = @id::uuid AND encounter_id = @encounter_id::uuid
 RETURNING *;
 
@@ -603,10 +728,13 @@ SELECT * FROM dnd_vtt.scene_area WHERE id = @id::uuid AND campaign_id = @campaig
 
 -- name: AddArea :one
 INSERT INTO dnd_vtt.scene_area (campaign_id, scene_id, kind, name, description, active, shown, difficult, cells,
-                                cell_count, caster_character_id, spell_name, created_by, updated_by)
+                                cell_count, caster_character_id, spell_name, spell_id, caster_token_id, shape,
+                                follows_caster, active_spell_id, ends_with_turn, created_by, updated_by)
 VALUES (@campaign_id::uuid, @scene_id::uuid, @kind::varchar, @name::varchar, sqlc.narg(description)::varchar,
         @active::bool, @shown::bool, @difficult::bool, @cells::jsonb, @cell_count::int,
-        sqlc.narg(caster_character_id)::uuid, sqlc.narg(spell_name)::varchar, @by::uuid, @by::uuid)
+        sqlc.narg(caster_character_id)::uuid, sqlc.narg(spell_name)::varchar, sqlc.narg(spell_id)::uuid,
+        sqlc.narg(caster_token_id)::uuid, sqlc.narg(shape)::jsonb, @follows_caster::bool,
+        sqlc.narg(active_spell_id)::uuid, @ends_with_turn::bool, @by::uuid, @by::uuid)
 RETURNING *;
 
 -- name: UpdateArea :one
@@ -614,10 +742,72 @@ RETURNING *;
 UPDATE dnd_vtt.scene_area
 SET name = @name::varchar, description = sqlc.narg(description)::varchar, active = @active::bool,
     shown = @shown::bool, difficult = @difficult::bool, cells = @cells::jsonb, cell_count = @cell_count::int,
-    spell_name = sqlc.narg(spell_name)::varchar, updated_at = now(), updated_by = @by::uuid
+    spell_name = sqlc.narg(spell_name)::varchar, caster_character_id = sqlc.narg(caster_character_id)::uuid,
+    caster_token_id = sqlc.narg(caster_token_id)::uuid, shape = sqlc.narg(shape)::jsonb,
+    follows_caster = @follows_caster::bool, updated_at = now(), updated_by = @by::uuid
 WHERE id = @id::uuid AND campaign_id = @campaign_id::uuid
 RETURNING *;
 
+-- name: FollowingAreas :many
+-- The areas that move with this token (an emanation).
+SELECT * FROM dnd_vtt.scene_area
+WHERE caster_token_id = @token_id::uuid AND follows_caster AND campaign_id = @campaign_id::uuid
+ORDER BY created_at, id;
+-- name: MoveArea :one
+-- An area following its caster: its cells and the shape's origin, moved with the token.
+UPDATE dnd_vtt.scene_area
+SET cells = @cells::jsonb, cell_count = @cell_count::int, shape = sqlc.narg(shape)::jsonb, updated_at = now(),
+    updated_by = @by::uuid
+WHERE id = @id::uuid AND campaign_id = @campaign_id::uuid
+RETURNING *;
+-- Active spells (internal/tabletop/active_spells.go): a character's casts still going, and the areas each put down.
+-- name: CatalogSpellForCast :one
+-- A live catalog spell's name, level and duration, for a cast.
+SELECT name, level, duration_kind FROM dnd.spell WHERE id = @id::uuid AND deleted_at IS NULL;
+
+-- name: AddActiveSpell :one
+INSERT INTO dnd_vtt.active_spell (campaign_id, character_id, spell_id, spell_name, level, slot, concentration,
+                                  placement, duration, cast_scene_id, cast_round, cast_combatant_id, created_by,
+                                  updated_by)
+VALUES (@campaign_id::uuid, @character_id::uuid, sqlc.narg(spell_id)::uuid, @spell_name::varchar, @level::smallint,
+        @slot::varchar, @concentration::bool, @placement::varchar, sqlc.narg(duration)::jsonb,
+        sqlc.narg(cast_scene_id)::uuid, sqlc.narg(cast_round)::int, sqlc.narg(cast_combatant_id)::uuid, @by::uuid,
+        @by::uuid)
+RETURNING *;
+
+-- name: ActiveSpell :one
+SELECT * FROM dnd_vtt.active_spell WHERE id = @id::uuid AND campaign_id = @campaign_id::uuid;
+
+-- name: ActiveSpells :many
+-- The campaign's active spells, oldest first: every character's, or (character_ids) only those.
+SELECT * FROM dnd_vtt.active_spell
+WHERE campaign_id = @campaign_id::uuid
+  AND (sqlc.narg(character_ids)::uuid[] IS NULL OR character_id = ANY(sqlc.narg(character_ids)::uuid[]))
+ORDER BY created_at, id;
+
+-- name: CharacterConcentrationSpells :many
+-- A caster's active spells held up by its concentration.
+SELECT * FROM dnd_vtt.active_spell
+WHERE campaign_id = @campaign_id::uuid AND character_id = @character_id::uuid AND concentration
+ORDER BY created_at, id;
+
+-- name: PlaceActiveSpell :one
+UPDATE dnd_vtt.active_spell SET placement = 'placed', updated_at = now(), updated_by = @by::uuid
+WHERE id = @id::uuid AND campaign_id = @campaign_id::uuid
+RETURNING *;
+
+-- name: RemoveActiveSpell :exec
+DELETE FROM dnd_vtt.active_spell WHERE id = @id::uuid AND campaign_id = @campaign_id::uuid;
+
+-- name: ActiveSpellAreas :many
+-- The areas a cast put on the map, on whatever scene, for ending them with it.
+SELECT * FROM dnd_vtt.scene_area
+WHERE active_spell_id = ANY(@ids::uuid[]) AND campaign_id = @campaign_id::uuid
+ORDER BY created_at, id;
+
+-- name: CatalogSpellName :one
+-- A live catalog spell's name, for a cast area naming only the spell.
+SELECT name FROM dnd.spell WHERE id = @id::uuid AND deleted_at IS NULL;
 -- name: RemoveArea :exec
 DELETE FROM dnd_vtt.scene_area WHERE id = @id::uuid AND campaign_id = @campaign_id::uuid;
 
@@ -626,6 +816,74 @@ DELETE FROM dnd_vtt.scene_area WHERE id = @id::uuid AND campaign_id = @campaign_
 SELECT * FROM dnd_vtt.scene_area
 WHERE scene_id = @scene_id::uuid AND campaign_id = @campaign_id::uuid AND kind = 'arrival' AND active;
 
+-- Scene links (internal/tabletop/links.go): a link and its two ends (side 0 where it was made, side 1 the far one).
+-- name: SceneLinkEnds :many
+-- The ends of the links touching any of these scenes, both ends of each, while neither end's scene is in the trash:
+-- a scene's state, and what trashing or restoring scenes hides or brings back.
+SELECT e.* FROM dnd_vtt.scene_link_end e
+WHERE e.campaign_id = @campaign_id::uuid
+  AND e.link_id IN (SELECT n.link_id FROM dnd_vtt.scene_link_end n
+                    WHERE n.campaign_id = @campaign_id::uuid AND n.scene_id = ANY(@scene_ids::uuid[]))
+  AND NOT EXISTS (SELECT 1 FROM dnd_vtt.scene_link_end o JOIN dnd_vtt.scene s ON s.id = o.scene_id
+                  WHERE o.link_id = e.link_id AND s.deleted_at IS NOT NULL)
+ORDER BY e.link_id, e.side;
+-- name: SceneLinksByID :many
+SELECT * FROM dnd_vtt.scene_link WHERE campaign_id = @campaign_id::uuid AND id = ANY(@ids::uuid[]);
+-- name: AddSceneLink :one
+INSERT INTO dnd_vtt.scene_link (campaign_id, players, through_on_arrival, created_by, updated_by)
+VALUES (@campaign_id::uuid, @players::varchar, @through_on_arrival::boolean, @by::uuid, @by::uuid)
+RETURNING *;
+-- name: AddSceneLinkEnd :one
+INSERT INTO dnd_vtt.scene_link_end (link_id, side, campaign_id, scene_id, x, y, description)
+VALUES (@link_id::uuid, @side::smallint, @campaign_id::uuid, @scene_id::uuid, sqlc.narg(x)::int, sqlc.narg(y)::int,
+        @description::varchar)
+RETURNING *;
+-- name: UpdateSceneLink :one
+UPDATE dnd_vtt.scene_link
+SET players = @players::varchar, through_on_arrival = @through_on_arrival::boolean, updated_at = now(),
+    updated_by = @by::uuid
+WHERE id = @id::uuid AND campaign_id = @campaign_id::uuid
+RETURNING *;
+-- name: UpdateSceneLinkEnd :one
+-- The command merges into the current row first: an unfinished far end keeps null x and y.
+UPDATE dnd_vtt.scene_link_end
+SET x = sqlc.narg(x)::int, y = sqlc.narg(y)::int, description = @description::varchar
+WHERE link_id = @link_id::uuid AND side = @side::smallint AND campaign_id = @campaign_id::uuid
+RETURNING *;
+-- name: RemoveSceneLink :exec
+DELETE FROM dnd_vtt.scene_link WHERE id = @id::uuid AND campaign_id = @campaign_id::uuid;
+-- name: LinkEndsOffScene :many
+-- The descriptions of the ends that a scene of width × height would leave off it: a resize refuses them.
+SELECT e.description FROM dnd_vtt.scene_link_end e
+WHERE e.scene_id = @scene_id::uuid AND e.campaign_id = @campaign_id::uuid
+  AND (e.x >= @width::int OR e.y >= @height::int)
+ORDER BY e.description;
+-- name: DeleteBrokenLinks :execrows
+-- Links left with one end after the trash purge took a scene (and those under it) with the other.
+DELETE FROM dnd_vtt.scene_link l
+WHERE (SELECT count(*) FROM dnd_vtt.scene_link_end e WHERE e.link_id = l.id) < 2;
+-- name: CopySceneLinks :execrows
+-- The links with both ends inside the scenes copied, onto the copies (source_scene_ids[i] became scene_ids[i]),
+-- in the order they were made. Their new ids are made after the sort, so in that order too.
+WITH src AS MATERIALIZED (
+SELECT uuidv7()::uuid AS new_id, l.id, l.players, l.through_on_arrival
+FROM (SELECT k.id, k.players, k.through_on_arrival FROM dnd_vtt.scene_link k
+      WHERE k.campaign_id = @source_campaign_id::uuid
+        AND EXISTS (SELECT 1 FROM dnd_vtt.scene_link_end a WHERE a.link_id = k.id)
+        AND NOT EXISTS (SELECT 1 FROM dnd_vtt.scene_link_end a
+                        WHERE a.link_id = k.id AND NOT (a.scene_id = ANY(@source_scene_ids::uuid[])))
+      ORDER BY k.created_at, k.id) l
+), links AS (
+INSERT INTO dnd_vtt.scene_link (id, campaign_id, players, through_on_arrival, created_by, updated_by)
+SELECT src.new_id, @campaign_id::uuid, src.players, src.through_on_arrival, @by::uuid, @by::uuid FROM src
+ORDER BY src.new_id
+RETURNING id
+)
+INSERT INTO dnd_vtt.scene_link_end (link_id, side, campaign_id, scene_id, x, y, description)
+SELECT src.new_id, e.side, @campaign_id::uuid,
+       (@scene_ids::uuid[])[array_position(@source_scene_ids::uuid[], e.scene_id)], e.x, e.y, e.description
+FROM src
+JOIN dnd_vtt.scene_link_end e ON e.link_id = src.id;
 -- name: SceneMeasures :many
 -- A scene's shared measures, with who drew them.
 SELECT m.user_id, m.measure, u.username
@@ -712,3 +970,88 @@ DELETE FROM dnd_vtt.saved_marker WHERE id = @id::uuid AND campaign_id = @campaig
 -- name: MonsterExists :one
 -- A catalog monster a saved marker may link to, for its stat block.
 SELECT EXISTS (SELECT 1 FROM dnd.monster WHERE id = @id::uuid AND deleted_at IS NULL);
+
+-- name: TurnAreas :many
+-- A scene's shapes of spells with no duration, which go when the fight's turn moves on.
+SELECT * FROM dnd_vtt.scene_area
+WHERE scene_id = @scene_id::uuid AND campaign_id = @campaign_id::uuid AND ends_with_turn
+ORDER BY created_at, id;
+
+-- name: MonsterSpeed :one
+-- A catalog monster's walking speed in feet; null when its stat block has none.
+SELECT (stat_block ->> 'speed_walk')::int AS speed FROM dnd.monster WHERE id = @id::uuid;
+
+-- name: AddTokenMove :exec
+INSERT INTO dnd_vtt.token_move (campaign_id, scene_id, token_id, batch_id, from_x, from_y, to_x, to_y, feet,
+                                combatant_id, turn_seq, created_by, updated_by)
+VALUES (@campaign_id::uuid, @scene_id::uuid, @token_id::uuid, @batch_id::uuid, @from_x::float8, @from_y::float8,
+        @to_x::float8, @to_y::float8, @feet::int, sqlc.narg(combatant_id)::uuid, sqlc.narg(turn_seq)::bigint, @by::uuid,
+        @by::uuid);
+
+-- name: LastOwnMoves :many
+-- The caller's latest batch of moves not undone since @since, its tokens in the order they were moved.
+SELECT * FROM dnd_vtt.token_move
+WHERE batch_id = (SELECT m.batch_id FROM dnd_vtt.token_move m
+                  WHERE m.campaign_id = @campaign_id::uuid AND m.created_by = @user_id::uuid AND NOT m.undone
+                    AND m.created_at >= @since::timestamptz
+                    AND (sqlc.narg(turn_seq)::bigint IS NULL OR m.turn_seq = sqlc.narg(turn_seq)::bigint)
+                  ORDER BY m.created_at DESC, m.id DESC LIMIT 1)
+ORDER BY created_at, id;
+
+-- name: TokenLastMove :one
+-- A token's latest move not undone, by anyone.
+SELECT * FROM dnd_vtt.token_move
+WHERE token_id = @token_id::uuid AND NOT undone
+ORDER BY created_at DESC, id DESC LIMIT 1;
+
+-- name: UndoMoves :exec
+UPDATE dnd_vtt.token_move SET undone = true, updated_at = now(), updated_by = @by::uuid
+WHERE batch_id = @batch_id::uuid AND campaign_id = @campaign_id::uuid;
+
+-- name: PurgeTokenMoves :execrows
+-- Moves are kept a day: Undo reaches back a turn, or 15 minutes outside a fight.
+DELETE FROM dnd_vtt.token_move WHERE created_at < now() - interval '1 day';
+
+-- name: CharacterActions :many
+-- A character's starred and recently used actions and spells.
+SELECT * FROM dnd_vtt.character_action
+WHERE campaign_id = @campaign_id::uuid AND character_id = @character_id::uuid
+ORDER BY used_at DESC NULLS LAST, action_key;
+
+-- name: SetActionFavorite :exec
+INSERT INTO dnd_vtt.character_action (campaign_id, character_id, action_key, favorite, created_by, updated_by)
+VALUES (@campaign_id::uuid, @character_id::uuid, @action_key::varchar, @favorite::bool, @by::uuid, @by::uuid)
+ON CONFLICT (campaign_id, character_id, action_key)
+    DO UPDATE SET favorite = EXCLUDED.favorite, updated_at = now(), updated_by = EXCLUDED.updated_by;
+
+-- name: UseAction :exec
+INSERT INTO dnd_vtt.character_action (campaign_id, character_id, action_key, used_at, created_by, updated_by)
+VALUES (@campaign_id::uuid, @character_id::uuid, @action_key::varchar, now(), @by::uuid, @by::uuid)
+ON CONFLICT (campaign_id, character_id, action_key)
+    DO UPDATE SET used_at = now(), updated_at = now(), updated_by = EXCLUDED.updated_by;
+
+-- name: TableSpells :many
+-- Catalog spells by id, or by slug or name in an edition (a feat's or trait's), for a character's lists.
+SELECT s.id, s.name, s.slug, src.slug AS source_slug, s.level, s.dnd_version_year, s.is_ritual,
+       s.activation_cost, s.activation_amount, s.duration_kind, s.duration_amount, s.duration_unit, s.sustain,
+       s.has_summon, s.area_shapes
+FROM dnd.spell s
+JOIN dnd.source src ON src.id = s.source_id
+WHERE s.deleted_at IS NULL
+  AND (s.id = ANY(@ids::uuid[])
+       OR (s.dnd_version_year = @year::int AND (s.slug = ANY(@slugs::text[]) OR lower(s.name) = ANY(@names::text[]))))
+ORDER BY s.level, s.name, s.id;
+
+-- name: SetSpellClock :one
+-- An active spell's deadline in a fight (null: not counting down), and the rounds it has left after one.
+UPDATE dnd_vtt.active_spell
+SET deadline = sqlc.narg(deadline)::jsonb, rounds_left = sqlc.narg(rounds_left)::int, updated_at = now(),
+    updated_by = @by::uuid
+WHERE id = @id::uuid AND campaign_id = @campaign_id::uuid
+RETURNING *;
+
+-- name: MonsterActions :one
+-- A catalog monster's actions, bonus actions and reactions, from its stat block.
+SELECT jsonb_build_object('actions', stat_block -> 'actions', 'bonus_actions', stat_block -> 'bonus_actions',
+                          'reactions', stat_block -> 'reactions')::jsonb AS actions
+FROM dnd.monster WHERE id = @id::uuid;

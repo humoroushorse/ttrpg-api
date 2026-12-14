@@ -21,11 +21,16 @@ type Table struct {
 	hub *Hub
 	// the sheet's numbers for a character (SetCharacterStats)
 	stats StatsFunc
+	// what a character can cast, for its action lists (SetCharacterSpells)
+	spells SpellsFunc
 }
 
 // SetCharacterStats hands the table the characters package's sheet numbers (AC, maximum hit points),
 // which it can't import. Call it at startup, before serving.
 func (t *Table) SetCharacterStats(fn StatsFunc) { t.stats = fn }
+
+// SetCharacterSpells hands the table the characters package's spell lists for a character. Call it at startup.
+func (t *Table) SetCharacterSpells(fn SpellsFunc) { t.spells = fn }
 
 // NewTable returns a Table that publishes through hub.
 func NewTable(hub *Hub) *Table { return &Table{hub: hub} }

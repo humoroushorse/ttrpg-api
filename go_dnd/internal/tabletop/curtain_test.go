@@ -93,6 +93,11 @@ func TestCharacterCommandsBehindTheCurtain(t *testing.T) {
 		{HealthUpdate, fields{"token_id": nil}, false},
 		{HealthUpdate, fields{"character_id": nil, "token_id": nil}, false},
 		{TokenMove, fields{"character_id": nil}, false},
+		{SpellCast, fields{"character_id": nil, "spell_id": nil}, true},
+		{SpellCast, fields{"character_id": nil, "area": nil}, false},
+		{SpellEnd, fields{"active_spell_id": nil}, true},
+		{SpellPlace, fields{"active_spell_id": nil, "area": nil}, false},
+		{Rest, fields{"character_ids": nil, "rest": nil}, true},
 		{Ping, fields{}, false},
 	}
 	for _, tc := range cases {

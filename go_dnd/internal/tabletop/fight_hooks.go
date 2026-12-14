@@ -29,9 +29,7 @@ func (c *command) tokenLayerChanged(before, after TokenRecord) (*Event, error) {
 			return nil, err
 		}
 	}
-	row, err := c.q.UpdateCombatant(c.ctx, db.UpdateCombatantParams{ID: cb.ID, EncounterID: cb.EncounterID,
-		Initiative: cb.Initiative, InitiativeBonus: cb.InitiativeBonus, Roll: cb.Roll, ReactionUsed: cb.ReactionUsed,
-		HiddenSnapshot: cb.HiddenSnapshot, By: c.userID})
+	row, err := c.q.UpdateCombatant(c.ctx, combatantParams(cb, c.userID))
 	if err != nil {
 		return nil, err
 	}
@@ -40,8 +38,15 @@ func (c *command) tokenLayerChanged(before, after TokenRecord) (*Event, error) {
 			return nil, err
 		}
 	}
-	e, err := c.encounterEvent(EncounterUpdated, encounterUpdatedPayload{EncounterID: row.EncounterID,
-		Combatants: []CombatantRecord{combatantRecord(row, after)}})
+	// on the fight's scene, which a token gone through a link isn't on
+	fights, err := c.q.TokenCombatants(c.ctx, []uuid.UUID{after.ID})
+	if err != nil || len(fights) == 0 {
+		return nil, err
+	}
+	sceneID := fights[0].SceneID
+	e, err := appendEvent(c.ctx, c.q, c.scene.CampaignID, c.userID, c.commandID, draft{typ: EncounterUpdated,
+		audience: AudienceAll, sceneID: &sceneID, payload: encounterUpdatedPayload{EncounterID: row.EncounterID,
+			Combatants: []CombatantRecord{combatantRecord(row, after)}}})
 	return &e, err
 }
 

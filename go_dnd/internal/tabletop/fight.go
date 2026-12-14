@@ -1,6 +1,7 @@
 package tabletop
 
 import (
+	"context"
 	"errors"
 	"slices"
 
@@ -41,6 +42,9 @@ func (c *command) loadFight() (*fight, error) {
 	for _, t := range tokens {
 		f.tokens[t.ID] = tokenRecordFromList(t)
 	}
+	if err := combatantTokensElsewhere(c.ctx, c.q, enc, f.tokens); err != nil {
+		return nil, err
+	}
 	for _, r := range rows {
 		if _, ok := f.tokens[r.TokenID]; ok {
 			f.combatants = append(f.combatants, combatantFromRow(r))
@@ -52,8 +56,9 @@ func (c *command) loadFight() (*fight, error) {
 func combatantFromRow(r db.CombatantsRow) db.DndVttCombatant {
 	return db.DndVttCombatant{ID: r.ID, EncounterID: r.EncounterID, TokenID: r.TokenID, Initiative: r.Initiative,
 		InitiativeBonus: r.InitiativeBonus, Roll: r.Roll, Sort: r.Sort, ReactionUsed: r.ReactionUsed,
-		HiddenSnapshot: r.HiddenSnapshot, MovedAway: r.MovedAway, CreatedAt: r.CreatedAt, CreatedBy: r.CreatedBy,
-		UpdatedAt: r.UpdatedAt, UpdatedBy: r.UpdatedBy}
+		HiddenSnapshot: r.HiddenSnapshot, MovedAway: r.MovedAway, ActionUsed: r.ActionUsed,
+		BonusActionUsed: r.BonusActionUsed, MovementUsed: r.MovementUsed, MovementExtra: r.MovementExtra, Speed: r.Speed,
+		CreatedAt: r.CreatedAt, CreatedBy: r.CreatedBy, UpdatedAt: r.UpdatedAt, UpdatedBy: r.UpdatedBy}
 }
 
 func (c *command) requireFight() (*fight, error) {
@@ -201,14 +206,20 @@ func (c *command) setTurn(f *fight, t Turn, seq *int64) error {
 
 func (c *command) writeCombatant(f *fight, i int) error {
 	cb := f.combatants[i]
-	row, err := c.q.UpdateCombatant(c.ctx, db.UpdateCombatantParams{ID: cb.ID, EncounterID: cb.EncounterID,
-		Initiative: cb.Initiative, InitiativeBonus: cb.InitiativeBonus, Roll: cb.Roll, ReactionUsed: cb.ReactionUsed,
-		HiddenSnapshot: cb.HiddenSnapshot, MovedAway: cb.MovedAway, By: c.userID})
+	row, err := c.q.UpdateCombatant(c.ctx, combatantParams(cb, c.userID))
 	if err == nil {
 		row.Sort = cb.Sort // the order is written by saveOrder
 		f.combatants[i] = row
 	}
 	return err
+}
+
+// combatantParams writes all of a combatant's row but its place in the order.
+func combatantParams(cb db.DndVttCombatant, by uuid.UUID) db.UpdateCombatantParams {
+	return db.UpdateCombatantParams{ID: cb.ID, EncounterID: cb.EncounterID, Initiative: cb.Initiative,
+		InitiativeBonus: cb.InitiativeBonus, Roll: cb.Roll, ReactionUsed: cb.ReactionUsed, HiddenSnapshot: cb.HiddenSnapshot,
+		MovedAway: cb.MovedAway, ActionUsed: cb.ActionUsed, BonusActionUsed: cb.BonusActionUsed,
+		MovementUsed: cb.MovementUsed, MovementExtra: cb.MovementExtra, Speed: cb.Speed, By: by}
 }
 
 // plays: DMs anything; players their characters and the summons those control.
@@ -304,4 +315,17 @@ func (c *command) updatedPayload(f *fight, changed []uuid.UUID, order bool) enco
 		p.Order = f.ids()
 	}
 	return p
+}
+
+// combatantTokensElsewhere adds to tokens those of the fight's combatants that went to another scene through a link:
+// the fight spans both, and reads its combatants' tokens wherever they are.
+func combatantTokensElsewhere(ctx context.Context, q *db.Queries, enc db.DndVttEncounter, tokens map[uuid.UUID]TokenRecord) error {
+	rows, err := q.CombatantTokensElsewhere(ctx, db.CombatantTokensElsewhereParams{EncounterID: enc.ID, SceneID: enc.SceneID})
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		tokens[row.ID] = tokenRecord(db.SceneTokenRow(row))
+	}
+	return nil
 }

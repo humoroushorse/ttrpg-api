@@ -71,6 +71,25 @@ type Duration struct {
 	Unit   string `json:"unit"`
 }
 
+// readDuration reads duration_amount and duration_unit (rounds when left out); nil when there's no amount.
+func (f fields) readDuration() (*Duration, error) {
+	var amount *int
+	if _, err := f.decode("duration_amount", &amount, true); err != nil || amount == nil {
+		return nil, err
+	}
+	unit := "rounds"
+	if _, err := f.decode("duration_unit", &unit, false); err != nil {
+		return nil, err
+	}
+	if err := oneOf("duration_unit", unit, durationUnits...); err != nil {
+		return nil, err
+	}
+	if *amount < 1 || *amount > 999 {
+		return nil, httpx.Unprocessable("duration_amount must be 1 to 999")
+	}
+	return &Duration{Amount: *amount, Unit: unit}, nil
+}
+
 // conditionPolarity: the rules' conditions are bad for the one who has them, except being invisible.
 func conditionPolarity(code string) string {
 	if code == "invisible" {
@@ -154,23 +173,11 @@ func (f fields) readEffect(dm bool, by uuid.UUID, known map[uuid.UUID]bool) (Eff
 	if e.Concentration && e.SourceCharacterID == nil {
 		return e, httpx.Unprocessable("concentration: needs the source_character_id whose concentration holds it up")
 	}
-	var amount *int
-	if _, err := f.decode("duration_amount", &amount, true); err != nil {
+	duration, err := f.readDuration()
+	if err != nil {
 		return e, err
 	}
-	if amount != nil {
-		unit := "rounds"
-		if _, err := f.decode("duration_unit", &unit, false); err != nil {
-			return e, err
-		}
-		if err := oneOf("duration_unit", unit, durationUnits...); err != nil {
-			return e, err
-		}
-		if *amount < 1 || *amount > 999 {
-			return e, httpx.Unprocessable("duration_amount must be 1 to 999")
-		}
-		e.Duration = &Duration{Amount: *amount, Unit: unit}
-	}
+	e.Duration = duration
 	if _, err := f.decode("visibility", &e.Visibility, false); err != nil {
 		return e, err
 	}

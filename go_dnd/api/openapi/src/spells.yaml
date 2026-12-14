@@ -46,7 +46,8 @@ paths:
       description: >-
         `filter` and `sort` take AG Grid's filter and sort models (JSON). Filterable: the spell's
         text, number, boolean and set columns, `dnd_version_year` (a date filter by year),
-        `source` (source slugs) and `classes` (class slugs whose spell list has the spell).
+        `source` (source slugs), `classes` (class slugs whose spell list has the spell), `has_summon`,
+        and `area_shapes` (a set filter: spells with any of the shapes picked; not sortable).
       parameters:
       - $ref: '#/components/parameters/Name'
       - $ref: '#/components/parameters/VersionsOf'
@@ -329,6 +330,11 @@ components:
         has_attack_roll: {type: boolean, nullable: true}
         has_save: {type: boolean, nullable: true}
         has_summon: {type: boolean, nullable: true}
+        area_shapes:
+          type: array
+          nullable: true
+          items: {type: string}
+          description: Generated from vtt. Every shape of its areas (sphere, emanation, cube, cone, line, ...); empty for none.
         created_at: {type: string, format: date-time}
         created_by: {type: string, format: uuid, nullable: true}
         updated_at: {type: string, format: date-time}

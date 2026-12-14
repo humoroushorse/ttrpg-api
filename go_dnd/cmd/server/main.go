@@ -132,6 +132,7 @@ func main() {
 	characterRoutes := characters.NewRoutes(masterPool, replicaPool, userIDs, table)
 	// the table shows sheet numbers (AC, maximum hit points); the characters package computes them
 	table.SetCharacterStats(characterRoutes.TableStats)
+	table.SetCharacterSpells(characterRoutes.TableSpells)
 	srv := &server{
 		SourceRoutes:    sources.NewRoutes(masterPool, replicaPool, userIDs),
 		SpellRoutes:     spells.NewRoutes(catalogHandler),
