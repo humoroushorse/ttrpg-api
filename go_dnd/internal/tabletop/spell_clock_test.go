@@ -9,9 +9,9 @@ import (
 	db "github.com/humoroushorse/go_dnd/internal/repository/tabletop"
 )
 
-func spellLasting(t *testing.T, d *Duration, roundsLeft *int32) db.DndVttActiveSpell {
+func spellLasting(t *testing.T, d *Duration, roundsLeft *int32) db.DndVttActiveSpellView {
 	t.Helper()
-	row := db.DndVttActiveSpell{RoundsLeft: roundsLeft}
+	row := db.DndVttActiveSpellView{RoundsLeft: roundsLeft}
 	if d != nil {
 		raw, err := json.Marshal(d)
 		if err != nil {
@@ -67,7 +67,7 @@ func TestSpellDeadlineRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := spellDeadline(db.DndVttActiveSpell{Deadline: raw})
+	got := spellDeadline(db.DndVttActiveSpellView{Deadline: raw})
 	if got == nil || got.Round != 13 || *got.CombatantID != anchor.ID {
 		t.Errorf("kept as cast: %+v", got)
 	}

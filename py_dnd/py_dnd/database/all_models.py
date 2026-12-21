@@ -1,7 +1,14 @@
 """All the DB models in one place."""
 
 from py_dnd.features.backgrounds.models import Background  # noqa: F401
-from py_dnd.features.campaigns.models import Campaign, CampaignCharacter  # noqa: F401
+from py_dnd.features.campaigns.models import (  # noqa: F401
+    ActiveSpell,
+    Campaign,
+    CampaignCharacter,
+    CampaignCharacterState,
+    CampaignChange,
+    CampaignItem,
+)
 from py_dnd.features.characters.models import (  # noqa: F401
     Character,
     CharacterChange,

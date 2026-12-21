@@ -47,13 +47,16 @@ func (v *Viewer) applyCurtain(e Event) bool {
 // statuses, and the table's settings. Everything of a scene stays behind it.
 func (v *Viewer) passesCurtain(e Event) bool {
 	switch e.Type {
-	case TableUpdated:
+	case TableUpdated, DiceRolled, PlayUpdated, ClockChanged:
 		return true
 	case CharacterUpdated:
 		var p characterUpdatedPayload
 		return json.Unmarshal(e.Payload, &p) == nil && v.Editable[p.CharacterID]
 	case SpellStarted, SpellUpdated, SpellEnded, SpellCastInstant:
 		return v.spellEvent(e)
+	case ItemsChanged, ItemsRecharged:
+		var p itemsChangedPayload
+		return json.Unmarshal(e.Payload, &p) == nil && v.Editable[p.CharacterID]
 	}
 	return false
 }
@@ -92,12 +95,17 @@ func characterCommand(typ string, f fields) bool {
 		return false
 	}
 	switch typ {
-	case HealthUpdate, HealthUndo, EffectAdd, EffectRemove, ConcentrationDrop, SlotsUpdate, SpellCast:
+	case HealthUpdate, HealthUndo, EffectAdd, EffectRemove, ConcentrationDrop, SlotsUpdate, UseSet, SpellCast:
 		return f.has("character_id")
 	case SpellCancel, SpellEnd:
 		return f.has("active_spell_id")
 	case Rest:
 		return f.has("character_ids")
+	case ItemRechargeRoll:
+		return f.has("character_id")
+	case DiceRoll, ClockSet, ClockNext, ItemUndo:
+		// not a character's, but no scene's either
+		return true
 	}
 	return false
 }

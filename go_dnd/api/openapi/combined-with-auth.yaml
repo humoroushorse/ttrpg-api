@@ -3661,6 +3661,58 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+  /api/v1/characters/{entity_id}/actions:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    get:
+      tags:
+      - Characters
+      operationId: readCharacterActions
+      summary: What the character can do, for the sheet's Actions tab (whoever may see its sheet)
+      description: 'The table''s lists without spells or stars, under the character''s own rules: standard actions,
+        attacks, the features, traits and feats whose text names what they take or limits their uses, the items
+        it carries whose text names what using them takes, and its limited uses. In a campaign, whoever may edit
+        it and the campaign''s DMs see how many of each it has used there (campaign_id); everyone else, and a character
+        in no campaign, its totals only.'
+      responses:
+        '200':
+          description: The lists
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - character_id
+                - edition
+                - actions
+                - limited_uses
+                properties:
+                  character_id:
+                    type: string
+                    format: uuid
+                  edition:
+                    type: integer
+                    enum:
+                    - 2014
+                    - 2024
+                    description: The character's rules'.
+                  campaign_id:
+                    type: string
+                    format: uuid
+                    nullable: true
+                    description: 'The campaign whose play state the used counts are from; null: totals only.'
+                  actions:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/VttActionEntry'
+                  limited_uses:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/VttLimitedUse'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
   /api/v1/characters/{entity_id}/editors:
     parameters:
     - $ref: '#/components/parameters/EntityId'
@@ -3911,6 +3963,236 @@ paths:
           description: Service is ready
         '503':
           description: Service is not ready
+  /api/v1/campaigns/{entity_id}/inventory:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    get:
+      tags:
+      - Campaigns
+      operationId: readCampaignInventory
+      summary: The party's stash, its coins and the quest items (the campaign's members)
+      description: The stash's items and coins; the quest items, the stash's and those the campaign's characters
+        carry, each with who holds it unless a DM hid that from players; the campaign's characters, for giving and
+        splitting.
+      responses:
+        '200':
+          description: The inventory
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignInventory'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /api/v1/campaigns/{entity_id}/inventory/items:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    post:
+      tags:
+      - Campaigns
+      operationId: createStashItem
+      summary: Put a new item in the stash, from the catalog (item_id) or custom (custom_name) (the campaign's members)
+      parameters:
+      - $ref: '#/components/parameters/OpId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StashItemFields'
+      responses:
+        '200':
+          description: The inventory after it
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignInventory'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /api/v1/campaigns/{entity_id}/inventory/items/{item_id}:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    - $ref: '#/components/parameters/ItemId'
+    patch:
+      tags:
+      - Campaigns
+      operationId: updateStashItem
+      summary: Change a stash item (the campaign's members; quest and holder_hidden its DMs)
+      parameters:
+      - $ref: '#/components/parameters/OpId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StashItemFields'
+      responses:
+        '200':
+          description: The inventory after it
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignInventory'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+      - Campaigns
+      operationId: deleteStashItem
+      summary: Take an item out of the stash for good (the campaign's members)
+      parameters:
+      - $ref: '#/components/parameters/OpId'
+      responses:
+        '200':
+          description: The inventory after it
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignInventory'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /api/v1/campaigns/{entity_id}/inventory/moves:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    post:
+      tags:
+      - Campaigns
+      operationId: moveInventoryItem
+      summary: Move an item between the campaign's characters and the stash, all of it or some of a stack
+      description: 'From a character: whoever may edit it, and the DMs. Into the stash, out of it, or to another
+        character: any member. Part of a stack splits it; a plain stack of the same catalog item where it lands
+        takes it in. An item with charges moves whole. A pinned item is a 409 that says why. Logged on the campaign
+        and on each character, and sent on the campaign''s stream.'
+      parameters:
+      - $ref: '#/components/parameters/OpId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryMove'
+      responses:
+        '200':
+          description: The inventory after it
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignInventory'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /api/v1/campaigns/{entity_id}/inventory/coins:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    post:
+      tags:
+      - Campaigns
+      operationId: moveInventoryCoins
+      summary: Move coins between the campaign's characters and the stash
+      description: From a character, whoever may edit it and the DMs; from the stash, any member. Not enough is
+        a 409.
+      parameters:
+      - $ref: '#/components/parameters/OpId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryCoins'
+      responses:
+        '200':
+          description: The inventory after it
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignInventory'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /api/v1/campaigns/{entity_id}/inventory/split:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    post:
+      tags:
+      - Campaigns
+      operationId: splitInventoryCoins
+      summary: Share the stash's coins among the campaign's characters (the campaign's members)
+      description: Each share goes to its character; what's left stays in the stash. More than the stash has is
+        a 409.
+      parameters:
+      - $ref: '#/components/parameters/OpId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventorySplit'
+      responses:
+        '200':
+          description: The inventory after it
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignInventory'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /api/v1/campaigns/{entity_id}/events:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    get:
+      tags:
+      - Campaigns
+      operationId: streamCampaignEvents
+      summary: The campaign's own events as server-sent events (the campaign's members); the table's are elsewhere
+      description: 'inventory.changed for now (CampaignEvent). No history: read what you show when the stream opens,
+        and again on each event. A comment line comes every 25 seconds, and the stream ends after about 30 minutes
+        for the browser to reconnect.'
+      responses:
+        '200':
+          description: The stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
   /api/v1/sources/query:
     get:
       tags:
@@ -5013,9 +5295,11 @@ paths:
       operationId: readVttCharacterActions
       summary: What a character can do with its action, bonus action and reaction (DMs and its editors)
       description: 'The edition''s standard actions (and a Rogue''s Cunning Action from level 2, as bonus actions),
-        and its spells by casting time: those it has (yours: picks, prepared, from feats and species) and those
-        it could prepare (its class''s list up to its highest slot, or its spellbook). Each says whether it''s starred
-        and when it was last used, for Favorites and Recently used.'
+        its attacks, the features, traits and feats whose text names what they take or limits their uses, the items
+        it carries whose text names what using them takes, its limited uses with how many it has used, and its spells
+        by casting time: those it has (yours: picks, prepared, from feats and species) and those it could prepare
+        (its class''s list up to its highest slot, or its spellbook). Each says whether it''s starred and when it
+        was last used, for Favorites and Recently used.'
       parameters:
       - $ref: '#/components/parameters/ViewAs'
       responses:
@@ -5069,8 +5353,8 @@ paths:
     - name: action_key
       in: path
       required: true
-      description: spell:<catalog id>, action:<code>, bonus_action:<code>, attack:<slug> or feature:<slug> (an entry's
-        key).
+      description: spell:<catalog id>, action:<code>, bonus_action:<code>, attack:<slug>, feature:<slug>, feat:<slug>
+        or item:<inventory id> (an entry's key).
       schema:
         type: string
         maxLength: 80
@@ -5553,10 +5837,57 @@ components:
     CampaignSettings:
       type: object
       additionalProperties: false
-      description: In a PATCH, access merges into the current access settings.
+      description: In a PATCH, access and play each merge into the current ones.
       properties:
         access:
           $ref: '#/components/schemas/CampaignAccessSettings'
+        play:
+          $ref: '#/components/schemas/CampaignPlaySettings'
+    CampaignPlaySettings:
+      type: object
+      additionalProperties: false
+      properties:
+        dice:
+          type: string
+          enum:
+          - app
+          - players
+          description: 'Who rolls the game''s dice (initiative now; recharges and more as they come): app (default),
+            the server; or players, who enter what they rolled at the table, with the server''s roll as their choice
+            too. The dice panel always rolls on the server.'
+        day_parts:
+          type: array
+          nullable: true
+          minItems: 1
+          maxItems: 12
+          description: 'The parts of the day, sorted by start when read: names unique, starts unique quarter hours,
+            at most one dawn and one dusk (items recharge at their starts). Null in a write: back to the default
+            (Midnight 00:00, Dawn 05:00, Morning 07:00, Midday 11:00, Afternoon 13:00, Dusk 17:00, Twilight 18:00,
+            Evening 19:00, Night 22:00).'
+          items:
+            $ref: '#/components/schemas/CampaignDayPart'
+    CampaignDayPart:
+      type: object
+      required:
+      - name
+      - start
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 40
+        start:
+          type: integer
+          minimum: 0
+          maximum: 1425
+          multipleOf: 15
+          description: Minutes after midnight.
+        role:
+          type: string
+          enum:
+          - dawn
+          - dusk
     CampaignFields:
       type: object
       required:
@@ -5601,7 +5932,7 @@ components:
         settings:
           type: object
           additionalProperties: true
-          description: '{access: {invite, party_sheets}} with defaults filled in; the VTT''s settings later.'
+          description: '{access: {invite, party_sheets}, play: {dice, day_parts}} with defaults filled in.'
         role:
           type: string
           enum:
@@ -7269,6 +7600,21 @@ components:
           type: string
           nullable: true
           description: from Gerald, session 3
+        charges_used:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: Charges used, up to the item's charges_max.
+        pinned:
+          type: boolean
+          description: 'Its campaign''s DMs only: bound to the character, so it can''t be given, put in the stash
+            or dropped.'
+        quest:
+          type: boolean
+          description: 'Its campaign''s DMs only: listed under the campaign''s quest items.'
+        holder_hidden:
+          type: boolean
+          description: 'Its campaign''s DMs only: players aren''t told who holds this quest item.'
     CharacterModifierFields:
       type: object
       required:
@@ -7570,6 +7916,11 @@ components:
               additionalProperties: true
           items:
             type: array
+            description: 'Each with its catalog item''s category, subcategory, rarity and requires_attunement, charges_max
+              (from its text, "has 7 charges"; absent when it names none) and charges_used, and its campaign''s
+              DMs'' pinned, quest and holder_hidden; recharge ({dice, all, at: dawn, dusk or midnight}, from its
+              text), recharge_pending (its campaign''s clock passed it, the roll waiting at the table) and used_up
+              (using it takes one: a potion, a scroll).'
             items:
               type: object
               additionalProperties: true
@@ -8110,6 +8461,307 @@ components:
           items:
             type: object
             additionalProperties: true
+    CampaignInventory:
+      type: object
+      required:
+      - campaign_id
+      - currency
+      - items
+      - quest_items
+      - characters
+      - viewer
+      properties:
+        campaign_id:
+          type: string
+          format: uuid
+        currency:
+          type: object
+          description: The stash's coins, {cp, sp, ep, gp, pp}.
+          additionalProperties:
+            type: integer
+            minimum: 0
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/StashItem'
+        quest_items:
+          type: array
+          items:
+            $ref: '#/components/schemas/QuestItem'
+        characters:
+          type: array
+          description: The campaign's characters, for giving and splitting.
+          items:
+            type: object
+            required:
+            - id
+            - name
+            - can_edit
+            properties:
+              id:
+                type: string
+                format: uuid
+              name:
+                type: string
+              owner_username:
+                type: string
+              can_edit:
+                type: boolean
+                description: The caller may give away what it carries (its owner, its editors, the DMs).
+        viewer:
+          type: object
+          required:
+          - dm
+          properties:
+            dm:
+              type: boolean
+    StashItem:
+      type: object
+      required:
+      - id
+      - quantity
+      - charges_used
+      - quest
+      - requires_attunement
+      properties:
+        id:
+          type: string
+          format: uuid
+        item_id:
+          type: string
+          format: uuid
+          nullable: true
+        item_name:
+          type: string
+          nullable: true
+        item_slug:
+          type: string
+          nullable: true
+        custom_name:
+          type: string
+          nullable: true
+        custom_description:
+          type: string
+          nullable: true
+        quantity:
+          type: integer
+          minimum: 1
+        note:
+          type: string
+          nullable: true
+        category:
+          type: string
+          nullable: true
+        subcategory:
+          type: string
+          nullable: true
+        rarity:
+          type: string
+          nullable: true
+        requires_attunement:
+          type: boolean
+        charges_max:
+          type: integer
+          description: From its text ("has 7 charges"); absent when it names none.
+        charges_used:
+          type: integer
+          minimum: 0
+        quest:
+          type: boolean
+        holder_hidden:
+          type: boolean
+          description: 'DMs only: players aren''t told who holds it once a character does.'
+    QuestItem:
+      type: object
+      required:
+      - id
+      - held_by
+      - name
+      - quantity
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The stash's or the character's item row.
+        held_by:
+          type: string
+          enum:
+          - stash
+          - character
+          - hidden
+          description: 'hidden: a character has it, and a DM keeps who from players.'
+        character_id:
+          type: string
+          format: uuid
+        character_name:
+          type: string
+        name:
+          type: string
+        item_slug:
+          type: string
+          nullable: true
+        rarity:
+          type: string
+          nullable: true
+        category:
+          type: string
+          nullable: true
+        subcategory:
+          type: string
+          nullable: true
+        quantity:
+          type: integer
+        holder_hidden:
+          type: boolean
+          description: DMs only.
+    StashItemFields:
+      type: object
+      additionalProperties: false
+      properties:
+        item_id:
+          type: string
+          format: uuid
+          description: 'Creating only: a catalog item.'
+        custom_name:
+          type: string
+          nullable: true
+          maxLength: 200
+        custom_description:
+          type: string
+          nullable: true
+          maxLength: 10000
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        note:
+          type: string
+          nullable: true
+          maxLength: 1000
+        charges_used:
+          type: integer
+          minimum: 0
+          maximum: 100
+        quest:
+          type: boolean
+          description: DMs only.
+        holder_hidden:
+          type: boolean
+          description: DMs only.
+    InventoryMove:
+      type: object
+      required:
+      - item_id
+      - from
+      - to
+      additionalProperties: false
+      properties:
+        item_id:
+          type: string
+          format: uuid
+          description: The stash's or the from character's item row.
+        from:
+          type: string
+          description: stash, or a character's id.
+        to:
+          type: string
+          description: stash, or a character's id; not the same as from.
+        quantity:
+          type: integer
+          minimum: 1
+          description: How many of the stack; default all.
+    InventoryCoins:
+      type: object
+      required:
+      - from
+      - to
+      - currency
+      additionalProperties: false
+      properties:
+        from:
+          type: string
+          description: stash, or a character's id.
+        to:
+          type: string
+          description: stash, or a character's id; not the same as from.
+        currency:
+          type: object
+          description: How many of each, {cp, sp, ep, gp, pp}, each 0 or more, at least one more than 0.
+          additionalProperties:
+            type: integer
+            minimum: 0
+    InventorySplit:
+      type: object
+      required:
+      - shares
+      additionalProperties: false
+      properties:
+        shares:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: object
+            required:
+            - character_id
+            - currency
+            additionalProperties: false
+            properties:
+              character_id:
+                type: string
+                format: uuid
+              currency:
+                type: object
+                additionalProperties:
+                  type: integer
+                  minimum: 0
+    CampaignEvent:
+      type: object
+      description: 'A campaign event, as data: of an SSE message whose event: is its type.'
+      required:
+      - type
+      - campaign_id
+      - at
+      properties:
+        type:
+          type: string
+          enum:
+          - inventory.changed
+        campaign_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+          - stash.added
+          - stash.updated
+          - stash.removed
+          - item.moved
+          - item.flagged
+          - coins.moved
+          - coins.split
+        character_ids:
+          type: array
+          description: The characters whose inventory changed (read their sheets again).
+          items:
+            type: string
+            format: uuid
+        message:
+          type: string
+          description: '"Bryn put 5 Arrows in the stash"; to read out. Says no more than the quest list does.'
+        by:
+          type: string
+          format: uuid
+          description: Who did it.
+        op_id:
+          type: string
+          format: uuid
+          description: The write's Op-Id header, so the tab that sent it knows it's its own.
+        at:
+          type: string
+          format: date-time
+        trace_id:
+          type: string
     SourceFields:
       type: object
       description: Every field a client writes. Unknown keys are a 422.
@@ -9029,6 +9681,12 @@ components:
           minimum: 0
           maximum: 20
           description: Pact slots used; with slots_used.
+        uses_used:
+          type: object
+          description: 'Limited uses used, by VttLimitedUse key (missing: none used); with slots_used.'
+          additionalProperties:
+            type: integer
+            minimum: 0
     VttEffect:
       type: object
       required:
@@ -9235,9 +9893,18 @@ components:
             $ref: '#/components/schemas/VttSceneLink'
         measures:
           type: array
-          description: The scene's shared measures, one a user.
+          description: The scene's shared measures the caller may see, one a user.
           items:
             $ref: '#/components/schemas/VttSharedMeasure'
+        dice_rolls:
+          type: array
+          description: The table's last dice panel rolls the caller may see, newest first.
+          items:
+            $ref: '#/components/schemas/VttDiceRoll'
+        play:
+          $ref: '#/components/schemas/CampaignPlaySettings'
+        clock:
+          $ref: '#/components/schemas/VttClock'
         members:
           type: array
           description: DMs only. The players moved off the active scene, and where to.
@@ -9508,11 +10175,116 @@ components:
           type: string
           description: Who drew it
           as the others see them.: null
+        audience:
+          type: string
+          enum:
+          - everyone
+          - dms
+          description: 'Who it''s shown to: everyone on the scene, or its owner and the DMs.'
         measure:
           nullable: true
           description: 'Null in a measure.dragged: the drag ended without keeping one.'
           allOf:
           - $ref: '#/components/schemas/VttMeasure'
+    VttClock:
+      type: object
+      required:
+      - day
+      - minute
+      - exact
+      - part
+      description: The campaign's time in its world; never set, day 1, 07:00, not exact.
+      properties:
+        day:
+          type: integer
+          minimum: 1
+        minute:
+          type: integer
+          minimum: 0
+          maximum: 1425
+          description: Minutes after midnight
+          in quarter hours.: null
+        exact:
+          type: boolean
+          description: 'False: only the part of the day is known (minute is its start).'
+        part:
+          type: string
+          description: The part of the day it's in, by the campaign's names.
+    VttDiceRoll:
+      type: object
+      required:
+      - id
+      - user_id
+      - name
+      - expression
+      - mode
+      - terms
+      - total
+      - audience
+      - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          description: Who rolled it.
+        expression:
+          type: string
+          description: 'As rolled, tidied: "1d8 + 3d10 + 4".'
+        mode:
+          type: string
+          enum:
+          - normal
+          - advantage
+          - disadvantage
+        terms:
+          type: array
+          description: Each term in order, its dice with what each rolled, or a number.
+          items:
+            $ref: '#/components/schemas/VttDiceTerm'
+        total:
+          type: integer
+        audience:
+          type: string
+          enum:
+          - everyone
+          - dms
+          - self
+        created_at:
+          type: string
+          format: date-time
+    VttDiceTerm:
+      type: object
+      required:
+      - sign
+      properties:
+        sign:
+          type: integer
+          enum:
+          - 1
+          - -1
+        count:
+          type: integer
+          description: 'Dice: how many.'
+        sides:
+          type: integer
+          description: 'Dice: of how many sides.'
+        rolls:
+          type: array
+          description: 'Dice: each die''s roll. A d20 with advantage or disadvantage has both, and kept says which
+            counted.'
+          items:
+            type: integer
+        kept:
+          type: integer
+          description: 'With advantage or disadvantage: the index in rolls that counted.'
+        value:
+          type: integer
+          description: A number.
     VttSceneLink:
       type: object
       description: 'A scene link: one tile to another, on two of the campaign''s scenes or both on one. DMs get
@@ -9763,6 +10535,7 @@ components:
       required:
       - edition
       - actions
+      - limited_uses
       - spells
       properties:
         character_id:
@@ -9782,54 +10555,244 @@ components:
         actions:
           type: array
           items:
-            type: object
-            required:
-            - key
-            - code
-            - name
-            - uses
-            - kind
-            - favorite
-            properties:
-              key:
-                type: string
-                description: action:<code>, bonus_action:<code>, attack:<slug> or feature:<slug>; the favorite route's
-                  action_key.
-              code:
-                type: string
-                description: 'action.take''s action: attack, dash, disengage, dodge, help, hide, ..., or feature.'
-              name:
-                type: string
-              uses:
-                type: string
-                enum:
-                - action
-                - bonus_action
-                - reaction
-              kind:
-                type: string
-                enum:
-                - standard
-                - attack
-                - feature
-                description: A standard action; an attack the sheet has; a feature (or a monster's action) whose
-                  text names what it takes.
-              detail:
-                type: string
-                description: An attack's numbers (+5 to hit, 1d8+3 Slashing); a feature's first sentence.
-              source:
-                type: string
-                description: A feature's class, subclass or species; a monster's "Stat block".
-              favorite:
-                type: boolean
-              used_at:
-                type: string
-                format: date-time
-                description: Last taken; absent when never.
+            $ref: '#/components/schemas/VttActionEntry'
+        limited_uses:
+          type: array
+          description: A character's limited uses, with how many it has used in this campaign; a marker's are empty.
+          items:
+            $ref: '#/components/schemas/VttLimitedUse'
         spells:
           type: array
           items:
             $ref: '#/components/schemas/VttSpellEntry'
+    VttActionEntry:
+      type: object
+      required:
+      - key
+      - code
+      - name
+      - uses
+      - kind
+      - favorite
+      properties:
+        key:
+          type: string
+          description: action:<code>, bonus_action:<code>, attack:<slug>, feature:<slug>, feat:<slug> or item:<inventory
+            id>; the favorite route's action_key.
+        code:
+          type: string
+          description: 'action.take''s action: attack, dash, disengage, dodge, help, hide, ..., feature or item.'
+        name:
+          type: string
+        uses:
+          type: string
+          enum:
+          - action
+          - bonus_action
+          - reaction
+          - other
+          description: 'What it takes on a turn. other: none named (a feature with limited uses, Sneak Attack);
+            not for action.take.'
+        kind:
+          type: string
+          enum:
+          - standard
+          - attack
+          - feature
+          - feat
+          - item
+          description: A standard action; an attack the sheet has; a class or species feature (or a monster's action)
+            whose text names what it takes, or that has limited uses; a feat the same way; an item carried whose
+            text names what using it takes (one needing attunement only while attuned).
+        detail:
+          type: string
+          description: An attack's numbers (+5 to hit, 1d8+3 Slashing); a feature's, feat's or item's first sentence;
+            what a standard action does (2024 the glossary's first sentence, 2014 a line of ours).
+        rules_html:
+          type: string
+          description: A standard action's rules text (HTML) from the 2024 rules glossary; absent in 2014.
+        source:
+          type: string
+          description: A feature's class, subclass or species; "Feat"; an item's category; a monster's "Stat block".
+        limited_key:
+          type: string
+          description: Its entry in limited_uses, when it has limited uses.
+        item:
+          $ref: '#/components/schemas/VttActionItem'
+        favorite:
+          type: boolean
+          description: Always false on the sheet (favorites are the table's).
+        used_at:
+          type: string
+          format: date-time
+          description: Last taken; absent when never.
+    VttActionItem:
+      type: object
+      description: An item entry's inventory row and tags.
+      required:
+      - character_item_id
+      - requires_attunement
+      - attuned
+      - charges_used
+      properties:
+        character_item_id:
+          type: string
+          format: uuid
+        category:
+          type: string
+        subcategory:
+          type: string
+        rarity:
+          type: string
+          description: 'A magic item''s: common, uncommon, rare, very rare, legendary, artifact, varies.'
+        requires_attunement:
+          type: boolean
+        attuned:
+          type: boolean
+        charges_max:
+          type: integer
+          description: From its text ("has 7 charges"); absent when it names none.
+        charges_used:
+          type: integer
+          minimum: 0
+        quantity:
+          type: integer
+          minimum: 0
+        used_up:
+          type: boolean
+          description: 'Using it takes one: a potion, a scroll; the row goes with the last.'
+        recharge:
+          $ref: '#/components/schemas/VttItemRecharge'
+        recharge_pending:
+          type: boolean
+          description: The clock passed its recharge with the players' roll waiting (item.recharge).
+        options:
+          type: array
+          description: The spells its text says it casts that the catalog has, and their cost (spell.cast with item_id).
+          items:
+            $ref: '#/components/schemas/VttItemOption'
+        last_charge:
+          type: string
+          description: What a 1 on its last charge's d20 does ("On a 1, the wand crumbles into ashes and is destroyed.").
+    VttItemRecharge:
+      type: object
+      required:
+      - at
+      description: When an item's charges come back, from its text.
+      properties:
+        dice:
+          type: string
+          description: '"1d6 + 1"; absent with all.'
+        all:
+          type: boolean
+        at:
+          type: string
+          enum:
+          - dawn
+          - dusk
+          - midnight
+    VttItemOption:
+      type: object
+      required:
+      - name
+      - charges
+      - spell_id
+      - spell_level
+      properties:
+        name:
+          type: string
+        charges:
+          type: integer
+          minimum: 1
+        up_to:
+          type: integer
+          description: 'More charges for a higher level, up to this many (0: as many as it has).'
+        level:
+          type: integer
+          description: The level the item casts it at, when it says.
+        spell_id:
+          type: string
+          format: uuid
+        spell_level:
+          type: integer
+          description: The spell's own level.
+    VttItemUse:
+      type: object
+      required:
+      - character_item_id
+      - name
+      - quantity
+      description: What a command did to an item.
+      properties:
+        character_item_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        quantity:
+          type: integer
+          description: 'How many are left; 0: used up, and gone.'
+        charges_left:
+          type: integer
+        charges_max:
+          type: integer
+        last_charge_roll:
+          type: integer
+          description: The d20 its last charge rolled; on a 1, last_charge happens.
+        last_charge:
+          type: string
+        regained:
+          type: integer
+          description: 'A recharge: how many came back.'
+        rolls:
+          type: array
+          items:
+            type: integer
+        undo_id:
+          type: string
+          format: uuid
+          description: item.undo takes it, once, within the hour.
+    VttLimitedUse:
+      type: object
+      required:
+      - key
+      - name
+      - max
+      - used
+      - short_rest_regains
+      - pool
+      description: 'Something a character can do only so often between rests: a class resource (Rages, Channel Divinity,
+        Focus Points, ...), a feature, trait or feat its text limits, or a spell a feat or trait grants with uses.'
+      properties:
+        key:
+          type: string
+          maxLength: 100
+          description: resource:<code> (rages, channel_divinity, wild_shape, second_wind, focus_points, ki, sorcery_points,
+            bardic_inspiration), feature:<slug>, feat:<slug> or spell:<slug> (a granted spell's); use.set's use_key.
+        name:
+          type: string
+        source:
+          type: string
+          description: Its class, subclass, species or feat.
+        max:
+          type: integer
+          minimum: 0
+          description: How many it has at the character's level.
+        used:
+          type: integer
+          minimum: 0
+          description: Used in the campaign's play state; 0 outside a campaign, or for a viewer who may not edit
+            it.
+        short_rest_regains:
+          type: string
+          enum:
+          - all
+          - one
+          - none
+          description: What a short rest gives back; a long rest gives back every one.
+        pool:
+          type: boolean
+          description: Points spent a few at a time (Focus Points, Sorcery Points), not uses taken one by one.
     VttSpellEntry:
       type: object
       required:
@@ -10266,19 +11229,32 @@ components:
         then area, its area on this scene now, or waiting, to place later, or neither, cast without the map), spell.place
         (active_spell_id, area: a waiting cast''s), spell.cancel (active_spell_id: a waiting cast, its slot given
         back), spell.end (active_spell_id: its areas go, and its concentration with what that held up), slots.update
-        (character_id, slots_used and/or pact_slots_used), rest (rest: short gives back pact slots, long every slot;
-        character_ids: DMs anyone, players their own). Slot spent and none left is a 409 ("No 3rd-level slot left:
-        cast it without a slot"). spell.cast''s uses (action, bonus_action, reaction) marks that on the caster''s
-        combatant. An instantaneous spell isn''t kept: its area goes when the fight''s turn moves on (spell.instant).
-        Turns: action.take (character_id or token_id, action: a standard action''s code, uses: action or bonus_action;
-        Dash adds its speed, Dodge and Disengage their effects), stand.up (Prone ends, for half its speed on its
-        turn), combatant.update''s action_used, bonus_action_used, movement_used (players for what they play) and
-        movement_extra (DMs). Moves on a token''s turn in a fight count against its speed by their path (5-5-5,
-        difficult terrain double; the straight way without one); a player''s past it is a 409 with code PAST_SPEED,
-        which move.request (token_id, x, y, path) sends to the DMs, who allow it with token.move and its request_id
-        or refuse it with move.refuse (request_id, user_id, token_id). A DM''s own move past it is made, with warnings
-        in the answer. move.undo: the caller''s last move goes back with the movement it spent (this turn''s in
-        a fight, the last 15 minutes'' outside one).'
+        (character_id, slots_used and/or pact_slots_used), use.set (character_id, use_key, used: a limited use''s
+        count, 0 to its max), rest (rest: short gives back pact slots and each limited use''s short_rest_regains,
+        long every slot and use; character_ids: DMs anyone, players their own). Slot spent and none left is a 409
+        ("No 3rd-level slot left: cast it without a slot"). spell.cast''s uses (action, bonus_action, reaction)
+        marks that on the caster''s combatant. An instantaneous spell isn''t kept: its area goes when the fight''s
+        turn moves on (spell.instant). Turns: action.take (character_id or token_id, action: a standard action''s
+        code, attack, feature or item, uses: action or bonus_action; Dash adds its speed, Dodge and Disengage their
+        effects), stand.up (Prone ends, for half its speed on its turn), combatant.update''s action_used, bonus_action_used,
+        movement_used (players for what they play) and movement_extra (DMs). Moves on a token''s turn in a fight
+        count against its speed by their path (5-5-5, difficult terrain double; the straight way without one); a
+        player''s past it is a 409 with code PAST_SPEED, which move.request (token_id, x, y, path) sends to the
+        DMs, who allow it with token.move and its request_id or refuse it with move.refuse (request_id, user_id,
+        token_id). A DM''s own move past it is made, with warnings in the answer. move.undo: the caller''s last
+        move goes back with the movement it spent (this turn''s in a fight, the last 15 minutes'' outside one).
+        dice.roll (expression, mode, audience): the dice panel''s roll, outside the game''s own rolls; it needs
+        no scene_id and works behind the curtain. initiative.roll''s rolled: the d20s a player rolled at the table,
+        when the campaign''s play.dice is players (one, or two with advantage or disadvantage); left out, the server
+        rolls. The campaign''s clock (DMs; no scene_id): clock.set (day, minute, exact: what''s left out stays),
+        clock.next (on to the start of the next part of the day). A DM''s rest moves an exact clock on 1 hour (short)
+        or 8 (long). Passing an item''s recharge time recharges it (items.recharged), or with play.dice players
+        leaves it waiting. Items: action.take with action item uses one up (a potion, a scroll) or spends item_charges
+        (default 1); spending the last rolls a d20 (last_charge_roll: the player''s, with play.dice players). spell.cast
+        with item_id casts from it, spending item_charges instead of a slot (slot none, under cast_without_slot).
+        item.undo (undo_id: the answer''s item.undo_id, or items.recharged''s; the one who did it or a DM, once,
+        within the hour, unless the item changed since). item.recharge (character_id, character_item_id, rolled:
+        each die): a waiting recharge rolled.'
       properties:
         type:
           type: string
@@ -10322,12 +11298,18 @@ components:
           - spell.cancel
           - spell.end
           - slots.update
+          - use.set
           - rest
           - action.take
           - stand.up
           - move.request
           - move.refuse
           - move.undo
+          - dice.roll
+          - clock.set
+          - clock.next
+          - item.undo
+          - item.recharge
         command_id:
           type: string
           format: uuid
@@ -10337,8 +11319,8 @@ components:
           type: string
           format: uuid
           description: 'Required, except on a change to a character (health.update, health.undo, effect.add, effect.remove,
-            concentration.drop, slots.update, spell.cast without an area, with character_id; spell.cancel, spell.end;
-            rest), which defaults to the caller''s scene: behind the curtain they don''t know it.'
+            concentration.drop, slots.update, use.set, spell.cast without an area, with character_id; spell.cancel,
+            spell.end; rest), which defaults to the caller''s scene: behind the curtain they don''t know it.'
         token_id:
           type: string
           format: uuid
@@ -10507,7 +11489,8 @@ components:
           - normal
           - advantage
           - disadvantage
-          description: 'initiative.roll, combatant.add: one d20 (default), or two keeping the higher or the lower.'
+          description: 'initiative.roll, combatant.add, dice.roll (a single d20 only): one d20 (default), or two
+            keeping the higher or the lower.'
         initiative_bonus:
           type: integer
           minimum: -50
@@ -10613,6 +11596,67 @@ components:
           description: 'measure.show, measure.drag (null: the drag ended without keeping one).'
           allOf:
           - $ref: '#/components/schemas/VttMeasure'
+        audience:
+          type: string
+          enum:
+          - everyone
+          - dms
+          - self
+          description: 'dice.roll (default everyone), measure.show and measure.drag (everyone, the default, or dms):
+            who sees it. dms is the caller and the campaign''s DMs; self only the caller (a roll only; a measure
+            for nobody else isn''t sent).'
+        expression:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 'dice.roll: dice and numbers joined by + or - ("1d8 + 3d10 + 4"); a space between two terms
+            is a +. At most 10 terms and 100 dice, of 2 to 100 sides.'
+        day:
+          type: integer
+          minimum: 1
+          maximum: 100000
+          description: 'clock.set: the day, counted from 1.'
+        minute:
+          type: integer
+          minimum: 0
+          maximum: 1425
+          multipleOf: 15
+          description: 'clock.set: minutes after midnight, a quarter hour; without exact, a part of the day''s start.'
+        exact:
+          type: boolean
+          description: 'clock.set: an exact time; false: only the part of the day is known.'
+        item_charges:
+          type: integer
+          minimum: 1
+          maximum: 50
+          description: 'action.take of an item, spell.cast with item_id: charges spent (default 1).'
+        last_charge_roll:
+          type: integer
+          minimum: 1
+          maximum: 20
+          description: The d20 rolled at the table for an item's last charge (play.dice players).
+        item_id:
+          type: string
+          format: uuid
+          description: 'spell.cast: the character''s item cast from (its character_item id).'
+        undo_id:
+          type: string
+          format: uuid
+          description: item.undo.
+        character_item_id:
+          type: string
+          format: uuid
+          description: item.recharge.
+        rolled:
+          type: array
+          minItems: 1
+          maxItems: 2
+          items:
+            type: integer
+            minimum: 1
+            maximum: 20
+          description: 'initiative.roll, with one combatant: the d20s rolled at the table (two with mode advantage
+            or disadvantage). item.recharge: each die of the recharge, in order.'
         area_kind:
           type: string
           enum:
@@ -10751,6 +11795,15 @@ components:
           minimum: 0
           maximum: 20
           description: slots.update.
+        use_key:
+          type: string
+          maxLength: 100
+          description: 'use.set: the limited use''s key (VttLimitedUse.key).'
+        used:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: 'use.set: how many of it are used.'
         rest:
           type: string
           enum:
@@ -10767,11 +11820,11 @@ components:
           type: string
           maxLength: 40
           description: 'action.take: the entry''s code (VttCharacterActions.actions): a standard action''s, attack,
-            or feature.'
+            feature or item.'
         entry_key:
           type: string
           maxLength: 100
-          description: 'action.take: the entry''s key, for Recently used; required with action feature.'
+          description: 'action.take: the entry''s key, for Recently used; required with action feature or item.'
         action_used:
           type: boolean
         bonus_action_used:
@@ -10861,6 +11914,8 @@ components:
             its speed").
           items:
             type: string
+        item:
+          $ref: '#/components/schemas/VttItemUse'
     VttEvent:
       type: object
       description: 'The data of each stream event. Types: scene.created, scene.updated, scene.trashed, scene.restored
@@ -10887,8 +11942,13 @@ components:
         {character_id, spell_name, level, slot}): to whoever sees its caster in full, wherever they are, move.requested
         (DMs; payload {request_id, token_id, x, y, path, feet, left, user_id}), move.refused (the player who asked
         and the DMs; payload {request_id, user_id, token_id}); token.moved carries request_id when it allows one,
-        campaign.deleted; ping, measure.dragged (payload VttSharedMeasure) and combatant.down (DMs: a marker in
-        the fight at 0 hit points, payload {combatant_id, token_id}), live with no seq.'
+        dice.rolled (payload VttDiceRoll, to its audience), clock.changed (payload {clock: VttClock, passed: [{kind:
+        dawn, dusk or midnight, day}]}: what it went past, each once), items.changed (payload {character_id}: read
+        its items again) and items.recharged (payload {character_id, items: [{character_item_id, name, dice, all,
+        regained, rolls, pending, charges_left, charges_max}], undo_id}): to the character''s editors and the DMs,
+        play.updated (payload {play: CampaignPlaySettings}: the campaign''s play settings changed), campaign.deleted;
+        ping, measure.dragged (payload VttSharedMeasure, to its audience) and combatant.down (DMs: a marker in the
+        fight at 0 hit points, payload {combatant_id, token_id}), live with no seq.'
       required:
       - type
       - payload

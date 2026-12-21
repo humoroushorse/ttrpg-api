@@ -32,7 +32,7 @@ func (c *command) castArea() (fields, error) {
 
 // placeArea puts a cast's area on this scene, as area.add would (who may draw a spell area there, its cells), linked to
 // the active spell (none for an instantaneous one, its ID nil): the area.added event and the area's id.
-func (c *command) placeArea(row db.DndVttActiveSpell, area fields, endsWithTurn bool) (Event, uuid.UUID, error) {
+func (c *command) placeArea(row db.DndVttActiveSpellView, area fields, endsWithTurn bool) (Event, uuid.UUID, error) {
 	f := fields{}
 	for key, raw := range area {
 		f[key] = raw
@@ -141,7 +141,7 @@ func (c *command) castInstant(name string, casterID uuid.UUID, spellID *uuid.UUI
 		if err != nil {
 			return nil, err
 		}
-		row := db.DndVttActiveSpell{CampaignID: c.scene.CampaignID, CharacterID: casterID, SpellID: spellID, SpellName: name}
+		row := db.DndVttActiveSpellView{CampaignID: c.scene.CampaignID, CharacterID: casterID, SpellID: spellID, SpellName: name}
 		e, _, err := c.placeArea(row, area, fighting)
 		if err != nil {
 			return nil, err
@@ -155,7 +155,7 @@ func (c *command) castInstant(name string, casterID uuid.UUID, spellID *uuid.UUI
 
 // placeInstant is spell.place of an instantaneous spell cast from the sheet: its shape goes down unlinked, and the
 // active spell that waited for it ends.
-func (c *command) placeInstant(row db.DndVttActiveSpell, area fields) ([]Event, error) {
+func (c *command) placeInstant(row db.DndVttActiveSpellView, area fields) ([]Event, error) {
 	fighting, err := c.inFight()
 	if err != nil {
 		return nil, err
@@ -166,6 +166,6 @@ func (c *command) placeInstant(row db.DndVttActiveSpell, area fields) ([]Event, 
 	if err != nil {
 		return nil, err
 	}
-	ended, err := c.endSpells([]db.DndVttActiveSpell{row}, EndedByPlacing)
+	ended, err := c.endSpells([]db.DndVttActiveSpellView{row}, EndedByPlacing)
 	return append([]Event{added}, ended...), err
 }

@@ -40,7 +40,7 @@ var encounterCommandFields = map[string][]string{
 	EncounterEnd:    {},
 	CombatantAdd:    {"token_id", "roll", "mode", "initiative_bonus"},
 	CombatantRemove: {"combatant_id"},
-	InitiativeRoll:  {"combatant_ids", "mode"},
+	InitiativeRoll:  {"combatant_ids", "mode", "rolled"},
 	InitiativeSort:  {},
 	CombatantUpdate: {"combatant_id", "initiative", "initiative_bonus", "reaction_used", "before_combatant_id", "moved_away",
 		"action_used", "bonus_action_used", "movement_used", "movement_extra"},

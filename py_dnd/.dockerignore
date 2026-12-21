@@ -1,0 +1,18 @@
+# py_dnd's image builds from this folder (`docker build -f deploy/Dockerfile .`), so this file applies to it.
+# Secrets and local settings
+.env
+.env.*
+# Local caches and output
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.coverage
+.coveragerc
+htmlcov
+deploy/logs
+logs
+dist
+# Not part of the app
+docs
+mkdocs.yml
+**/.DS_Store

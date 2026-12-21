@@ -39,7 +39,7 @@ func (q *Queries) AddMember(ctx context.Context, arg AddMemberParams) error {
 const createCampaign = `-- name: CreateCampaign :one
 INSERT INTO dnd.campaign (owner_id, name, description, rules, settings, created_by, updated_by)
 VALUES ($1, $2, $3, $4, $5, $1, $1)
-RETURNING id, owner_id, name, description, rules, settings, created_at, created_by, updated_at, updated_by, deleted_at, deleted_by
+RETURNING id, owner_id, name, description, rules, settings, created_at, created_by, updated_at, updated_by, deleted_at, deleted_by, currency
 `
 
 type CreateCampaignParams struct {
@@ -72,6 +72,7 @@ func (q *Queries) CreateCampaign(ctx context.Context, arg CreateCampaignParams) 
 		&i.UpdatedBy,
 		&i.DeletedAt,
 		&i.DeletedBy,
+		&i.Currency,
 	)
 	return i, err
 }
@@ -141,7 +142,7 @@ func (q *Queries) DeleteCampaign(ctx context.Context, arg DeleteCampaignParams) 
 }
 
 const getCampaign = `-- name: GetCampaign :one
-SELECT id, owner_id, name, description, rules, settings, created_at, created_by, updated_at, updated_by, deleted_at, deleted_by FROM dnd.campaign
+SELECT id, owner_id, name, description, rules, settings, created_at, created_by, updated_at, updated_by, deleted_at, deleted_by, currency FROM dnd.campaign
 WHERE id = $1 AND deleted_at IS NULL
 `
 
@@ -161,12 +162,13 @@ func (q *Queries) GetCampaign(ctx context.Context, id uuid.UUID) (DndCampaign, e
 		&i.UpdatedBy,
 		&i.DeletedAt,
 		&i.DeletedBy,
+		&i.Currency,
 	)
 	return i, err
 }
 
 const getCampaignForUpdate = `-- name: GetCampaignForUpdate :one
-SELECT id, owner_id, name, description, rules, settings, created_at, created_by, updated_at, updated_by, deleted_at, deleted_by FROM dnd.campaign
+SELECT id, owner_id, name, description, rules, settings, created_at, created_by, updated_at, updated_by, deleted_at, deleted_by, currency FROM dnd.campaign
 WHERE id = $1 AND deleted_at IS NULL
 FOR UPDATE
 `
@@ -187,6 +189,7 @@ func (q *Queries) GetCampaignForUpdate(ctx context.Context, id uuid.UUID) (DndCa
 		&i.UpdatedBy,
 		&i.DeletedAt,
 		&i.DeletedBy,
+		&i.Currency,
 	)
 	return i, err
 }
@@ -233,7 +236,7 @@ func (q *Queries) InviteByToken(ctx context.Context, tokenHash *string) (InviteB
 
 const listCampaigns = `-- name: ListCampaigns :many
 
-SELECT c.id, c.owner_id, c.name, c.description, c.rules, c.settings, c.created_at, c.created_by, c.updated_at, c.updated_by, c.deleted_at, c.deleted_by, m.role, count(*) OVER () AS total
+SELECT c.id, c.owner_id, c.name, c.description, c.rules, c.settings, c.created_at, c.created_by, c.updated_at, c.updated_by, c.deleted_at, c.deleted_by, c.currency, m.role, count(*) OVER () AS total
 FROM dnd.campaign c
 JOIN dnd.campaign_member m ON m.campaign_id = c.id AND m.user_id = $1
 WHERE c.deleted_at IS NULL
@@ -278,6 +281,7 @@ func (q *Queries) ListCampaigns(ctx context.Context, arg ListCampaignsParams) ([
 			&i.DndCampaign.UpdatedBy,
 			&i.DndCampaign.DeletedAt,
 			&i.DndCampaign.DeletedBy,
+			&i.DndCampaign.Currency,
 			&i.Role,
 			&i.Total,
 		); err != nil {
@@ -583,7 +587,7 @@ UPDATE dnd.campaign
 SET name = $1, description = $2, rules = $3, settings = $4, updated_at = now(),
     updated_by = $5
 WHERE id = $6 AND deleted_at IS NULL
-RETURNING id, owner_id, name, description, rules, settings, created_at, created_by, updated_at, updated_by, deleted_at, deleted_by
+RETURNING id, owner_id, name, description, rules, settings, created_at, created_by, updated_at, updated_by, deleted_at, deleted_by, currency
 `
 
 type UpdateCampaignParams struct {
@@ -618,6 +622,7 @@ func (q *Queries) UpdateCampaign(ctx context.Context, arg UpdateCampaignParams) 
 		&i.UpdatedBy,
 		&i.DeletedAt,
 		&i.DeletedBy,
+		&i.Currency,
 	)
 	return i, err
 }

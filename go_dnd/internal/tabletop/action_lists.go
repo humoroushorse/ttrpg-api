@@ -137,19 +137,24 @@ func attackEntries(attacks []CharacterAttack) []ActionEntry {
 	return out
 }
 
-// featureEntries: the features whose text names what they take, once each; Cunning Action is the standard ones.
-func featureEntries(features []CharacterFeature) []ActionEntry {
+// featureEntries: the features (kind feature) or feats (kind feat) whose text names what they take, or that have
+// limited uses (under other), once each, with their limited uses' keys (limited, by entry key). Cunning Action is
+// the standard ones.
+func featureEntries(kind string, features []CharacterFeature, limited map[string]string) []ActionEntry {
 	var out []ActionEntry
 	seen := map[string]bool{}
 	for _, f := range features {
-		key := "feature:" + slugOf(f.Name)
+		key := kind + ":" + slugOf(f.Name)
 		uses, ok := featureUses(f.Text)
+		if !ok && limited[key] != "" {
+			uses, ok = UsesOther, true
+		}
 		if !ok || seen[key] || strings.EqualFold(f.Name, "Cunning Action") {
 			continue
 		}
 		seen[key] = true
-		out = append(out, ActionEntry{Key: key, Code: ActionFeature, Name: f.Name, Uses: uses, Kind: "feature",
-			Detail: firstSentence(f.Text), Source: f.Source})
+		out = append(out, ActionEntry{Key: key, Code: ActionFeature, Name: f.Name, Uses: uses, Kind: kind,
+			Detail: firstSentence(f.Text), Source: f.Source, LimitedKey: limited[key]})
 	}
 	return out
 }
@@ -232,7 +237,7 @@ func markerActions(ctx context.Context, q *db.Queries, campaignID uuid.UUID, tok
 	}
 	tokenID := tok.ID
 	out := characterActions{TokenID: &tokenID, Edition: edition, Actions: standardEntries(edition, false),
-		Spells: []SpellEntry{}}
+		LimitedUses: []LimitedUse{}, Spells: []SpellEntry{}}
 	if tok.MonsterID == nil {
 		return out, nil
 	}

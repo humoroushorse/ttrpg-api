@@ -32,10 +32,12 @@ var commandFields = map[string][]string{
 func init() {
 	// hit points, effects, concentration (play.go); fights (encounters.go); monsters (monsters.go); areas (areas.go);
 	// shared measures (measures.go); saved markers (saved_markers.go); summons (summon_place.go); scene links (links.go);
-	// active spells and slots (active_spells.go, slots.go); actions and movement (actions.go, movement.go)
+	// active spells and slots (active_spells.go, slots.go); actions and movement (actions.go, movement.go); the dice
+	// panel (dice.go); the campaign's clock (campaign_clock.go); items (item_use.go, item_recharge.go)
 	for _, more := range []map[string][]string{playCommandFields, encounterCommandFields, monsterCommandFields,
 		areaCommandFields, measureCommandFields, savedMarkerCommandFields, summonCommandFields, linkCommandFields,
-		spellCommandFields, actionCommandFields, movementCommandFields} {
+		spellCommandFields, actionCommandFields, movementCommandFields, useCommandFields, diceCommandFields,
+		clockCommandFields, itemCommandFields} {
 		for typ, keys := range more {
 			commandFields[typ] = keys
 		}
@@ -138,6 +140,7 @@ func (h *TableRoutes) PostVttCommand(w http.ResponseWriter, r *http.Request, id 
 			return nil, httpx.Forbidden("the DM's curtain is down: only your characters can change")
 		}
 		c.allowNonSRD = h.cfg.AllowNonSRD
+		c.spells = h.table.spells
 		var events []Event
 		one := func(e Event, err error) ([]Event, error) { return []Event{e}, err }
 		switch typ {
@@ -169,6 +172,8 @@ func (h *TableRoutes) PostVttCommand(w http.ResponseWriter, r *http.Request, id 
 			events, err = c.endSpell()
 		case SlotsUpdate:
 			events, err = one(c.updateSlots())
+		case UseSet:
+			events, err = one(c.setUse())
 		case ActionTake:
 			events, err = c.takeAction()
 		case StandUp:
@@ -181,6 +186,16 @@ func (h *TableRoutes) PostVttCommand(w http.ResponseWriter, r *http.Request, id 
 			events, err = c.undoMove()
 		case Rest:
 			events, err = c.rest()
+		case DiceRoll:
+			events, err = c.rollDice()
+		case ClockSet:
+			events, err = c.setWorldClock()
+		case ClockNext:
+			events, err = c.nextWorldClock()
+		case ItemUndo:
+			events, err = c.undoItems()
+		case ItemRechargeRoll:
+			events, err = c.rechargeItem()
 		case MeasureShow:
 			events, err = c.showMeasure()
 		case MeasureClear:
@@ -235,7 +250,7 @@ func (h *TableRoutes) PostVttCommand(w http.ResponseWriter, r *http.Request, id 
 		if len(events) > 0 {
 			out.Seq = &events[len(events)-1].Seq
 		}
-		out.Token, out.Tokens, out.Warnings = c.answer, c.placed, c.warnings
+		out.Token, out.Tokens, out.Warnings, out.Item = c.answer, c.placed, c.warnings, c.itemResult
 		live = c.live
 		return events, nil
 	})
@@ -270,6 +285,8 @@ type command struct {
 	viewer    *Viewer
 	table     TableSettings
 	stats     StatsFunc
+	// a character's spells and the rest of its lists, for its limited uses (use.set, rest)
+	spells SpellsFunc
 	// the table's state, locked: going through a link moves players, and makes a command for the far scene
 	st db.LockTableStateRow
 	// the active spell an area.add made by a cast belongs to, or that it's an instantaneous one's, gone with the turn
@@ -291,6 +308,8 @@ type command struct {
 	batchID uuid.UUID
 	// the move.request a DM's token.move allows
 	requestID *uuid.UUID
+	// what using an item did (action.take, spell.cast from one, item.recharge), for the answer
+	itemResult *ItemUseResult
 }
 
 // newCommand: f is empty for a command the API makes itself (a reset ending a fight).

@@ -173,8 +173,8 @@ func (c *command) takeAction() ([]Event, error) {
 	if present, err := c.f.decode("action", &code, false); err != nil || !present {
 		return nil, firstErr(err, httpx.Unprocessable("action: field required"))
 	}
-	if !knownAction(code) && code != ActionFeature {
-		return nil, httpx.Unprocessable("action: not a standard action (%s), nor feature", code)
+	if !knownAction(code) && code != ActionFeature && code != ActionItem {
+		return nil, httpx.Unprocessable("action: not a standard action (%s), nor feature or item", code)
 	}
 	uses := UsesAction
 	if _, err := c.f.decode("uses", &uses, false); err != nil {
@@ -192,8 +192,8 @@ func (c *command) takeAction() ([]Event, error) {
 		if !actionKey.MatchString(key) {
 			return nil, httpx.Unprocessable("entry_key: an entry's key from the action lists")
 		}
-	} else if code == ActionFeature {
-		return nil, httpx.Unprocessable("entry_key: field required for a feature")
+	} else if code == ActionFeature || code == ActionItem {
+		return nil, httpx.Unprocessable("entry_key: field required for a feature or an item")
 	}
 	events, err := c.markUse(t, uses)
 	if err != nil {
@@ -202,6 +202,13 @@ func (c *command) takeAction() ([]Event, error) {
 	if t.characterID != nil {
 		if err := c.usedAction(*t.characterID, key); err != nil {
 			return nil, err
+		}
+		if code == ActionItem {
+			used, err := c.useItem(*t.characterID, key)
+			if err != nil {
+				return nil, err
+			}
+			events = append(events, used...)
 		}
 	}
 	f, i, err := c.fightCombatant(t)

@@ -56,6 +56,9 @@ const (
 const (
 	AudienceAll = "all"
 	AudienceDMs = "dms"
+	// only whoever made it (a dice roll for themselves), or them and the DMs
+	AudienceSelf    = "self"
+	AudienceSelfDMs = "self_dms"
 )
 
 // Event is a table event as the log holds it: the full payload, before any viewer's filtering. Seq is
@@ -119,7 +122,8 @@ func tokenRecord(r db.SceneTokenRow) TokenRecord {
 	// hp_temp is NOT NULL in the table, so it's null here only when the character has no state row
 	case r.CharacterID != nil && r.HpTemp != nil:
 		play := PlayState{Current: r.HpCurrent, Max: r.HpMax, Temp: *r.HpTemp, ArmorClass: r.ArmorClass,
-			Effects: parseEffects(r.Effects), ConcentratingOn: r.ConcentratingOn, SlotsUsed: r.SlotsUsed}
+			Effects: parseEffects(r.Effects), ConcentratingOn: r.ConcentratingOn, SlotsUsed: r.SlotsUsed,
+			UsesUsed: parseUses(r.UsesUsed)}
 		if r.PactSlotsUsed != nil {
 			play.PactSlotsUsed = *r.PactSlotsUsed
 		}

@@ -29,6 +29,8 @@ const (
 	UsesReaction    = "reaction"
 	// a minute or more: rituals, Identify, Find Familiar
 	UsesLonger = "longer"
+	// none named: a feature with limited uses (Sneak Attack, Lucky); not for action.take
+	UsesOther = "other"
 )
 
 // ActionTake is action.take: a standard action (Dash, Dodge, ...) on the character's or marker's turn.
@@ -56,7 +58,7 @@ var standardActions = map[int][]standardAction{
 var cunningAction = []standardAction{{ActionDash, "Dash"}, {ActionDisengage, "Disengage"}, {"hide", "Hide"}}
 
 var actionCommandFields = map[string][]string{
-	ActionTake: {"character_id", "token_id", "action", "uses", "entry_key"},
+	ActionTake: {"character_id", "token_id", "action", "uses", "entry_key", "item_charges", "last_charge_roll"},
 }
 
 // CharacterSpells is what a character can cast. The characters package computes it (it imports this one, so main
@@ -73,14 +75,23 @@ type CharacterSpells struct {
 	// a granted spell's feat or trait, and how often it may be cast ("1/long rest"), by slug or lowercase name
 	GrantedFrom map[string]string
 	GrantedUses map[string]string
-	// what else it can do: its class, subclass and species features up to its level, with their text, and its
-	// attacks as the sheet has them
+	// what else it can do: its class, subclass and species features up to its level, and its feats, with their
+	// text; its attacks as the sheet has them; the items it carries
 	Features []CharacterFeature
+	Feats    []CharacterFeature
 	Attacks  []CharacterAttack
-	// its class's slug and year, and its level
-	Class string
-	Year  int
-	Level int
+	Items    []CharacterItem
+	// its class's slug, name and year, and its level
+	Class     string
+	ClassName string
+	Year      int
+	Level     int
+	// for its limited uses: the class table's columns at its level, its proficiency bonus, its ability modifiers
+	ClassTable       map[string]any
+	ProficiencyBonus int
+	Modifiers        map[string]int
+	// the 2024 rules glossary's text of each standard action, by lowercase name (2014 has no glossary)
+	ActionRules map[string]string
 }
 
 // SpellsFunc computes a character's spells. The caller has checked access.
@@ -93,13 +104,18 @@ type ActionEntry struct {
 	Code string `json:"code"`
 	Name string `json:"name"`
 	Uses string `json:"uses"`
-	// standard, attack or feature
+	// standard, attack, feature, feat or item
 	Kind string `json:"kind"`
 	// an attack's numbers, a feature's first sentence; where a feature comes from
-	Detail   string     `json:"detail,omitempty"`
-	Source   string     `json:"source,omitempty"`
-	Favorite bool       `json:"favorite"`
-	UsedAt   *time.Time `json:"used_at,omitempty"`
+	Detail string `json:"detail,omitempty"`
+	Source string `json:"source,omitempty"`
+	// a standard action's rules text (HTML), from the glossary; 2024 only
+	RulesHTML string `json:"rules_html,omitempty"`
+	// its limited uses' key; an item's inventory row and tags
+	LimitedKey string          `json:"limited_key,omitempty"`
+	Item       *ActionItemInfo `json:"item,omitempty"`
+	Favorite   bool            `json:"favorite"`
+	UsedAt     *time.Time      `json:"used_at,omitempty"`
 }
 
 // SpellEntry is one spell in the lists (VttCharacterActions.spells).
@@ -135,11 +151,12 @@ type characterActions struct {
 	TokenID     *uuid.UUID    `json:"token_id,omitempty"`
 	Edition     int           `json:"edition"`
 	Actions     []ActionEntry `json:"actions"`
+	LimitedUses []LimitedUse  `json:"limited_uses"`
 	Spells      []SpellEntry  `json:"spells"`
 }
 
 // actionKey names a list's entry for its star and last use.
-var actionKey = regexp.MustCompile(`^(spell:[0-9a-f-]{36}|(action|bonus_action):[a-z_]{1,40}|(attack|feature):[a-z0-9-]{1,80})$`)
+var actionKey = regexp.MustCompile(`^((spell|item):[0-9a-f-]{36}|(action|bonus_action):[a-z_]{1,40}|(attack|feature|feat):[a-z0-9-]{1,80})$`)
 
 // ReadVttCharacterActions is GET /vtt/campaigns/{entity_id}/characters/{character_id}/actions: what a character
 // can do, for the DMs and whoever may edit it.
@@ -211,6 +228,10 @@ func characterActionsOf(ctx context.Context, q *db.Queries, campaignID, characte
 	if err != nil {
 		return characterActions{}, err
 	}
+	play, err := loadPlayState(ctx, q, campaignID, characterID)
+	if err != nil {
+		return characterActions{}, err
+	}
 	marks, err := q.CharacterActions(ctx, db.CharacterActionsParams{CampaignID: campaignID, CharacterID: characterID})
 	if err != nil {
 		return characterActions{}, err
@@ -227,14 +248,11 @@ func characterActionsOf(ctx context.Context, q *db.Queries, campaignID, characte
 		at := m.UsedAt.Time.UTC()
 		return m.Favorite, &at
 	}
-	out := characterActions{CharacterID: &characterID, Edition: edition, Actions: []ActionEntry{}, Spells: []SpellEntry{}}
-	for _, e := range standardEntries(edition, cunning(have)) {
-		e.Favorite, e.UsedAt = mark(e.Key)
-		out.Actions = append(out.Actions, e)
-	}
-	for _, e := range append(attackEntries(have.Attacks), featureEntries(have.Features)...) {
-		e.Favorite, e.UsedAt = mark(e.Key)
-		out.Actions = append(out.Actions, e)
+	actions, limited := entriesOf(edition, have, play.UsesUsed)
+	out := characterActions{CharacterID: &characterID, Edition: edition, Actions: actions, LimitedUses: limited,
+		Spells: []SpellEntry{}}
+	for i := range out.Actions {
+		out.Actions[i].Favorite, out.Actions[i].UsedAt = mark(out.Actions[i].Key)
 	}
 	year := have.Year
 	if year == 0 {

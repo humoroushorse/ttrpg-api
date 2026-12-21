@@ -11,8 +11,12 @@ import (
 )
 
 type Querier interface {
+	// The 2024 rules glossary's actions (Attack, Dash, ...), for the action lists' descriptions.
+	ActionGlossary(ctx context.Context) ([]ActionGlossaryRow, error)
 	AddEditor(ctx context.Context, arg AddEditorParams) (int64, error)
+	AddItemQuantity(ctx context.Context, arg AddItemQuantityParams) error
 	AddPreparedSpell(ctx context.Context, arg AddPreparedSpellParams) (int64, error)
+	AddStashQuantity(ctx context.Context, arg AddStashQuantityParams) error
 	// The character's background (its origin choice) and its options.
 	BackgroundEquipmentOptions(ctx context.Context, characterID uuid.UUID) (BackgroundEquipmentOptionsRow, error)
 	BackgroundForSheet(ctx context.Context, id uuid.UUID) (BackgroundForSheetRow, error)
@@ -23,11 +27,15 @@ type Querier interface {
 	CampaignAccess(ctx context.Context, arg CampaignAccessParams) (CampaignAccessRow, error)
 	// A live campaign's live characters, with who plays each and the party list's class and species.
 	CampaignCharacters(ctx context.Context, campaignID uuid.UUID) ([]CampaignCharactersRow, error)
+	CampaignCurrency(ctx context.Context, id uuid.UUID) ([]byte, error)
 	// The character's link to a live campaign: the exceptions its DMs approved.
 	CampaignLinkExceptions(ctx context.Context, arg CampaignLinkExceptionsParams) ([]byte, error)
+	CampaignOpApplied(ctx context.Context, opID uuid.UUID) (bool, error)
 	// A live campaign's rules.
 	CampaignRules(ctx context.Context, id uuid.UUID) ([]byte, error)
 	CancelTransfer(ctx context.Context, characterID uuid.UUID) (int64, error)
+	// A character's item with its name and text, for a move.
+	CarriedItem(ctx context.Context, arg CarriedItemParams) (CarriedItemRow, error)
 	CatalogItemLive(ctx context.Context, id uuid.UUID) (bool, error)
 	// A live character: its owner, whether the caller may edit it, and the caller's role in its campaign.
 	CharacterAccess(ctx context.Context, arg CharacterAccessParams) (CharacterAccessRow, error)
@@ -36,9 +44,13 @@ type Querier interface {
 	CharacterClass(ctx context.Context, characterID uuid.UUID) (CharacterClassRow, error)
 	// The exceptions approved for the character in its campaign ([] when there's none).
 	CharacterExceptions(ctx context.Context, characterID uuid.UUID) ([]byte, error)
+	// A plain stack of the same catalog item already on the character, for a move to land on.
+	CharacterMergeTarget(ctx context.Context, arg CharacterMergeTargetParams) (uuid.UUID, error)
 	// Every catalog entry the character uses (classes, choices, prepared spells), as the content rules
 	// see it, for checking against a rule set.
 	CharacterPicks(ctx context.Context, arg CharacterPicksParams) ([]CharacterPicksRow, error)
+	// The limited uses a character has used in its campaign. No row: none used.
+	CharacterUsesUsed(ctx context.Context, arg CharacterUsesUsedParams) ([]byte, error)
 	// What was granted by this choice: other choices (which block removing it) and items (which stay).
 	ChoiceDependents(ctx context.Context, id uuid.UUID) ([]ChoiceDependentsRow, error)
 	ClassEquipmentOptions(ctx context.Context, characterID uuid.UUID) (ClassEquipmentOptionsRow, error)
@@ -57,10 +69,15 @@ type Querier interface {
 	DeleteItem(ctx context.Context, arg DeleteItemParams) error
 	DeleteLevel(ctx context.Context, arg DeleteLevelParams) error
 	DeleteModifier(ctx context.Context, arg DeleteModifierParams) error
+	DeleteStashItem(ctx context.Context, arg DeleteStashItemParams) error
+	// The campaign's characters the caller owns or edits.
+	EditableCampaignCharacters(ctx context.Context, arg EditableCampaignCharactersParams) ([]uuid.UUID, error)
 	// One catalog entry as the content rules see it, and whether the base edition has a live version of
 	// it (other_edition: if_missing).
 	EntryForRules(ctx context.Context, arg EntryForRulesParams) (EntryForRulesRow, error)
 	FeatOptions(ctx context.Context) ([]FeatOptionsRow, error)
+	// The character's feats with their text, for the action lists' costs and limited uses.
+	FeatsForActions(ctx context.Context, characterID uuid.UUID) ([]FeatsForActionsRow, error)
 	// The character's feats (deleted catalog rows included) with what they do.
 	FeatsForSheet(ctx context.Context, characterID uuid.UUID) ([]FeatsForSheetRow, error)
 	GetCharacter(ctx context.Context, id uuid.UUID) (GetCharacterRow, error)
@@ -69,14 +86,20 @@ type Querier interface {
 	GetLevel(ctx context.Context, arg GetLevelParams) (DndCharacterLevel, error)
 	GetModifier(ctx context.Context, arg GetModifierParams) (DndCharacterModifier, error)
 	GetTransfer(ctx context.Context, characterID uuid.UUID) (GetTransferRow, error)
+	// A whole stack to another character: the same row, so its charges and the DMs' flags go with it; worn, attuned,
+	// its level and its starting equipment link are the old owner's.
+	GiveItemWhole(ctx context.Context, arg GiveItemWholeParams) error
 	// Offers to the user that haven't expired, of live characters.
 	IncomingTransfers(ctx context.Context, userID uuid.UUID) ([]IncomingTransfersRow, error)
 	InsertChoice(ctx context.Context, arg InsertChoiceParams) (DndCharacterChoice, error)
 	// given_by and given_campaign_id mark a campaign DM's gift.
 	InsertItem(ctx context.Context, arg InsertItemParams) (DndCharacterItem, error)
 	InsertModifier(ctx context.Context, arg InsertModifierParams) (DndCharacterModifier, error)
+	InsertStashItem(ctx context.Context, arg InsertStashItemParams) (DndCampaignItem, error)
 	// A live catalog item by name, any case, the given edition's first.
 	ItemByName(ctx context.Context, arg ItemByNameParams) (uuid.UUID, error)
+	// What the action lists read of the inventory: the items carried, their text for an action cost and charges.
+	ItemsForActions(ctx context.Context, characterID uuid.UUID) ([]ItemsForActionsRow, error)
 	ItemsForSheet(ctx context.Context, characterID uuid.UUID) ([]ItemsForSheetRow, error)
 	LinkCampaign(ctx context.Context, arg LinkCampaignParams) error
 	// Reads and writes run after internal/access allows them: the handler asks with CharacterAccess or
@@ -85,14 +108,20 @@ type Querier interface {
 	ListCharacters(ctx context.Context, arg ListCharactersParams) ([]ListCharactersRow, error)
 	ListChoices(ctx context.Context, characterID uuid.UUID) ([]ListChoicesRow, error)
 	ListEditors(ctx context.Context, characterID uuid.UUID) ([]ListEditorsRow, error)
+	// The inventory with each catalog item's tags, its text (for its charges) and the charges used.
 	ListItems(ctx context.Context, characterID uuid.UUID) ([]ListItemsRow, error)
 	ListLevels(ctx context.Context, characterID uuid.UUID) ([]ListLevelsRow, error)
 	ListModifiers(ctx context.Context, characterID uuid.UUID) ([]DndCharacterModifier, error)
 	ListPreparedSpells(ctx context.Context, characterID uuid.UUID) ([]ListPreparedSpellsRow, error)
+	// Group inventory (internal/characters/inventory*.go): the party's stash and coins, moves between characters and
+	// it, and the campaign's change log.
+	// Locks the live campaign for a write to its stash, so moves and splits apply one at a time; its coins.
+	LockCampaign(ctx context.Context, id uuid.UUID) ([]byte, error)
 	// Locks the live row for a write and returns its version.
 	LockCharacter(ctx context.Context, id uuid.UUID) (int32, error)
 	// The user's offer for this character, with the character locked, for an accept.
 	LockTransfer(ctx context.Context, arg LockTransferParams) (LockTransferRow, error)
+	LogCampaignChange(ctx context.Context, arg LogCampaignChangeParams) error
 	LogChange(ctx context.Context, arg LogChangeParams) error
 	// One offer at a time: a new one replaces it.
 	OfferTransfer(ctx context.Context, arg OfferTransferParams) error
@@ -102,20 +131,33 @@ type Querier interface {
 	OptionEntries(ctx context.Context, arg OptionEntriesParams) ([]OptionEntriesRow, error)
 	// A class other than this one on another level, if any (single class until multiclassing).
 	OtherClass(ctx context.Context, arg OtherClassParams) (uuid.UUID, error)
+	// The quest items the campaign's characters carry, with who has each.
+	PartyQuestItems(ctx context.Context, campaignID uuid.UUID) ([]PartyQuestItemsRow, error)
 	RemoveEditor(ctx context.Context, arg RemoveEditorParams) (int64, error)
 	RemovePreparedSpell(ctx context.Context, arg RemovePreparedSpellParams) (int64, error)
 	SetAbilityRolls(ctx context.Context, arg SetAbilityRollsParams) error
 	SetAbilityScores(ctx context.Context, arg SetAbilityScoresParams) error
 	SetApprovedExceptions(ctx context.Context, arg SetApprovedExceptionsParams) error
+	SetCampaignCurrency(ctx context.Context, arg SetCampaignCurrencyParams) error
 	SetChoiceValue(ctx context.Context, arg SetChoiceValueParams) error
 	SetClassOnAllLevels(ctx context.Context, arg SetClassOnAllLevelsParams) error
 	SetCurrency(ctx context.Context, arg SetCurrencyParams) error
+	SetItemCharges(ctx context.Context, arg SetItemChargesParams) error
+	// The DMs' flags on a character's item.
+	SetItemFlags(ctx context.Context, arg SetItemFlagsParams) (DndCharacterItem, error)
 	SetLevelHPRoll(ctx context.Context, arg SetLevelHPRollParams) (uuid.UUID, error)
 	SetOwner(ctx context.Context, arg SetOwnerParams) error
 	SpeciesForSheet(ctx context.Context, id uuid.UUID) (SpeciesForSheetRow, error)
 	SpellOnClassList(ctx context.Context, arg SpellOnClassListParams) (bool, error)
 	// Each live spell's level, school, ritual tag and the classes whose lists have it.
 	SpellOptions(ctx context.Context) ([]SpellOptionsRow, error)
+	// Live catalog spells by name, any case, for the spells an item's text says it casts; each edition's.
+	SpellsByNames(ctx context.Context, names []string) ([]SpellsByNamesRow, error)
+	StashItem(ctx context.Context, arg StashItemParams) (StashItemRow, error)
+	// The stash with each catalog item's tags and its text (for its charges).
+	StashItems(ctx context.Context, campaignID uuid.UUID) ([]StashItemsRow, error)
+	// A plain stack of the same catalog item already in the stash, for a move to land on.
+	StashMergeTarget(ctx context.Context, arg StashMergeTargetParams) (uuid.UUID, error)
 	SubclassForSheet(ctx context.Context, id uuid.UUID) (SubclassForSheetRow, error)
 	SubclassInfo(ctx context.Context, id uuid.UUID) (SubclassInfoRow, error)
 	// When a 2014 class takes its subclass: the lowest level_gained among its subclasses.
@@ -129,6 +171,7 @@ type Querier interface {
 	UpdateChoice(ctx context.Context, arg UpdateChoiceParams) (DndCharacterChoice, error)
 	UpdateItem(ctx context.Context, arg UpdateItemParams) (DndCharacterItem, error)
 	UpdateModifier(ctx context.Context, arg UpdateModifierParams) (DndCharacterModifier, error)
+	UpdateStashItem(ctx context.Context, arg UpdateStashItemParams) (DndCampaignItem, error)
 	UpsertLevel(ctx context.Context, arg UpsertLevelParams) (DndCharacterLevel, error)
 	UserByID(ctx context.Context, id uuid.UUID) (UserByIDRow, error)
 	UserByUsername(ctx context.Context, username string) (UserByUsernameRow, error)

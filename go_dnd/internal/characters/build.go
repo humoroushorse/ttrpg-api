@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -11,6 +12,7 @@ import (
 	"github.com/humoroushorse/go_dnd/internal/httpx"
 	db "github.com/humoroushorse/go_dnd/internal/repository/characters"
 	"github.com/humoroushorse/go_dnd/internal/rules"
+	"github.com/humoroushorse/go_dnd/internal/tabletop"
 )
 
 // Choice is one choice the player made, at the level it was made.
@@ -48,6 +50,23 @@ type Item struct {
 	// a campaign DM's gift: a custom one's name and description are the DMs' to change
 	GivenBy         *uuid.UUID `json:"given_by"`
 	GivenCampaignID *uuid.UUID `json:"given_campaign_id"`
+	// the catalog item's tags
+	Category           *string `json:"category"`
+	Subcategory        *string `json:"subcategory"`
+	Rarity             *string `json:"rarity"`
+	RequiresAttunement bool    `json:"requires_attunement"`
+	// how many charges its text says it has (absent: none), and how many are used (go_dnd's item_charge)
+	ChargesMax  *int `json:"charges_max,omitempty"`
+	ChargesUsed int  `json:"charges_used"`
+	// its campaign's DMs': bound to the character; a quest item; who holds it kept from players
+	Pinned       bool `json:"pinned"`
+	Quest        bool `json:"quest"`
+	HolderHidden bool `json:"holder_hidden"`
+	// when its charges come back, as its text says; the clock passed it with the players' roll waiting (at the table)
+	Recharge        *tabletop.ItemRecharge `json:"recharge,omitempty"`
+	RechargePending bool                   `json:"recharge_pending"`
+	// using it takes one: a potion, a scroll
+	UsedUp bool `json:"used_up"`
 }
 
 // PreparedSpell is a class spell the character has prepared.
@@ -81,11 +100,37 @@ func toChoice(c db.DndCharacterChoice, refName string) Choice {
 		RefName: refName, Value: c.Value, OverridesFilter: c.OverridesFilter}
 }
 
-func toItem(i db.DndCharacterItem, name, slug *string) Item {
-	return Item{ID: i.ID, ItemID: i.ItemID, ItemName: name, ItemSlug: slug, CustomName: i.CustomName,
+func toItem(row db.ListItemsRow) Item {
+	i := row.DndCharacterItem
+	out := Item{ID: i.ID, ItemID: i.ItemID, ItemName: row.ItemName, ItemSlug: row.ItemSlug, CustomName: i.CustomName,
 		CustomDescription: i.CustomDescription, Quantity: i.Quantity, Equipped: i.Equipped, Attuned: i.Attuned,
 		LevelReceived: i.LevelReceived, Note: i.Note, GrantedByID: i.GrantedByID, GivenBy: i.GivenBy,
-		GivenCampaignID: i.GivenCampaignID}
+		GivenCampaignID: i.GivenCampaignID, Category: row.ItemCategory, Subcategory: row.ItemSubcategory,
+		Rarity: row.ItemRarity, RequiresAttunement: row.RequiresAttunement, ChargesUsed: int(i.ChargesUsed),
+		Pinned: i.Pinned, Quest: i.Quest, HolderHidden: i.HolderHidden, RechargePending: i.RechargePending}
+	if n, ok := itemCharges(i, row.ItemDescription); ok {
+		out.ChargesMax, out.ChargesUsed = &n, min(out.ChargesUsed, n)
+		text := row.ItemDescription
+		if i.CustomDescription != nil {
+			text = *i.CustomDescription
+		}
+		if r, ok := tabletop.RechargeOf(tabletop.PlainText(text)); ok {
+			out.Recharge = &r
+		}
+	}
+	kind := strings.ToLower(deref(row.ItemCategory) + " " + deref(row.ItemSubcategory))
+	out.UsedUp = strings.Contains(kind, "potion") || strings.Contains(kind, "scroll")
+	return out
+}
+
+// itemCharges is how many charges an item has: its own description's, else its catalog item's.
+func itemCharges(i db.DndCharacterItem, catalogText string) (int, bool) {
+	if i.CustomDescription != nil {
+		if n, ok := tabletop.ItemCharges(tabletop.PlainText(*i.CustomDescription)); ok {
+			return n, true
+		}
+	}
+	return tabletop.ItemCharges(tabletop.PlainText(catalogText))
 }
 
 func toModifier(m db.DndCharacterModifier) Modifier {
@@ -109,7 +154,7 @@ func loadBuild(ctx context.Context, q *db.Queries, id uuid.UUID, out *Detail) er
 	}
 	out.Items = make([]Item, len(items))
 	for i, it := range items {
-		out.Items[i] = toItem(it.DndCharacterItem, it.ItemName, it.ItemSlug)
+		out.Items[i] = toItem(it)
 	}
 	spells, err := q.ListPreparedSpells(ctx, id)
 	if err != nil {

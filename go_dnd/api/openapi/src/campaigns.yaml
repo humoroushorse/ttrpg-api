@@ -386,9 +386,40 @@ components:
     CampaignSettings:
       type: object
       additionalProperties: false
-      description: In a PATCH, access merges into the current access settings.
+      description: In a PATCH, access and play each merge into the current ones.
       properties:
         access: {$ref: '#/components/schemas/CampaignAccessSettings'}
+        play: {$ref: '#/components/schemas/CampaignPlaySettings'}
+    CampaignPlaySettings:
+      type: object
+      additionalProperties: false
+      properties:
+        dice:
+          type: string
+          enum: [app, players]
+          description: >-
+            Who rolls the game's dice (initiative now; recharges and more as they come): app (default), the server; or
+            players, who enter what they rolled at the table, with the server's roll as their choice too. The dice
+            panel always rolls on the server.
+        day_parts:
+          type: array
+          nullable: true
+          minItems: 1
+          maxItems: 12
+          description: >-
+            The parts of the day, sorted by start when read: names unique, starts unique quarter hours, at most one
+            dawn and one dusk (items recharge at their starts). Null in a write: back to the default (Midnight 00:00,
+            Dawn 05:00, Morning 07:00, Midday 11:00, Afternoon 13:00, Dusk 17:00, Twilight 18:00, Evening 19:00, Night
+            22:00).
+          items: {$ref: '#/components/schemas/CampaignDayPart'}
+    CampaignDayPart:
+      type: object
+      required: [name, start]
+      additionalProperties: false
+      properties:
+        name: {type: string, minLength: 1, maxLength: 40}
+        start: {type: integer, minimum: 0, maximum: 1425, multipleOf: 15, description: Minutes after midnight.}
+        role: {type: string, enum: [dawn, dusk]}
     CampaignFields:
       type: object
       required: [name]
@@ -417,7 +448,7 @@ components:
         settings:
           type: object
           additionalProperties: true
-          description: "{access: {invite, party_sheets}} with defaults filled in; the VTT's settings later."
+          description: "{access: {invite, party_sheets}, play: {dice, day_parts}} with defaults filled in."
         role: {type: string, enum: [dm, player], description: "The caller's role in it."}
         created_at: {type: string, format: date-time}
         created_by: {type: string, format: uuid, nullable: true}

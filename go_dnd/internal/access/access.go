@@ -79,12 +79,14 @@ type Campaign struct {
 	// the caller is the owner
 	Owner    bool
 	Settings Settings
+	Play     Play
 }
 
 // CampaignFrom builds the facts from the access query's row. The owner is a DM even if their member
 // row were missing.
 func CampaignFrom(id, userID, ownerID uuid.UUID, role *string, settings []byte) Campaign {
-	c := Campaign{ID: id, OwnerID: ownerID, Owner: userID == ownerID, Settings: ParseSettings(settings)}
+	c := Campaign{ID: id, OwnerID: ownerID, Owner: userID == ownerID, Settings: ParseSettings(settings),
+		Play: ParsePlay(settings)}
 	if role != nil {
 		c.Role = Role(*role)
 	}
@@ -109,6 +111,9 @@ const (
 	AddOwnCharacter   CampaignAction = "add a character"
 	ApproveExceptions CampaignAction = "approve rule exceptions"
 	Give              CampaignAction = "give items, coins, boons and banes"
+	// the group inventory: the party's stash is everyone's; pins, quest items and hiding who holds one the DMs'
+	UseStash         CampaignAction = "use the party's stash"
+	ManageQuestItems CampaignAction = "pin items, mark quest items or hide who holds them"
 	// the table (internal/tabletop); which scene and which tokens are decided below
 	ViewTable    CampaignAction = "open the campaign's table"
 	ManageScenes CampaignAction = "create, change or delete scenes, or move players between them"
@@ -123,12 +128,12 @@ const (
 func (c Campaign) Can(a CampaignAction) bool {
 	member := c.Role != None
 	switch a {
-	case ViewCampaign, AddOwnCharacter, ViewTable:
+	case ViewCampaign, AddOwnCharacter, ViewTable, UseStash:
 		return member
 	case Leave:
 		return member && !c.Owner // the owner is a permanent DM
 	case EditCampaign, ManageDMs, ManageInvites, RemoveMember, ApproveExceptions, Give, ManageScenes, PlaceTokens,
-		RunFights, ViewAsPlayer:
+		RunFights, ViewAsPlayer, ManageQuestItems:
 		return c.Role == DM
 	case DeleteCampaign:
 		return c.Owner

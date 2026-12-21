@@ -17,6 +17,7 @@ import (
 
 	api "github.com/humoroushorse/go_dnd/api/generated"
 	"github.com/humoroushorse/go_dnd/internal/access"
+	"github.com/humoroushorse/go_dnd/internal/clock"
 	"github.com/humoroushorse/go_dnd/internal/httpx"
 	"github.com/humoroushorse/go_dnd/internal/identity"
 	db "github.com/humoroushorse/go_dnd/internal/repository/campaigns"
@@ -44,7 +45,7 @@ type Campaign struct {
 	Name        string      `json:"name"`
 	Description string      `json:"description"`
 	Rules       rules.Rules `json:"rules"`
-	// {access: {invite, party_sheets}}, with defaults filled in
+	// {access: {invite, party_sheets}, play: {dice}}, with defaults filled in
 	Settings json.RawMessage `json:"settings"`
 	// the caller's role: dm or player
 	Role      string     `json:"role"`
@@ -92,7 +93,7 @@ func require(ctx context.Context, q *db.Queries, id, userID uuid.UUID, a access.
 	return c, c.Require(a)
 }
 
-// withAccess is a settings document with its access settings filled in: the stored ones, else defaults.
+// withAccess is a settings document with its access and play settings filled in: the stored ones, else defaults.
 func withAccess(raw []byte) json.RawMessage {
 	doc := map[string]json.RawMessage{}
 	_ = json.Unmarshal(raw, &doc)
@@ -100,6 +101,7 @@ func withAccess(raw []byte) json.RawMessage {
 		doc = map[string]json.RawMessage{}
 	}
 	doc["access"], _ = json.Marshal(access.ParseSettings(raw))
+	doc["play"], _ = json.Marshal(access.ParsePlay(raw))
 	out, _ := json.Marshal(doc)
 	return out
 }
@@ -249,8 +251,8 @@ func (b body) fields(full bool, current db.DndCampaign) (name, description strin
 	return
 }
 
-// settings is a write's settings document. Only `access` can be set for now; in a PATCH it merges into
-// the current access settings. Other keys stored (the VTT's, later) are kept.
+// settings is a write's settings document: `access` and `play`, each merging into the current ones in a PATCH.
+// Other keys stored are kept.
 func (b body) settings(full bool, current []byte) ([]byte, error) {
 	base := []byte(`{}`)
 	if !full {
@@ -265,8 +267,8 @@ func (b body) settings(full bool, current []byte) ([]byte, error) {
 		return nil, httpx.Unprocessable("settings must be an object")
 	}
 	for key := range in {
-		if key != "access" {
-			return nil, httpx.Unprocessable("settings.%s: only access can be set for now", key)
+		if key != "access" && key != "play" {
+			return nil, httpx.Unprocessable("settings.%s: only access and play can be set", key)
 		}
 	}
 	merged := access.ParseSettings(base)
@@ -290,14 +292,58 @@ func (b body) settings(full bool, current []byte) ([]byte, error) {
 			return nil, httpx.Unprocessable("settings.access: invite is dms or members, party_sheets is summary or full")
 		}
 	}
+	play, err := playSettings(in, base)
+	if err != nil {
+		return nil, err
+	}
 	doc := map[string]json.RawMessage{}
 	_ = json.Unmarshal(base, &doc)
 	if doc == nil {
 		doc = map[string]json.RawMessage{}
 	}
 	doc["access"], _ = json.Marshal(merged)
+	doc["play"], _ = json.Marshal(play)
 	out, _ := json.Marshal(doc)
 	return out, nil
+}
+
+// playSettings is settings.play after a write: base's, with what the write sets.
+func playSettings(in map[string]json.RawMessage, base []byte) (access.Play, error) {
+	play := access.ParsePlay(base)
+	raw, ok := in["play"]
+	if !ok {
+		return play, nil
+	}
+	// by key: a pointer field would read day_parts null as left out, and null puts back the default parts
+	var patch map[string]json.RawMessage
+	if isNull(raw) || json.Unmarshal(raw, &patch) != nil || patch == nil {
+		return play, httpx.Unprocessable("settings.play must be an object")
+	}
+	for key := range patch {
+		if key != "dice" && key != "day_parts" {
+			return play, httpx.Unprocessable("settings.play.%s: only dice and day_parts", key)
+		}
+	}
+	if dice, ok := patch["dice"]; ok && json.Unmarshal(dice, &play.Dice) != nil {
+		return play, httpx.Unprocessable("settings.play: dice is app or players")
+	}
+	if !play.Valid() {
+		return play, httpx.Unprocessable("settings.play: dice is app or players")
+	}
+	if dayParts, ok := patch["day_parts"]; ok {
+		var parts []clock.Part
+		if isNull(dayParts) {
+			parts = clock.DefaultParts()
+		} else if err := json.Unmarshal(dayParts, &parts); err != nil {
+			return play, httpx.Unprocessable("settings.play.day_parts: a list of {name, start, role}")
+		}
+		checked, err := clock.Check(parts)
+		if err != nil {
+			return play, httpx.Unprocessable("settings.play.day_parts: %v", err)
+		}
+		play.DayParts = checked
+	}
+	return play, nil
 }
 
 // CreateCampaign is POST /campaigns: the caller is its owner and first DM.
@@ -359,7 +405,7 @@ func (h *CampaignRoutes) UpdateCampaign(w http.ResponseWriter, r *http.Request, 
 
 func (h *CampaignRoutes) update(w http.ResponseWriter, r *http.Request, id uuid.UUID, full bool) {
 	ctx := r.Context()
-	row, role, err := h.write(ctx, r, id, full)
+	row, role, events, err := h.write(ctx, r, id, full)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = notFound(id)
 	}
@@ -367,47 +413,62 @@ func (h *CampaignRoutes) update(w http.ResponseWriter, r *http.Request, id uuid.
 		httpx.WriteError(w, r, err)
 		return
 	}
+	h.table.Publish(ctx, events)
 	httpx.WriteJSON(w, http.StatusOK, toCampaign(row, role))
 }
 
-func (h *CampaignRoutes) write(ctx context.Context, r *http.Request, id uuid.UUID, full bool) (db.DndCampaign, access.Role, error) {
+// write saves the campaign; a change to its play settings is also a table event, so open tables follow it.
+func (h *CampaignRoutes) write(ctx context.Context, r *http.Request, id uuid.UUID, full bool) (db.DndCampaign, access.Role, []tabletop.Event, error) {
 	userID, err := h.users.CurrentUserID(ctx)
 	if err != nil {
-		return db.DndCampaign{}, "", err
+		return db.DndCampaign{}, "", nil, err
 	}
 	b, err := readBody(r)
 	if err != nil {
-		return db.DndCampaign{}, "", err
+		return db.DndCampaign{}, "", nil, err
 	}
 	tx, err := h.master.Begin(ctx)
 	if err != nil {
-		return db.DndCampaign{}, "", err
+		return db.DndCampaign{}, "", nil, err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // a no-op after Commit
 	q := db.New(tx)
 	who, err := require(ctx, q, id, userID, access.EditCampaign)
 	if err != nil {
-		return db.DndCampaign{}, "", err
+		return db.DndCampaign{}, "", nil, err
+	}
+	// settings may change (a PUT puts back the defaults): the table first, its lock before any row it touches, as
+	// in every table write
+	if _, given := b["settings"]; given || full {
+		if err := h.table.Lock(ctx, tx, id, userID); err != nil {
+			return db.DndCampaign{}, "", nil, err
+		}
 	}
 	current, err := q.GetCampaignForUpdate(ctx, id)
 	if err != nil {
-		return db.DndCampaign{}, "", err
+		return db.DndCampaign{}, "", nil, err
 	}
 	name, description, ruleSet, err := b.fields(full, current)
 	if err != nil {
-		return db.DndCampaign{}, "", err
+		return db.DndCampaign{}, "", nil, err
 	}
 	settings, err := b.settings(full, current.Settings)
 	if err != nil {
-		return db.DndCampaign{}, "", err
+		return db.DndCampaign{}, "", nil, err
 	}
 	stored, _ := json.Marshal(ruleSet)
 	row, err := q.UpdateCampaign(ctx, db.UpdateCampaignParams{ID: id, UserID: &userID, Name: name, Description: description,
 		Rules: stored, Settings: settings})
 	if err != nil {
-		return db.DndCampaign{}, "", err
+		return db.DndCampaign{}, "", nil, err
 	}
-	return row, who.Role, tx.Commit(ctx)
+	var events []tabletop.Event
+	if play := access.ParsePlay(settings); !play.Equal(access.ParsePlay(current.Settings)) {
+		if events, err = h.table.PlayUpdated(ctx, tx, id, userID, play); err != nil {
+			return db.DndCampaign{}, "", nil, err
+		}
+	}
+	return row, who.Role, events, tx.Commit(ctx)
 }
 
 // DeleteCampaign is DELETE /campaigns/{entity_id}: a soft delete, by its owner. Returns the id. Open

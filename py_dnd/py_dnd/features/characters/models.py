@@ -12,7 +12,7 @@ import datetime
 import uuid
 from typing import Any
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, UniqueConstraint, func, text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, SmallInteger, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -140,6 +140,7 @@ class CharacterItem(MixinBookeeping, DndSchemaBase):
     __table_args__ = (
         CheckConstraint("item_id IS NOT NULL OR custom_name IS NOT NULL", name="item_or_custom"),
         CheckConstraint("quantity >= 0", name="quantity"),
+        CheckConstraint("charges_used BETWEEN 0 AND 100", name="charges_used"),
         Index("ix_dnd_character_item_character_id", "character_id"),
         {"schema": "dnd"},
     )
@@ -167,6 +168,15 @@ class CharacterItem(MixinBookeeping, DndSchemaBase):
     given_campaign_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("dnd.campaign.id", ondelete="SET NULL"), nullable=True
     )
+    # how many it has is read from its text ("has 7 charges"); these stay with it wherever it goes
+    charges_used: Mapped[int] = mapped_column(SmallInteger, server_default="0", nullable=False)
+    # a DM's: bound to this character (cursed, bonded), so it can't be given, put in the stash or dropped
+    pinned: Mapped[bool] = mapped_column(server_default="false", nullable=False)
+    # a DM's: listed under Quest items for the whole party; holder_hidden keeps who has it from players
+    quest: Mapped[bool] = mapped_column(server_default="false", nullable=False)
+    holder_hidden: Mapped[bool] = mapped_column(server_default="false", nullable=False)
+    # the clock passed its recharge time and the campaign's players roll their own dice: theirs to roll
+    recharge_pending: Mapped[bool] = mapped_column(server_default="false", nullable=False)
 
 
 class CharacterPreparedSpell(MixinBookeeping, DndSchemaBase):

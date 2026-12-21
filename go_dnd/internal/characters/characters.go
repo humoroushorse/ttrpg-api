@@ -21,6 +21,7 @@ import (
 
 	api "github.com/humoroushorse/go_dnd/api/generated"
 	"github.com/humoroushorse/go_dnd/internal/access"
+	"github.com/humoroushorse/go_dnd/internal/campaignfeed"
 	"github.com/humoroushorse/go_dnd/internal/httpx"
 	"github.com/humoroushorse/go_dnd/internal/identity"
 	db "github.com/humoroushorse/go_dnd/internal/repository/characters"
@@ -34,11 +35,15 @@ type CharacterRoutes struct {
 	users           *identity.Resolver
 	// a character leaving its campaign, or deleted, leaves open tables through it
 	table *tabletop.Table
+	// the campaign's own stream: group inventory changes
+	feed *campaignfeed.Feed
 }
 
-// NewRoutes reads from replica, writes through master, and tells open tables through table.
-func NewRoutes(master, replica *pgxpool.Pool, users *identity.Resolver, table *tabletop.Table) *CharacterRoutes {
-	return &CharacterRoutes{master: master, replica: replica, users: users, table: table}
+// NewRoutes reads from replica, writes through master, tells open tables through table and the campaign's streams
+// through feed.
+func NewRoutes(master, replica *pgxpool.Pool, users *identity.Resolver, table *tabletop.Table,
+	feed *campaignfeed.Feed) *CharacterRoutes {
+	return &CharacterRoutes{master: master, replica: replica, users: users, table: table, feed: feed}
 }
 
 // writeTxKey carries a write's transaction to the few changes that also log table events (taking the

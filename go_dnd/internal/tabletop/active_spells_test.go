@@ -12,7 +12,7 @@ import (
 )
 
 // Spirit Guardians, cast by Ezmerelda at 3rd level in round 2
-var guardians = db.DndVttActiveSpell{ID: uuid.MustParse("00000000-0000-0000-0000-0000000000e1"),
+var guardians = db.DndVttActiveSpellView{ID: uuid.MustParse("00000000-0000-0000-0000-0000000000e1"),
 	CampaignID: campaignID, CharacterID: ezmerelda, SpellID: ptr(uuid.MustParse("00000000-0000-0000-0000-0000000000e2")),
 	SpellName: "Spirit Guardians", Level: 3, Slot: SlotSpell, Concentration: true, Placement: PlacementPlaced,
 	Duration: []byte(`{"amount":10,"unit":"minutes"}`), CastSceneID: ptr(tavern), CastRound: ptr(int32(2)),

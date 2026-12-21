@@ -32,9 +32,14 @@ type stateView struct {
 	Areas []AreaRecord `json:"areas"`
 	// the scene's links the viewer may see; a player gets only their ends on this scene
 	Links []LinkRecord `json:"links"`
-	// the scene's shared measures, one a user
+	// the scene's shared measures the viewer may see, one a user
 	Measures []sharedMeasure `json:"measures"`
-	Members  []memberScene   `json:"members,omitempty"`
+	// the dice panel's last rolls the viewer may see, newest first, and who rolls the game's dice
+	DiceRolls []DiceRollView `json:"dice_rolls"`
+	Play      access.Play    `json:"play"`
+	// the campaign's time in its world
+	Clock   ClockView     `json:"clock"`
+	Members []memberScene `json:"members,omitempty"`
 	// how characters arrive and who places summons: what the viewer's tools offer
 	Settings  TableSettings  `json:"settings"`
 	Encounter *EncounterView `json:"encounter"`
@@ -127,6 +132,13 @@ func (h *TableRoutes) readState(ctx context.Context, pool *pgxpool.Pool, id, use
 	if out.ActiveSpells, err = sceneActiveSpells(ctx, q, viewer, id); err != nil {
 		return stateView{}, err
 	}
+	out.Play = who.Play
+	if out.Clock, err = campaignClock(ctx, q, who.Play, id); err != nil {
+		return stateView{}, err
+	}
+	if out.DiceRolls, err = diceRolls(ctx, q, viewer, id); err != nil {
+		return stateView{}, err
+	}
 	if viewer.Curtained() {
 		out.Curtained, out.CharacterIDs = true, viewer.ownCharacters()
 		return out, nil
@@ -202,7 +214,7 @@ func (h *TableRoutes) readState(ctx context.Context, pool *pgxpool.Pool, id, use
 	if out.Links, err = sceneLinks(ctx, q, viewer, id, *sceneID); err != nil {
 		return stateView{}, err
 	}
-	if out.Measures, err = sceneMeasures(ctx, q, id, *sceneID); err != nil {
+	if out.Measures, err = sceneMeasures(ctx, q, viewer, id, *sceneID); err != nil {
 		return stateView{}, err
 	}
 	// in the same snapshot as the tokens

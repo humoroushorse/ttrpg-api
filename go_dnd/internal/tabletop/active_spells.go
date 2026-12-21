@@ -52,7 +52,7 @@ const (
 
 var spellCommandFields = map[string][]string{
 	SpellCast: {"character_id", "spell_id", "level", "slot", "concentration", "duration_amount", "duration_unit",
-		"area", "waiting", "uses"},
+		"area", "waiting", "uses", "item_id", "item_charges", "last_charge_roll"},
 	SpellPlace:  {"active_spell_id", "area"},
 	SpellCancel: {"active_spell_id"},
 	SpellEnd:    {"active_spell_id"},
@@ -85,7 +85,7 @@ type ActiveSpellRecord struct {
 	CastAt   time.Time   `json:"cast_at"`
 }
 
-func activeSpellRecord(row db.DndVttActiveSpell, areaIDs []uuid.UUID) ActiveSpellRecord {
+func activeSpellRecord(row db.DndVttActiveSpellView, areaIDs []uuid.UUID) ActiveSpellRecord {
 	out := ActiveSpellRecord{ID: row.ID, CharacterID: row.CharacterID, SpellID: row.SpellID, SpellName: row.SpellName,
 		Level: row.Level, Slot: row.Slot, Concentration: row.Concentration, Placement: row.Placement,
 		CastSceneID: row.CastSceneID, CastRound: row.CastRound, CastCombatantID: row.CastCombatantID,
@@ -165,6 +165,9 @@ func (c *command) castActiveSpell() ([]Event, error) {
 		slot = SlotNone
 	}
 	if _, err := c.f.decode("slot", &slot, false); err != nil {
+		return nil, err
+	}
+	if err := c.castFromItem(casterID, &slot); err != nil {
 		return nil, err
 	}
 	if slot == SlotNone && level > 0 && !c.viewer.DM() && c.table.CastWithoutSlot == CastWithoutSlotDMs {
@@ -264,7 +267,11 @@ func (c *command) castActiveSpell() ([]Event, error) {
 		round := f.encounter.Round
 		params.CastRound, params.CastCombatantID = &round, f.encounter.TurnCombatantID
 	}
-	row, err := c.q.AddActiveSpell(c.ctx, params)
+	id, err := c.q.AddActiveSpell(c.ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	row, err := c.q.ActiveSpell(c.ctx, db.ActiveSpellParams{ID: id, CampaignID: params.CampaignID})
 	if err != nil {
 		return nil, err
 	}
@@ -284,14 +291,14 @@ func (c *command) castActiveSpell() ([]Event, error) {
 }
 
 // activeSpell is the campaign's active spell active_spell_id names, of a caster the caller may change; else a 404.
-func (c *command) activeSpell() (db.DndVttActiveSpell, error) {
+func (c *command) activeSpell() (db.DndVttActiveSpellView, error) {
 	var id uuid.UUID
 	if present, err := c.f.decode("active_spell_id", &id, false); err != nil || !present {
-		return db.DndVttActiveSpell{}, firstErr(err, httpx.Unprocessable("active_spell_id: field required"))
+		return db.DndVttActiveSpellView{}, firstErr(err, httpx.Unprocessable("active_spell_id: field required"))
 	}
 	row, err := c.q.ActiveSpell(c.ctx, db.ActiveSpellParams{ID: id, CampaignID: c.scene.CampaignID})
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !c.viewer.fullHealth(row.CharacterID)) {
-		return db.DndVttActiveSpell{}, httpx.NotFound("Active spell %s not found", id)
+		return db.DndVttActiveSpellView{}, httpx.NotFound("Active spell %s not found", id)
 	}
 	return row, err
 }
@@ -318,7 +325,10 @@ func (c *command) placeSpell() ([]Event, error) {
 	if err != nil {
 		return nil, err
 	}
-	placed, err := c.q.PlaceActiveSpell(c.ctx, db.PlaceActiveSpellParams{ID: row.ID, CampaignID: row.CampaignID, By: c.userID})
+	if _, err := c.q.PlaceActiveSpell(c.ctx, db.PlaceActiveSpellParams{ID: row.ID, CampaignID: row.CampaignID, By: c.userID}); err != nil {
+		return nil, err
+	}
+	placed, err := c.q.ActiveSpell(c.ctx, db.ActiveSpellParams{ID: row.ID, CampaignID: row.CampaignID})
 	if err != nil {
 		return nil, err
 	}
@@ -349,7 +359,7 @@ func (c *command) cancelSpell() ([]Event, error) {
 		}
 		events = append(events, e)
 	}
-	ended, err := c.endSpells([]db.DndVttActiveSpell{row}, EndedByCancel)
+	ended, err := c.endSpells([]db.DndVttActiveSpellView{row}, EndedByCancel)
 	return append(events, ended...), err
 }
 
@@ -359,12 +369,12 @@ func (c *command) endSpell() ([]Event, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.endSpells([]db.DndVttActiveSpell{row}, EndedByCaster)
+	return c.endSpells([]db.DndVttActiveSpellView{row}, EndedByCaster)
 }
 
 // endSpells ends these active spells: their areas off the map (on whatever scene), and for one held up by its
 // caster's concentration on it, that concentration and what it held up. A spell.ended each, with why.
-func (c *command) endSpells(rows []db.DndVttActiveSpell, reason string) ([]Event, error) {
+func (c *command) endSpells(rows []db.DndVttActiveSpellView, reason string) ([]Event, error) {
 	if len(rows) == 0 {
 		return nil, nil
 	}
@@ -419,7 +429,7 @@ func (c *command) endSpells(rows []db.DndVttActiveSpell, reason string) ([]Event
 }
 
 // concentrationOnEnds: the caster stops concentrating on row's spell, if it still is, and what that held up ends.
-func (c *command) concentrationOnEnds(row db.DndVttActiveSpell) ([]Event, error) {
+func (c *command) concentrationOnEnds(row db.DndVttActiveSpellView) ([]Event, error) {
 	state, err := loadPlayState(c.ctx, c.q, c.scene.CampaignID, row.CharacterID)
 	if err != nil || state.ConcentratingOn == nil || *state.ConcentratingOn != row.SpellName {
 		return nil, err
@@ -443,7 +453,7 @@ func (c *command) endConcentrationSpells(caster uuid.UUID, keep *string) ([]Even
 	if err != nil {
 		return nil, err
 	}
-	rows = slices.DeleteFunc(rows, func(r db.DndVttActiveSpell) bool { return keep != nil && r.SpellName == *keep })
+	rows = slices.DeleteFunc(rows, func(r db.DndVttActiveSpellView) bool { return keep != nil && r.SpellName == *keep })
 	return c.endSpells(rows, EndedByConcentration)
 }
 
@@ -454,7 +464,7 @@ func sceneActiveSpells(ctx context.Context, q *db.Queries, v *Viewer, campaignID
 	if err != nil {
 		return nil, err
 	}
-	rows = slices.DeleteFunc(rows, func(r db.DndVttActiveSpell) bool { return !v.fullHealth(r.CharacterID) })
+	rows = slices.DeleteFunc(rows, func(r db.DndVttActiveSpellView) bool { return !v.fullHealth(r.CharacterID) })
 	out := make([]ActiveSpellRecord, 0, len(rows))
 	if len(rows) == 0 {
 		return out, nil

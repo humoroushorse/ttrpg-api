@@ -12,6 +12,7 @@ import (
 
 	api "github.com/humoroushorse/go_dnd/api/generated"
 	"github.com/humoroushorse/go_dnd/internal/access"
+	"github.com/humoroushorse/go_dnd/internal/campaignfeed"
 	"github.com/humoroushorse/go_dnd/internal/httpx"
 	db "github.com/humoroushorse/go_dnd/internal/repository/characters"
 )
@@ -137,10 +138,11 @@ func (h *CharacterRoutes) CreateCharacterItem(w http.ResponseWriter, r *http.Req
 }
 
 // UpdateCharacterItem is PATCH /characters/{entity_id}/items/{item_id}: quantity, equipped,
-// attuned, level_received, note, custom_name, custom_description. The player's (the owner's and
+// attuned, level_received, note, custom_name, custom_description, charges_used. The player's (the owner's and
 // editors'), except a DM's gift's custom_name and custom_description, which are its campaign's DMs'.
 func (h *CharacterRoutes) UpdateCharacterItem(w http.ResponseWriter, r *http.Request, id api.EntityId, itemID api.ItemId, _ api.UpdateCharacterItemParams) {
-	f, err := readFields(r, "custom_name", "custom_description", "quantity", "equipped", "attuned", "level_received", "note")
+	f, err := readFields(r, "custom_name", "custom_description", "quantity", "equipped", "attuned", "level_received", "note",
+		"charges_used", "pinned", "quest", "holder_hidden")
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -171,8 +173,75 @@ func (h *CharacterRoutes) UpdateCharacterItem(w http.ResponseWriter, r *http.Req
 		if err != nil {
 			return change{}, err
 		}
-		return change{action: "item.update", entity: "character_item", entityID: &saved.ID, before: itemChange(existing), after: itemChange(saved)}, nil
+		after := itemChange(saved)
+		flagged, err := setFlags(ctx, q, id, existing, f, userID)
+		if err != nil {
+			return change{}, err
+		}
+		if flagged != nil {
+			after["pinned"], after["quest"], after["holder_hidden"] = flagged.Pinned, flagged.Quest, flagged.HolderHidden
+		}
+		if _, ok := f["charges_used"]; ok {
+			used, err := setCharges(ctx, q, id, saved, f, userID)
+			if err != nil {
+				return change{}, err
+			}
+			after["charges_used"] = used
+		}
+		c := change{action: "item.update", entity: "character_item", entityID: &saved.ID, before: itemChange(existing), after: after}
+		if flagged != nil && caller(ctx).CampaignID != nil {
+			c.campaign = &campaignfeed.Event{Type: campaignfeed.InventoryChanged, CampaignID: *caller(ctx).CampaignID,
+				Kind: campaignfeed.ItemFlagged, By: userID}
+		}
+		return c, nil
 	})
+}
+
+// setFlags saves the DMs' flags named in f (mayChangeItem checked who), and answers with the row; nil when none.
+func setFlags(ctx context.Context, q *db.Queries, characterID uuid.UUID, item db.DndCharacterItem, f fields,
+	userID uuid.UUID) (*db.DndCharacterItem, error) {
+	values := map[string]*bool{"pinned": &item.Pinned, "quest": &item.Quest, "holder_hidden": &item.HolderHidden}
+	named := false
+	for key, dst := range values {
+		if _, ok := f[key]; ok {
+			named = true
+			if _, err := f.decode(key, dst, false); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if !named {
+		return nil, nil
+	}
+	saved, err := q.SetItemFlags(ctx, db.SetItemFlagsParams{ID: item.ID, CharacterID: characterID, Pinned: item.Pinned,
+		Quest: item.Quest, HolderHidden: item.HolderHidden, UserID: &userID})
+	return &saved, err
+}
+
+// setCharges saves an item's charges used (charges_used), up to the charges its text says it has.
+func setCharges(ctx context.Context, q *db.Queries, characterID uuid.UUID, item db.DndCharacterItem, f fields,
+	userID uuid.UUID) (int16, error) {
+	var used int16
+	if _, err := f.decode("charges_used", &used, false); err != nil {
+		return 0, err
+	}
+	rows, err := q.ListItems(ctx, characterID)
+	if err != nil {
+		return 0, err
+	}
+	have, ok := 0, false
+	for _, row := range rows {
+		if row.DndCharacterItem.ID == item.ID {
+			have, ok = itemCharges(row.DndCharacterItem, row.ItemDescription)
+		}
+	}
+	switch {
+	case !ok:
+		return 0, httpx.Unprocessable("charges_used: this item's text names no charges")
+	case used < 0 || int(used) > have:
+		return 0, httpx.Unprocessable("charges_used must be 0 to %d", have)
+	}
+	return used, q.SetItemCharges(ctx, db.SetItemChargesParams{CharacterItemID: item.ID, Used: used, By: userID})
 }
 
 // DeleteCharacterItem is DELETE /characters/{entity_id}/items/{item_id}: the player drops an item
@@ -185,6 +254,9 @@ func (h *CharacterRoutes) DeleteCharacterItem(w http.ResponseWriter, r *http.Req
 		}
 		if err != nil {
 			return change{}, err
+		}
+		if existing.Pinned {
+			return change{}, httpx.Conflict("Pinned by the DM: it's bound to this character, so it can't be dropped")
 		}
 		if who := caller(ctx); !who.Can(access.EditBuild) {
 			switch {

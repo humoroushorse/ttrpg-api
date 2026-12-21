@@ -331,6 +331,10 @@ func (c *command) rollInitiative() ([]Event, error) {
 	if err != nil {
 		return nil, err
 	}
+	rolled, err := c.rolledInitiative(mode, len(ids))
+	if err != nil {
+		return nil, err
+	}
 	dm := c.who.Can(access.RunFights)
 	before := f.slots()
 	var changed []uuid.UUID
@@ -354,7 +358,7 @@ func (c *command) rollInitiative() ([]Event, error) {
 				return nil, httpx.Conflict("it has rolled already; only the campaign's DMs change an initiative")
 			}
 		}
-		if err := c.roll(f, &f.combatants[i], tok, mode); err != nil {
+		if err := c.rollWith(f, &f.combatants[i], tok, mode, rolled); err != nil {
 			return nil, err
 		}
 		if err := c.writeCombatant(f, i); err != nil {
@@ -479,4 +483,32 @@ func (c *command) updateCombatant() ([]Event, error) {
 	}
 	e, err := c.encounterEvent(EncounterUpdated, c.updatedPayload(f, []uuid.UUID{id}, reordered))
 	return []Event{e}, err
+}
+
+// rolledInitiative is initiative.roll's rolled: the d20s rolled at the table, for one combatant, when the campaign's
+// players roll their own dice (play.dice); nil when left out, for the server to roll.
+func (c *command) rolledInitiative(mode string, combatants int) ([]int32, error) {
+	var rolled []int32
+	if present, err := c.f.decode("rolled", &rolled, false); err != nil || !present {
+		return nil, err
+	}
+	if c.who.Play.Dice != access.DicePlayers {
+		return nil, httpx.Unprocessable("rolled: this campaign's dice are rolled by the app (its play settings)")
+	}
+	if combatants != 1 {
+		return nil, httpx.Unprocessable("rolled: for one combatant at a time")
+	}
+	want := 1
+	if mode == RollAdvantage || mode == RollDisadvantage {
+		want = 2
+	}
+	if len(rolled) != want {
+		return nil, httpx.Unprocessable("rolled: %d d20s for mode %s", want, mode)
+	}
+	for _, n := range rolled {
+		if n < 1 || n > 20 {
+			return nil, httpx.Unprocessable("rolled: each d20 is 1 to 20")
+		}
+	}
+	return rolled, nil
 }
