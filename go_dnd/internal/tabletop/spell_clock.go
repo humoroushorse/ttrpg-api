@@ -20,7 +20,7 @@ const EndedByTime = "expired"
 // restMinutes: what a rest takes, so what a spell with no more time than that doesn't outlast.
 var restMinutes = map[string]int{RestShort: 60, RestLong: 8 * 60}
 
-func spellDeadline(row db.DndVttActiveSpell) *Deadline {
+func spellDeadline(row db.DndVttActiveSpellView) *Deadline {
 	if len(row.Deadline) == 0 {
 		return nil
 	}
@@ -31,7 +31,7 @@ func spellDeadline(row db.DndVttActiveSpell) *Deadline {
 	return &d
 }
 
-func spellDuration(row db.DndVttActiveSpell) *Duration {
+func spellDuration(row db.DndVttActiveSpellView) *Duration {
 	if len(row.Duration) == 0 {
 		return nil
 	}
@@ -43,7 +43,7 @@ func spellDuration(row db.DndVttActiveSpell) *Duration {
 }
 
 // spellRounds is what a spell counts down from when a fight starts its clock: the rounds it had left, or its duration.
-func spellRounds(row db.DndVttActiveSpell) (int32, bool) {
+func spellRounds(row db.DndVttActiveSpellView) (int32, bool) {
 	if row.RoundsLeft != nil && *row.RoundsLeft > 0 {
 		return *row.RoundsLeft, true
 	}
@@ -51,7 +51,7 @@ func spellRounds(row db.DndVttActiveSpell) (int32, bool) {
 }
 
 // spellMinutesLeft is the time a spell has left, for a rest; false when it has no end (until dispelled).
-func spellMinutesLeft(row db.DndVttActiveSpell) (int, bool) {
+func spellMinutesLeft(row db.DndVttActiveSpellView) (int, bool) {
 	if row.RoundsLeft != nil {
 		return (int(*row.RoundsLeft) + 9) / 10, true
 	}
@@ -84,7 +84,7 @@ func casterSlots(f *fight) map[uuid.UUID]Slot {
 }
 
 // setClock writes a spell's deadline (nil: not counting) and the rounds it has left.
-func (c *command) setClock(row db.DndVttActiveSpell, d *Deadline, left *int32) (db.DndVttActiveSpell, error) {
+func (c *command) setClock(row db.DndVttActiveSpellView, d *Deadline, left *int32) (db.DndVttActiveSpellView, error) {
 	var raw []byte
 	if d != nil {
 		var err error
@@ -92,12 +92,15 @@ func (c *command) setClock(row db.DndVttActiveSpell, d *Deadline, left *int32) (
 			return row, err
 		}
 	}
-	return c.q.SetSpellClock(c.ctx, db.SetSpellClockParams{ID: row.ID, CampaignID: row.CampaignID, Deadline: raw,
-		RoundsLeft: left, By: c.userID})
+	if _, err := c.q.SetSpellClock(c.ctx, db.SetSpellClockParams{ID: row.ID, CampaignID: row.CampaignID, Deadline: raw,
+		RoundsLeft: left, By: c.userID}); err != nil {
+		return row, err
+	}
+	return c.q.ActiveSpell(c.ctx, db.ActiveSpellParams{ID: row.ID, CampaignID: row.CampaignID})
 }
 
 // clockOnCast starts a spell cast in a fight under way, when its caster is in it.
-func (c *command) clockOnCast(row db.DndVttActiveSpell) (db.DndVttActiveSpell, error) {
+func (c *command) clockOnCast(row db.DndVttActiveSpellView) (db.DndVttActiveSpellView, error) {
 	f, err := c.loadFight()
 	if err != nil || f == nil || f.encounter.Round == 0 {
 		return row, err
@@ -129,7 +132,7 @@ func (c *command) startSpellClocks(f *fight, t Turn) ([]Event, error) {
 	if err != nil {
 		return nil, err
 	}
-	var started []db.DndVttActiveSpell
+	var started []db.DndVttActiveSpellView
 	for _, row := range rows {
 		if d := spellDeadline(row); d != nil && d.EncounterID == f.encounter.ID {
 			continue
@@ -150,7 +153,7 @@ func (c *command) startSpellClocks(f *fight, t Turn) ([]Event, error) {
 }
 
 // fightSpells are the campaign's active spells counting down in f.
-func (c *command) fightSpells(f *fight) ([]db.DndVttActiveSpell, error) {
+func (c *command) fightSpells(f *fight) ([]db.DndVttActiveSpellView, error) {
 	rows, err := c.q.ActiveSpells(c.ctx, db.ActiveSpellsParams{CampaignID: c.scene.CampaignID})
 	if err != nil {
 		return nil, err
@@ -170,7 +173,7 @@ func (c *command) expireSpells(f *fight, step turnStep) ([]Event, error) {
 	if err != nil {
 		return nil, err
 	}
-	var due []db.DndVttActiveSpell
+	var due []db.DndVttActiveSpellView
 	for _, row := range rows {
 		if step.due(spellDeadline(row)) {
 			due = append(due, row)
@@ -186,7 +189,7 @@ func (c *command) stopSpellClocks(f *fight) ([]Event, error) {
 		return nil, err
 	}
 	turn := f.turn()
-	stopped := make([]db.DndVttActiveSpell, 0, len(rows))
+	stopped := make([]db.DndVttActiveSpellView, 0, len(rows))
 	for _, row := range rows {
 		d := spellDeadline(row)
 		var anchor *Slot
@@ -211,7 +214,7 @@ func (c *command) restEndsSpells(characterIDs []uuid.UUID, kind string) ([]Event
 	if err != nil {
 		return nil, err
 	}
-	var over []db.DndVttActiveSpell
+	var over []db.DndVttActiveSpellView
 	for _, row := range rows {
 		if left, ends := spellMinutesLeft(row); ends && left <= restMinutes[kind] {
 			over = append(over, row)
@@ -221,7 +224,7 @@ func (c *command) restEndsSpells(characterIDs []uuid.UUID, kind string) ([]Event
 }
 
 // spellsUpdated is a spell.updated for each, with its areas.
-func (c *command) spellsUpdated(rows []db.DndVttActiveSpell) ([]Event, error) {
+func (c *command) spellsUpdated(rows []db.DndVttActiveSpellView) ([]Event, error) {
 	if len(rows) == 0 {
 		return nil, nil
 	}

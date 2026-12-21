@@ -2,8 +2,8 @@ package tabletop
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
@@ -70,6 +70,8 @@ type PlayState struct {
 	// spell slots used per level (index 0 is level 1), and pact slots; a character's only
 	SlotsUsed     []int16 `json:"slots_used,omitempty"`
 	PactSlotsUsed int16   `json:"pact_slots_used,omitempty"`
+	// limited uses used, by key (limited_uses.go); a character's only
+	UsesUsed map[string]int16 `json:"uses_used,omitempty"`
 }
 
 func emptyPlay() PlayState { return PlayState{Effects: []Effect{}} }
@@ -121,8 +123,9 @@ type Health struct {
 	DeathSaves      *DeathSaves `json:"death_saves,omitempty"`
 	ConcentratingOn *string     `json:"concentrating_on,omitempty"`
 	// spell slots used: for whoever sees its hit points in numbers
-	SlotsUsed     []int16 `json:"slots_used,omitempty"`
-	PactSlotsUsed *int16  `json:"pact_slots_used,omitempty"`
+	SlotsUsed     []int16          `json:"slots_used,omitempty"`
+	PactSlotsUsed *int16           `json:"pact_slots_used,omitempty"`
+	UsesUsed      map[string]int16 `json:"uses_used,omitempty"`
 }
 
 // sight is what a viewer may see of one token's play state.
@@ -151,7 +154,7 @@ func (p PlayState) view(s sight) Health {
 			h.DeathSaves = &DeathSaves{Successes: p.DeathSuccesses, Failures: p.DeathFailures}
 		}
 		pact := p.PactSlotsUsed
-		h.SlotsUsed, h.PactSlotsUsed = p.SlotsUsed, &pact
+		h.SlotsUsed, h.PactSlotsUsed, h.UsesUsed = p.SlotsUsed, &pact, p.UsesUsed
 	} else if s.locked && p.Max != nil {
 		h.Cue = CueHidden
 	}
@@ -193,7 +196,7 @@ func loadPlayState(ctx context.Context, q *db.Queries, campaignID, characterID u
 	return PlayState{Current: row.HpCurrent, Max: row.HpMax, Temp: row.HpTemp, ArmorClass: row.ArmorClass,
 		Effects: parseEffects(row.Effects), Exhaustion: row.Exhaustion, DeathSuccesses: row.DeathSuccesses,
 		DeathFailures: row.DeathFailures, ConcentratingOn: row.ConcentratingOn, SlotsUsed: row.SlotsUsed,
-		PactSlotsUsed: row.PactSlotsUsed}, nil
+		PactSlotsUsed: row.PactSlotsUsed, UsesUsed: parseUses(row.UsesUsed)}, nil
 }
 
 func saveCharacterPlay(ctx context.Context, q *db.Queries, campaignID, characterID, by uuid.UUID, p PlayState) error {
@@ -201,7 +204,28 @@ func saveCharacterPlay(ctx context.Context, q *db.Queries, campaignID, character
 		HpCurrent: p.Current, HpMax: p.Max, HpTemp: p.Temp, ArmorClass: p.ArmorClass, Effects: effectsJSON(p.Effects),
 		Exhaustion: p.Exhaustion, DeathSuccesses: p.DeathSuccesses, DeathFailures: p.DeathFailures,
 		ConcentratingOn: p.ConcentratingOn, SlotsUsed: slotsOrNone(p.SlotsUsed), PactSlotsUsed: p.PactSlotsUsed,
-		By: by})
+		UsesUsed: usesJSON(p.UsesUsed), By: by})
+}
+
+// parseUses reads uses_used; nil when empty (none used) or unreadable.
+func parseUses(raw []byte) map[string]int16 {
+	var used map[string]int16
+	if len(raw) == 0 || json.Unmarshal(raw, &used) != nil || len(used) == 0 {
+		return nil
+	}
+	return used
+}
+
+// usesJSON: the column is NOT NULL, so none used is an empty object.
+func usesJSON(used map[string]int16) []byte {
+	if len(used) == 0 {
+		return []byte("{}")
+	}
+	raw, err := json.Marshal(used)
+	if err != nil {
+		return []byte("{}")
+	}
+	return raw
 }
 
 // slotsOrNone: the column is NOT NULL, so none used is an empty array.

@@ -1,6 +1,9 @@
 # go_dnd's own migrations: schema `dnd_vtt`
 
-The tabletop's tables (scenes, tokens, the campaign event log). Only go_dnd uses them, so unlike
+The tabletop's own tables (scenes, tokens, areas, the fight, the table's event log): what only the table needs.
+**Nothing else goes here.** A campaign's or a character's data (the game in progress, inventories, the change logs)
+is schema `dnd`, through py_dnd's Alembic and the mirror in `../migrations`, even when only go_dnd reads it
+(`000026` moved play state and item charges out). Only go_dnd uses these, so unlike
 `../migrations` (a mirror of py_dnd's Alembic schema that is never applied to the shared database),
 these **are** applied to the shared database, by go_dnd only:
 

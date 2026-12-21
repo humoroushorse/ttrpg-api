@@ -44,14 +44,14 @@ class Stream:
 
     opened = []  # every stream, for the check that no player was ever sent a secret
 
-    def __init__(self, user, cid, after=None, last_event_id=None, **query):
-        """query: more of the stream's parameters (view_as, scene)"""
+    def __init__(self, user, cid, after=None, last_event_id=None, path=None, **query):
+        """query: more of the stream's parameters (view_as, scene); path: another stream than the table's"""
         Stream.opened.append(self)
         self.user, self.q, self.seen, self.pending, self.text = user, queue.Queue(), [], [], []
         # a DM's player view is a player's stream: the check that no player was sent a secret reads it too
         self.as_player = 'view_as' in query
         params = {**({} if after is None else {'after': after}), **query}
-        url = f'{user.base}/vtt/campaigns/{cid}/events' + (f'?{urllib.parse.urlencode(params)}' if params else '')
+        url = f'{user.base}{path or f"/vtt/campaigns/{cid}/events"}' + (f'?{urllib.parse.urlencode(params)}' if params else '')
         headers = {'Accept': 'text/event-stream'}
         if last_event_id is not None:
             headers['Last-Event-ID'] = str(last_event_id)

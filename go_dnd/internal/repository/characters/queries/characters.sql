@@ -202,10 +202,48 @@ UNION ALL SELECT 'item'::text, i.id FROM dnd.character_item i WHERE i.granted_by
 DELETE FROM dnd.character_choice WHERE id = @id AND character_id = @character_id;
 
 -- name: ListItems :many
-SELECT sqlc.embed(ci), it.name AS item_name, it.slug AS item_slug
-FROM dnd.character_item ci LEFT JOIN dnd.item it ON it.id = ci.item_id
+-- The inventory with each catalog item's tags, its text (for its charges) and the charges used.
+SELECT sqlc.embed(ci), it.name AS item_name, it.slug AS item_slug, it.category AS item_category,
+       it.subcategory AS item_subcategory, it.rarity AS item_rarity,
+       COALESCE(it.requires_attunement, false)::bool AS requires_attunement,
+       COALESCE(it.description, '')::varchar AS item_description
+FROM dnd.character_item ci
+LEFT JOIN dnd.item it ON it.id = ci.item_id
 WHERE ci.character_id = @character_id
 ORDER BY ci.created_at, ci.id;
+-- name: ItemsForActions :many
+-- What the action lists read of the inventory: the items carried, their text for an action cost and charges.
+SELECT ci.id, COALESCE(ci.custom_name, it.name, '')::varchar AS name, it.slug AS item_slug, ci.quantity, ci.equipped,
+       ci.attuned, it.category, it.subcategory, it.rarity,
+       COALESCE(it.requires_attunement, false)::bool AS requires_attunement,
+       COALESCE(ci.custom_description, it.description, '')::varchar AS description,
+       ci.charges_used, ci.recharge_pending, it.dnd_version_year AS item_year
+FROM dnd.character_item ci
+LEFT JOIN dnd.item it ON it.id = ci.item_id
+JOIN dnd."character" c ON c.id = ci.character_id
+WHERE ci.character_id = @character_id AND ci.quantity > 0
+  AND (ci.level_received IS NULL OR ci.level_received <= c.current_level)
+ORDER BY ci.created_at, ci.id;
+-- name: SpellsByNames :many
+-- Live catalog spells by name, any case, for the spells an item's text says it casts; each edition's.
+SELECT id, lower(name)::text AS name_key, dnd_version_year, level FROM dnd.spell
+WHERE lower(name) = ANY(@names::text[]) AND deleted_at IS NULL
+ORDER BY name_key, dnd_version_year, id;
+-- name: FeatsForActions :many
+-- The character's feats with their text, for the action lists' costs and limited uses.
+SELECT f.name, f.slug, COALESCE(f.description, '')::varchar AS description
+FROM dnd.character_choice ch
+JOIN dnd.feat f ON f.id = ch.feat_id
+JOIN dnd."character" c ON c.id = ch.character_id
+WHERE ch.character_id = @character_id AND ch.level <= c.current_level
+ORDER BY ch.level, ch.created_at, ch.id;
+-- name: SetItemCharges :exec
+UPDATE dnd.character_item SET charges_used = @used::smallint, updated_at = now(), updated_by = @by::uuid
+WHERE id = @character_item_id::uuid;
+-- name: CharacterUsesUsed :one
+-- The limited uses a character has used in its campaign. No row: none used.
+SELECT uses_used FROM dnd.campaign_character_state
+WHERE campaign_id = @campaign_id::uuid AND character_id = @character_id::uuid;
 
 -- name: GetItem :one
 SELECT * FROM dnd.character_item WHERE id = @id AND character_id = @character_id;
@@ -482,3 +520,110 @@ FOR UPDATE OF t, c;
 -- name: SetOwner :exec
 UPDATE dnd."character" SET owner_id = @owner_id, version = version + 1, updated_at = now(), updated_by = @owner_id
 WHERE id = @id;
+-- Group inventory (internal/characters/inventory*.go): the party's stash and coins, moves between characters and
+-- it, and the campaign's change log.
+-- name: LockCampaign :one
+-- Locks the live campaign for a write to its stash, so moves and splits apply one at a time; its coins.
+SELECT currency FROM dnd.campaign WHERE id = @id AND deleted_at IS NULL FOR UPDATE;
+-- name: CampaignCurrency :one
+SELECT currency FROM dnd.campaign WHERE id = @id AND deleted_at IS NULL;
+-- name: SetCampaignCurrency :exec
+UPDATE dnd.campaign SET currency = @currency, updated_at = now(), updated_by = @user_id WHERE id = @id;
+-- name: StashItems :many
+-- The stash with each catalog item's tags and its text (for its charges).
+SELECT sqlc.embed(ci), it.name AS item_name, it.slug AS item_slug, it.category AS item_category,
+       it.subcategory AS item_subcategory, it.rarity AS item_rarity,
+       COALESCE(it.requires_attunement, false)::bool AS requires_attunement,
+       COALESCE(it.description, '')::varchar AS item_description
+FROM dnd.campaign_item ci
+LEFT JOIN dnd.item it ON it.id = ci.item_id
+WHERE ci.campaign_id = @campaign_id
+ORDER BY ci.created_at, ci.id;
+-- name: StashItem :one
+SELECT sqlc.embed(ci), COALESCE(ci.custom_name, it.name, '')::varchar AS name,
+       COALESCE(ci.custom_description, it.description, '')::varchar AS description
+FROM dnd.campaign_item ci
+LEFT JOIN dnd.item it ON it.id = ci.item_id
+WHERE ci.id = @id AND ci.campaign_id = @campaign_id;
+-- name: InsertStashItem :one
+INSERT INTO dnd.campaign_item (campaign_id, item_id, custom_name, custom_description, quantity, note, charges_used,
+                               quest, holder_hidden, created_by, updated_by)
+VALUES (@campaign_id, sqlc.narg(item_id)::uuid, sqlc.narg(custom_name)::text, sqlc.narg(custom_description)::text,
+        @quantity, sqlc.narg(note)::text, @charges_used, @quest, @holder_hidden, @user_id, @user_id)
+RETURNING *;
+-- name: UpdateStashItem :one
+UPDATE dnd.campaign_item
+SET custom_name = sqlc.narg(custom_name)::text, custom_description = sqlc.narg(custom_description)::text,
+    quantity = @quantity, note = sqlc.narg(note)::text, charges_used = @charges_used, quest = @quest,
+    holder_hidden = @holder_hidden, updated_at = now(), updated_by = @user_id
+WHERE id = @id AND campaign_id = @campaign_id
+RETURNING *;
+-- name: DeleteStashItem :exec
+DELETE FROM dnd.campaign_item WHERE id = @id AND campaign_id = @campaign_id;
+-- name: StashMergeTarget :one
+-- A plain stack of the same catalog item already in the stash, for a move to land on.
+SELECT id FROM dnd.campaign_item
+WHERE campaign_id = @campaign_id AND item_id = @item_id AND custom_name IS NULL AND custom_description IS NULL
+  AND note IS NULL AND charges_used = 0 AND NOT quest
+ORDER BY created_at, id
+LIMIT 1;
+-- name: CharacterMergeTarget :one
+-- A plain stack of the same catalog item already on the character, for a move to land on.
+SELECT id FROM dnd.character_item
+WHERE character_id = @character_id AND item_id = @item_id AND custom_name IS NULL AND custom_description IS NULL
+  AND note IS NULL AND charges_used = 0 AND NOT quest AND NOT pinned AND level_received IS NULL
+  AND granted_by_id IS NULL AND given_by IS NULL
+ORDER BY created_at, id
+LIMIT 1;
+-- name: CarriedItem :one
+-- A character's item with its name and text, for a move.
+SELECT sqlc.embed(ci), COALESCE(ci.custom_name, it.name, '')::varchar AS name,
+       COALESCE(ci.custom_description, it.description, '')::varchar AS description
+FROM dnd.character_item ci
+LEFT JOIN dnd.item it ON it.id = ci.item_id
+WHERE ci.id = @id AND ci.character_id = @character_id;
+-- name: AddItemQuantity :exec
+UPDATE dnd.character_item SET quantity = quantity + @add::int, updated_at = now(), updated_by = @user_id
+WHERE id = @id;
+-- name: AddStashQuantity :exec
+UPDATE dnd.campaign_item SET quantity = quantity + @add::int, updated_at = now(), updated_by = @user_id WHERE id = @id;
+-- name: GiveItemWhole :exec
+-- A whole stack to another character: the same row, so its charges and the DMs' flags go with it; worn, attuned,
+-- its level and its starting equipment link are the old owner's.
+UPDATE dnd.character_item
+SET character_id = @to_character_id, equipped = false, attuned = false, level_received = NULL, granted_by_id = NULL,
+    updated_at = now(), updated_by = @user_id
+WHERE id = @id;
+-- name: SetItemFlags :one
+-- The DMs' flags on a character's item.
+UPDATE dnd.character_item SET pinned = @pinned, quest = @quest, holder_hidden = @holder_hidden, updated_at = now(),
+    updated_by = @user_id
+WHERE id = @id AND character_id = @character_id
+RETURNING *;
+-- name: PartyQuestItems :many
+-- The quest items the campaign's characters carry, with who has each.
+SELECT ci.id, ci.item_id, ci.quantity, ci.holder_hidden, c.id AS character_id, c.name AS character_name,
+       COALESCE(ci.custom_name, it.name, '')::varchar AS name, it.slug AS item_slug, it.rarity AS item_rarity,
+       it.category AS item_category, it.subcategory AS item_subcategory
+FROM dnd.campaign_character cc
+JOIN dnd."character" c ON c.id = cc.character_id AND c.deleted_at IS NULL
+JOIN dnd.character_item ci ON ci.character_id = c.id AND ci.quest AND ci.quantity > 0
+LEFT JOIN dnd.item it ON it.id = ci.item_id
+WHERE cc.campaign_id = @campaign_id
+ORDER BY c.name, ci.created_at, ci.id;
+-- name: LogCampaignChange :exec
+INSERT INTO dnd.campaign_change (campaign_id, created_by, action, entity, entity_id, before, after, note, op_id)
+VALUES (@campaign_id, @created_by, @action, sqlc.narg(entity)::text, sqlc.narg(entity_id)::uuid,
+        sqlc.narg(before)::jsonb, sqlc.narg(after)::jsonb, sqlc.narg(note)::text, sqlc.narg(op_id)::uuid);
+-- name: CampaignOpApplied :one
+SELECT EXISTS (SELECT 1 FROM dnd.campaign_change WHERE op_id = @op_id::uuid)::bool;
+-- name: EditableCampaignCharacters :many
+-- The campaign's characters the caller owns or edits.
+SELECT c.id FROM dnd.campaign_character cc
+JOIN dnd."character" c ON c.id = cc.character_id AND c.deleted_at IS NULL
+WHERE cc.campaign_id = @campaign_id
+  AND (c.owner_id = @user_id OR EXISTS (SELECT 1 FROM dnd.character_editor e WHERE e.character_id = c.id AND e.user_id = @user_id));
+-- name: ActionGlossary :many
+-- The 2024 rules glossary's actions (Attack, Dash, ...), for the action lists' descriptions.
+SELECT name, description FROM dnd.glossary_entry
+WHERE category = 'action' AND dnd_version_year = 2024 AND deleted_at IS NULL;

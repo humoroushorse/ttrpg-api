@@ -16,6 +16,8 @@ import (
 
 	authmiddleware "github.com/humoroushorse/go_auth/pkg/auth/middleware"
 	api "github.com/humoroushorse/go_dnd/api/generated"
+	"github.com/humoroushorse/go_dnd/internal/bus"
+	"github.com/humoroushorse/go_dnd/internal/campaignfeed"
 	"github.com/humoroushorse/go_dnd/internal/campaigns"
 	"github.com/humoroushorse/go_dnd/internal/catalog"
 	"github.com/humoroushorse/go_dnd/internal/characters"
@@ -116,20 +118,22 @@ func main() {
 	// the start"). The pod starts even with NATS down; tables then catch up through the hub's check.
 	background, stopBackground := context.WithCancel(context.Background())
 	defer stopBackground()
-	bus, err := tabletop.NewNATSBus(cfg.NATS, logger)
+	messages, err := bus.NewNATS(cfg.NATS, logger)
 	if err != nil {
 		logger.Error("failed to set up nats", "error", err)
 		os.Exit(1)
 	}
-	defer bus.Close()
-	hub := tabletop.NewHub(bus, tabletop.NewLogReader(masterPool), logger)
+	defer messages.Close()
+	hub := tabletop.NewHub(messages, tabletop.NewLogReader(masterPool), logger)
 	go hub.Check(background, cfg.Tabletop.CheckInterval)
 	go tabletop.RunDailyJobs(background, masterPool, logger, cfg.Tabletop)
 	table := tabletop.NewTable(hub)
 
 	userIDs := identity.NewResolver(masterPool)
 	catalogHandler := catalog.NewHandler(masterPool, replicaPool, userIDs)
-	characterRoutes := characters.NewRoutes(masterPool, replicaPool, userIDs, table)
+	// a campaign's own events (group inventory), apart from its table's
+	feed := campaignfeed.New(messages, logger)
+	characterRoutes := characters.NewRoutes(masterPool, replicaPool, userIDs, table, feed)
 	// the table shows sheet numbers (AC, maximum hit points); the characters package computes them
 	table.SetCharacterStats(characterRoutes.TableStats)
 	table.SetCharacterSpells(characterRoutes.TableSpells)

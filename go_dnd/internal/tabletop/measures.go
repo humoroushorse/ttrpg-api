@@ -32,9 +32,9 @@ const (
 )
 
 var measureCommandFields = map[string][]string{
-	MeasureShow:  {"measure"},
+	MeasureShow:  {"measure", "audience"},
 	MeasureClear: {"user_id"},
-	MeasureDrag:  {"measure"},
+	MeasureDrag:  {"measure", "audience"},
 }
 
 var measureKinds = []string{"squares", "terrain", "path", "ruler", "circle", "cone", "square"}
@@ -75,6 +75,8 @@ type sharedMeasure struct {
 	// who drew it, as the others see it
 	Name    string         `json:"name"`
 	Measure *MeasureRecord `json:"measure"`
+	// everyone, or dms: its owner and the DMs
+	Audience string `json:"audience,omitempty"`
 }
 
 type measureClearedPayload struct {
@@ -165,9 +167,14 @@ func (c *command) measureIn() (MeasureRecord, error) {
 	return checkMeasure(in, c.scene.WidthCells, c.scene.HeightCells, c.viewer.DM())
 }
 
-// showMeasure keeps the caller's measure on the scene, clearing the one they had on another.
+// showMeasure keeps the caller's measure on the scene, clearing the one they had on another. Shown to the DMs only,
+// it's cleared for everyone first, so players drop one they were shown before.
 func (c *command) showMeasure() ([]Event, error) {
 	m, err := c.measureIn()
+	if err != nil {
+		return nil, err
+	}
+	audience, err := c.f.shareField(ShareEveryone, ShareDMs)
 	if err != nil {
 		return nil, err
 	}
@@ -180,12 +187,12 @@ func (c *command) showMeasure() ([]Event, error) {
 		return nil, err
 	}
 	if err := c.q.ShowMeasure(c.ctx, db.ShowMeasureParams{CampaignID: c.scene.CampaignID, UserID: c.userID,
-		SceneID: c.scene.ID, Measure: saved, By: c.userID}); err != nil {
+		SceneID: c.scene.ID, Measure: saved, Audience: audience, By: c.userID}); err != nil {
 		return nil, err
 	}
 	var events []Event
 	for _, sceneID := range before {
-		if sceneID == c.scene.ID {
+		if sceneID == c.scene.ID && audience == AudienceAll {
 			continue
 		}
 		e, err := measureCleared(c.ctx, c.q, c.scene.CampaignID, c.userID, c.userID, sceneID)
@@ -198,8 +205,8 @@ func (c *command) showMeasure() ([]Event, error) {
 	if err != nil {
 		return nil, err
 	}
-	e, err := c.event(draft{typ: MeasureShown, audience: AudienceAll,
-		payload: sharedMeasure{UserID: c.userID, Name: name, Measure: &m}})
+	e, err := c.event(draft{typ: MeasureShown, audience: audience,
+		payload: sharedMeasure{UserID: c.userID, Name: name, Measure: &m, Audience: audienceShare(audience)}})
 	return append(events, e), err
 }
 
@@ -300,8 +307,9 @@ func userName(ctx context.Context, q *db.Queries, userID uuid.UUID) (string, err
 	return *name, nil
 }
 
-// sceneMeasures are the scene's shared measures, for the state. A curtained player gets none (no scene at all).
-func sceneMeasures(ctx context.Context, q *db.Queries, campaignID, sceneID uuid.UUID) ([]sharedMeasure, error) {
+// sceneMeasures are the scene's shared measures the viewer may see, for the state. A curtained player gets none (no
+// scene at all).
+func sceneMeasures(ctx context.Context, q *db.Queries, viewer *Viewer, campaignID, sceneID uuid.UUID) ([]sharedMeasure, error) {
 	rows, err := q.SceneMeasures(ctx, db.SceneMeasuresParams{CampaignID: campaignID, SceneID: sceneID})
 	if err != nil {
 		return nil, err
@@ -312,11 +320,14 @@ func sceneMeasures(ctx context.Context, q *db.Queries, campaignID, sceneID uuid.
 		if json.Unmarshal(row.Measure, &m) != nil {
 			continue
 		}
+		if row.Audience != AudienceAll && row.UserID != viewer.UserID && !viewer.DM() {
+			continue
+		}
 		name := "Someone"
 		if row.Username != nil && *row.Username != "" {
 			name = *row.Username
 		}
-		out = append(out, sharedMeasure{UserID: row.UserID, Name: name, Measure: &m})
+		out = append(out, sharedMeasure{UserID: row.UserID, Name: name, Measure: &m, Audience: audienceShare(row.Audience)})
 	}
 	return out, nil
 }
@@ -361,6 +372,10 @@ func (h *TableRoutes) measureDrag(w http.ResponseWriter, r *http.Request, campai
 			}
 			in = &checked
 		}
+		audience, err := f.shareField(ShareEveryone, ShareDMs)
+		if err != nil {
+			return err
+		}
 		if !h.measureDrags.allow(userID, time.Now()) {
 			return httpx.TooManyRequests("too many measure updates; slow down")
 		}
@@ -368,9 +383,9 @@ func (h *TableRoutes) measureDrag(w http.ResponseWriter, r *http.Request, campai
 		if err != nil {
 			return err
 		}
-		payload, _ := jsonMarshal(sharedMeasure{UserID: userID, Name: name, Measure: in})
+		payload, _ := jsonMarshal(sharedMeasure{UserID: userID, Name: name, Measure: in, Audience: audienceShare(audience)})
 		h.table.hub.PublishLive(ctx, Event{CampaignID: campaignID, SceneID: &sceneID, Type: MeasureDragged,
-			Audience: AudienceAll, Payload: payload, ActorID: &userID, CreatedAt: time.Now().UTC()})
+			Audience: audience, Payload: payload, ActorID: &userID, CreatedAt: time.Now().UTC()})
 		return nil
 	}()
 	if err != nil {

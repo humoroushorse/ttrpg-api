@@ -253,6 +253,11 @@ func (v *Viewer) NeedsCharacters(e Event) bool {
 	if e.Type == CharacterAccessChanged {
 		return !v.DM() // DMs move every token, whoever edits it
 	}
+	if e.Type == ItemsChanged || e.Type == ItemsRecharged {
+		// a character that joined since the stream opened: whether the viewer edits it
+		var p itemsChangedPayload
+		return !v.DM() && json.Unmarshal(e.Payload, &p) == nil && !v.Known[p.CharacterID]
+	}
 	if e.Type != TokenAdded && e.Type != TokenUpdated {
 		return false
 	}
@@ -342,7 +347,7 @@ func (v *Viewer) Apply(e Event) ([]Outgoing, StreamAction) {
 		return nil, Continue
 	}
 
-	if e.Audience == AudienceDMs && !v.DM() {
+	if !v.sees(e) {
 		return nil, Continue
 	}
 	following := isEncounterEvent(e.Type) && v.followsFight(e)
@@ -496,6 +501,12 @@ func (v *Viewer) Apply(e Event) ([]Outgoing, StreamAction) {
 			return out(e.Type, payload), Continue
 		}
 		return nil, Continue
+	case ItemsChanged, ItemsRecharged:
+		// a character's items: its editors' and the DMs'
+		var p itemsChangedPayload
+		if json.Unmarshal(e.Payload, &p) != nil || (!v.DM() && !v.Editable[p.CharacterID]) {
+			return nil, Continue
+		}
 	}
 	return out(e.Type, raw), Continue
 }
@@ -549,7 +560,7 @@ func (v *Viewer) accessChanged(e Event, p accessPayload, editableBefore map[uuid
 // Live: false for a scene they aren't on, a DMs-only message, or anything behind the curtain (all live
 // messages are a scene's: pings, a combatant down).
 func (v *Viewer) Live(e Event) (Outgoing, bool) {
-	if v.Curtained() || (e.Audience == AudienceDMs && !v.DM()) {
+	if v.Curtained() || !v.sees(e) {
 		return Outgoing{}, false
 	}
 	if e.SceneID != nil && !v.DM() {

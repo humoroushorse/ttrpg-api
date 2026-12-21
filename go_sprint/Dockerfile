@@ -1,7 +1,11 @@
 # Multi-stage Dockerfile for go_sprint service
 
 # Build stage
-FROM golang:1.27.4-alpine AS builder
+# The builder runs on the machine doing the build (an arm64 MacBook) and cross-compiles for the image's
+# platform (`--platform linux/amd64` for the ThinkCentre), so nothing runs under emulation.
+FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine AS builder
+ARG TARGETOS
+ARG TARGETARCH
 
 # Install build dependencies
 RUN apk add --no-cache git make
@@ -26,13 +30,13 @@ WORKDIR /workspace/go_sprint
 RUN go mod download
 
 # Build the server binary
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build \
     -ldflags='-w -s -extldflags "-static"' \
     -o /build/bin/sprint-server \
     cmd/server/main.go
 
 # Build the migrate binary
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build \
     -ldflags='-w -s -extldflags "-static"' \
     -o /build/bin/migrate \
     cmd/migrate/main.go
@@ -59,6 +63,8 @@ COPY --from=builder /build/bin/migrate /app/migrate
 
 # Copy migrations
 COPY --from=builder /workspace/go_sprint/migrations /app/migrations
+# The OpenAPI file the server serves at /api/openapi.yaml (a path relative to /app)
+COPY --from=builder /workspace/go_sprint/api/openapi/combined-with-auth.yaml /app/api/openapi/combined-with-auth.yaml
 
 # Change ownership
 RUN chown -R appuser:appuser /app

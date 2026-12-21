@@ -98,7 +98,7 @@ func TestFeatureAndAttackEntries(t *testing.T) {
 		{Name: "Cunning Action", Source: "Rogue", Text: "you can take one of the following actions as a Bonus Action"},
 		{Name: "Unarmored Defense", Source: "Barbarian", Text: "Your AC equals 10 plus your Dexterity."},
 	}
-	got := featureEntries(features)
+	got := featureEntries("feature", features, nil)
 	if len(got) != 1 || got[0].Key != "feature:rage" || got[0].Uses != UsesBonusAction || got[0].Detail != "As a Bonus Action, you can enter a Rage." {
 		t.Errorf("Rage once, its first sentence without markdown; Cunning Action is the standard ones: %+v", got)
 	}
@@ -124,5 +124,20 @@ func TestMonsterEntries(t *testing.T) {
 	if len(got) != 2 || got[0].Name != "Scimitar" || got[0].Uses != UsesAction || got[1].Uses != UsesBonusAction ||
 		got[0].Detail != "Melee Attack Roll: +4, reach 5 ft." {
 		t.Errorf("its actions then bonus actions, each a sentence: %+v", got)
+	}
+}
+
+func TestDescribeStandardActions(t *testing.T) {
+	rules := map[string]string{"dash": "<p>When you take the Dash action, you gain extra movement. It lasts the turn.</p>"}
+	got := describe(standardEntries(2024, false), 2024, rules)
+	dash := got[1]
+	if dash.Code != ActionDash || dash.Detail != "When you take the Dash action, you gain extra movement." || dash.RulesHTML == "" {
+		t.Errorf("2024: the glossary's first sentence and its text: %+v", dash)
+	}
+	old := describe(standardEntries(2014, false), 2014, rules)
+	for _, e := range old {
+		if e.Detail == "" || e.RulesHTML != "" {
+			t.Errorf("2014: a line of our own for each, no glossary text: %+v", e)
+		}
 	}
 }

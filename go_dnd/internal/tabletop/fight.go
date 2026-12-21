@@ -259,6 +259,11 @@ func (c *command) rollMode() (string, error) {
 // roll: d20 plus the sheet's bonus for a character, the DM's for a marker. With advantage or disadvantage,
 // two d20s keeping the higher or the lower; the fight keeps both for the event.
 func (c *command) roll(f *fight, cb *db.DndVttCombatant, tok TokenRecord, mode string) error {
+	return c.rollWith(f, cb, tok, mode, nil)
+}
+
+// rollWith is roll with the d20s rolled at the table (rolledInitiative), or nil for the server's.
+func (c *command) rollWith(f *fight, cb *db.DndVttCombatant, tok TokenRecord, mode string, rolled []int32) error {
 	bonus := cb.InitiativeBonus
 	if tok.CharacterID != nil {
 		stats, err := c.sheetStats(*tok.CharacterID)
@@ -267,9 +272,17 @@ func (c *command) roll(f *fight, cb *db.DndVttCombatant, tok TokenRecord, mode s
 		}
 		bonus = int32(min(max(stats.Initiative, -50), 50))
 	}
-	d20 := rollD20()
+	next := rollD20
+	if rolled != nil {
+		next = func() int32 {
+			n := rolled[0]
+			rolled = rolled[1:]
+			return n
+		}
+	}
+	d20 := next()
 	if mode == RollAdvantage || mode == RollDisadvantage {
-		other := rollD20()
+		other := next()
 		if f.dice == nil {
 			f.dice = map[uuid.UUID][2]int32{}
 		}

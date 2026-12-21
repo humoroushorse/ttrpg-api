@@ -931,6 +931,46 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+  /api/v1/characters/{entity_id}/actions:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    get:
+      tags:
+      - Characters
+      operationId: readCharacterActions
+      summary: What the character can do, for the sheet's Actions tab (whoever may see its sheet)
+      description: >-
+        The table's lists without spells or stars, under the character's own rules: standard actions, attacks, the
+        features, traits and feats whose text names what they take or limits their uses, the items it carries whose
+        text names what using them takes, and its limited uses. In a campaign, whoever may edit it and the campaign's
+        DMs see how many of each it has used there (campaign_id); everyone else, and a character in no campaign, its
+        totals only.
+      responses:
+        '200':
+          description: The lists
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [character_id, edition, actions, limited_uses]
+                properties:
+                  character_id: {type: string, format: uuid}
+                  edition: {type: integer, enum: [2014, 2024], description: "The character's rules'."}
+                  campaign_id:
+                    type: string
+                    format: uuid
+                    nullable: true
+                    description: "The campaign whose play state the used counts are from; null: totals only."
+                  actions:
+                    type: array
+                    items: {$ref: '#/components/schemas/VttActionEntry'}
+                  limited_uses:
+                    type: array
+                    items: {$ref: '#/components/schemas/VttLimitedUse'}
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
   /api/v1/characters/{entity_id}/editors:
     parameters:
     - $ref: '#/components/parameters/EntityId'
@@ -1453,6 +1493,20 @@ components:
           type: string
           nullable: true
           description: from Gerald, session 3
+        charges_used:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: Charges used, up to the item's charges_max.
+        pinned:
+          type: boolean
+          description: "Its campaign's DMs only: bound to the character, so it can't be given, put in the stash or dropped."
+        quest:
+          type: boolean
+          description: "Its campaign's DMs only: listed under the campaign's quest items."
+        holder_hidden:
+          type: boolean
+          description: "Its campaign's DMs only: players aren't told who holds this quest item."
     CharacterModifierFields:
       type: object
       required:
@@ -1754,6 +1808,12 @@ components:
               additionalProperties: true
           items:
             type: array
+            description: >-
+              Each with its catalog item's category, subcategory, rarity and requires_attunement, charges_max (from
+              its text, "has 7 charges"; absent when it names none) and charges_used, and its campaign's DMs' pinned,
+              quest and holder_hidden; recharge ({dice, all, at: dawn, dusk or midnight}, from its text),
+              recharge_pending (its campaign's clock passed it, the roll waiting at the table) and used_up (using it
+              takes one: a potion, a scroll).
             items:
               type: object
               additionalProperties: true

@@ -16,16 +16,26 @@ for that campaign, and unsubscribes when the last one closes. Nothing subscribes
   that committed it, after the commit.
   - Payload: `{timestamp, trace_id, project_id, user_id, event: {seq, scene_id, type, audience, payload,
     created_at}}`. `event` is the `dnd_vtt.event` row, before any per-viewer filtering; only pods receive
-    it.
+    it. `audience` is `all`, `dms`, `self` (only `user_id`: a dice roll for themselves) or `self_dms` (`user_id`
+    and the DMs: a roll or a measure shown to the DMs). `dice.rolled`, `play.updated`, `clock.changed`, `items.changed` and `items.recharged` have no `scene_id`; the items ones go to the character's editors and the DMs.
   - Subscribers deliver events in `seq` order. A gap means they read the missing ones from the log; a
     `seq` they already sent is dropped. Losing a message only delays it.
 - `dnd.campaign.{campaign_id}.table.live_sent`: a ping, `measure.dragged` (a shared measure as it's dragged,
   about 10 a second per user), or `combatant.down` (a marker in a fight dropped to 0 hit points: a prompt for the
   DMs, audience `dms`). Never saved, no `seq`; a lost one is just gone.
   - Payload: `{timestamp, trace_id, project_id, user_id, scene_id, kind: "ping", cell: {x, y}}`; for
-    `measure.dragged` the event with payload `{user_id, name, measure}` (`measure` null: the drag ended); for
+    `measure.dragged` the event with payload `{user_id, name, measure, audience}` (`measure` null: the drag ended;
+    audience `all` or `self_dms`); for
     `combatant.down` the event with `audience: "dms"` and payload `{combatant_id, token_id}`.
-
+- `dnd.campaign.{campaign_id}.inventory.changed`: the party's stash, its coins or a character's items changed (a
+  move, a split, a DM's pin or quest flag), published by the pod that committed it, after the commit
+  (`internal/campaignfeed`). A pod subscribes while it has a campaign stream open for that campaign
+  (`GET /campaigns/{id}/events`), apart from the table's. Nothing is kept: a lost one is caught up when the view
+  reads the inventory again.
+  - Payload: `{type: "inventory.changed", campaign_id, kind, character_ids, message, by, op_id, at, trace_id}`
+    (`op_id`: the write's `Op-Id` header). `kind` is
+    `stash.added`, `stash.updated`, `stash.removed`, `item.moved`, `item.flagged`, `coins.moved` or `coins.split`.
+    A quest item whose holder the DMs hide has no `message` or `character_ids`.
 ## go_sprint
 
 Subscribed in `go_sprint/pkg/websocket/notifier.go`; their payloads aren't documented here yet.

@@ -1,0 +1,319 @@
+paths:
+  /api/v1/campaigns/{entity_id}/inventory:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    get:
+      tags: [Campaigns]
+      operationId: readCampaignInventory
+      summary: The party's stash, its coins and the quest items (the campaign's members)
+      description: >-
+        The stash's items and coins; the quest items, the stash's and those the campaign's characters carry, each with
+        who holds it unless a DM hid that from players; the campaign's characters, for giving and splitting.
+      responses:
+        '200':
+          description: The inventory
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CampaignInventory'}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/v1/campaigns/{entity_id}/inventory/items:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    post:
+      tags: [Campaigns]
+      operationId: createStashItem
+      summary: Put a new item in the stash, from the catalog (item_id) or custom (custom_name) (the campaign's members)
+      parameters:
+      - $ref: '#/components/parameters/OpId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StashItemFields'}
+      responses:
+        '200':
+          description: The inventory after it
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CampaignInventory'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+  /api/v1/campaigns/{entity_id}/inventory/items/{item_id}:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    - $ref: '#/components/parameters/ItemId'
+    patch:
+      tags: [Campaigns]
+      operationId: updateStashItem
+      summary: Change a stash item (the campaign's members; quest and holder_hidden its DMs)
+      parameters:
+      - $ref: '#/components/parameters/OpId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StashItemFields'}
+      responses:
+        '200':
+          description: The inventory after it
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CampaignInventory'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+    delete:
+      tags: [Campaigns]
+      operationId: deleteStashItem
+      summary: Take an item out of the stash for good (the campaign's members)
+      parameters:
+      - $ref: '#/components/parameters/OpId'
+      responses:
+        '200':
+          description: The inventory after it
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CampaignInventory'}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/v1/campaigns/{entity_id}/inventory/moves:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    post:
+      tags: [Campaigns]
+      operationId: moveInventoryItem
+      summary: Move an item between the campaign's characters and the stash, all of it or some of a stack
+      description: >-
+        From a character: whoever may edit it, and the DMs. Into the stash, out of it, or to another character: any
+        member. Part of a stack splits it; a plain stack of the same catalog item where it lands takes it in. An item
+        with charges moves whole. A pinned item is a 409 that says why. Logged on the campaign and on each character,
+        and sent on the campaign's stream.
+      parameters:
+      - $ref: '#/components/parameters/OpId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/InventoryMove'}
+      responses:
+        '200':
+          description: The inventory after it
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CampaignInventory'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+  /api/v1/campaigns/{entity_id}/inventory/coins:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    post:
+      tags: [Campaigns]
+      operationId: moveInventoryCoins
+      summary: Move coins between the campaign's characters and the stash
+      description: From a character, whoever may edit it and the DMs; from the stash, any member. Not enough is a 409.
+      parameters:
+      - $ref: '#/components/parameters/OpId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/InventoryCoins'}
+      responses:
+        '200':
+          description: The inventory after it
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CampaignInventory'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+  /api/v1/campaigns/{entity_id}/inventory/split:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    post:
+      tags: [Campaigns]
+      operationId: splitInventoryCoins
+      summary: Share the stash's coins among the campaign's characters (the campaign's members)
+      description: Each share goes to its character; what's left stays in the stash. More than the stash has is a 409.
+      parameters:
+      - $ref: '#/components/parameters/OpId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/InventorySplit'}
+      responses:
+        '200':
+          description: The inventory after it
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CampaignInventory'}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+  /api/v1/campaigns/{entity_id}/events:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    get:
+      tags: [Campaigns]
+      operationId: streamCampaignEvents
+      summary: The campaign's own events as server-sent events (the campaign's members); the table's are elsewhere
+      description: >-
+        inventory.changed for now (CampaignEvent). No history: read what you show when the stream opens, and again on
+        each event. A comment line comes every 25 seconds, and the stream ends after about 30 minutes for the browser
+        to reconnect.
+      responses:
+        '200':
+          description: The stream
+          content:
+            text/event-stream:
+              schema: {type: string}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+components:
+  schemas:
+    CampaignInventory:
+      type: object
+      required: [campaign_id, currency, items, quest_items, characters, viewer]
+      properties:
+        campaign_id: {type: string, format: uuid}
+        currency:
+          type: object
+          description: The stash's coins, {cp, sp, ep, gp, pp}.
+          additionalProperties: {type: integer, minimum: 0}
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/StashItem'}
+        quest_items:
+          type: array
+          items: {$ref: '#/components/schemas/QuestItem'}
+        characters:
+          type: array
+          description: The campaign's characters, for giving and splitting.
+          items:
+            type: object
+            required: [id, name, can_edit]
+            properties:
+              id: {type: string, format: uuid}
+              name: {type: string}
+              owner_username: {type: string}
+              can_edit: {type: boolean, description: "The caller may give away what it carries (its owner, its editors, the DMs)."}
+        viewer:
+          type: object
+          required: [dm]
+          properties:
+            dm: {type: boolean}
+    StashItem:
+      type: object
+      required: [id, quantity, charges_used, quest, requires_attunement]
+      properties:
+        id: {type: string, format: uuid}
+        item_id: {type: string, format: uuid, nullable: true}
+        item_name: {type: string, nullable: true}
+        item_slug: {type: string, nullable: true}
+        custom_name: {type: string, nullable: true}
+        custom_description: {type: string, nullable: true}
+        quantity: {type: integer, minimum: 1}
+        note: {type: string, nullable: true}
+        category: {type: string, nullable: true}
+        subcategory: {type: string, nullable: true}
+        rarity: {type: string, nullable: true}
+        requires_attunement: {type: boolean}
+        charges_max: {type: integer, description: 'From its text ("has 7 charges"); absent when it names none.'}
+        charges_used: {type: integer, minimum: 0}
+        quest: {type: boolean}
+        holder_hidden: {type: boolean, description: "DMs only: players aren't told who holds it once a character does."}
+    QuestItem:
+      type: object
+      required: [id, held_by, name, quantity]
+      properties:
+        id: {type: string, format: uuid, description: "The stash's or the character's item row."}
+        held_by: {type: string, enum: [stash, character, hidden], description: "hidden: a character has it, and a DM keeps who from players."}
+        character_id: {type: string, format: uuid}
+        character_name: {type: string}
+        name: {type: string}
+        item_slug: {type: string, nullable: true}
+        rarity: {type: string, nullable: true}
+        category: {type: string, nullable: true}
+        subcategory: {type: string, nullable: true}
+        quantity: {type: integer}
+        holder_hidden: {type: boolean, description: DMs only.}
+    StashItemFields:
+      type: object
+      additionalProperties: false
+      properties:
+        item_id: {type: string, format: uuid, description: 'Creating only: a catalog item.'}
+        custom_name: {type: string, nullable: true, maxLength: 200}
+        custom_description: {type: string, nullable: true, maxLength: 10000}
+        quantity: {type: integer, minimum: 1, maximum: 10000}
+        note: {type: string, nullable: true, maxLength: 1000}
+        charges_used: {type: integer, minimum: 0, maximum: 100}
+        quest: {type: boolean, description: DMs only.}
+        holder_hidden: {type: boolean, description: DMs only.}
+    InventoryMove:
+      type: object
+      required: [item_id, from, to]
+      additionalProperties: false
+      properties:
+        item_id: {type: string, format: uuid, description: "The stash's or the from character's item row."}
+        from: {type: string, description: "stash, or a character's id."}
+        to: {type: string, description: "stash, or a character's id; not the same as from."}
+        quantity: {type: integer, minimum: 1, description: "How many of the stack; default all."}
+    InventoryCoins:
+      type: object
+      required: [from, to, currency]
+      additionalProperties: false
+      properties:
+        from: {type: string, description: "stash, or a character's id."}
+        to: {type: string, description: "stash, or a character's id; not the same as from."}
+        currency:
+          type: object
+          description: How many of each, {cp, sp, ep, gp, pp}, each 0 or more, at least one more than 0.
+          additionalProperties: {type: integer, minimum: 0}
+    InventorySplit:
+      type: object
+      required: [shares]
+      additionalProperties: false
+      properties:
+        shares:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: object
+            required: [character_id, currency]
+            additionalProperties: false
+            properties:
+              character_id: {type: string, format: uuid}
+              currency:
+                type: object
+                additionalProperties: {type: integer, minimum: 0}
+    CampaignEvent:
+      type: object
+      description: 'A campaign event, as data: of an SSE message whose event: is its type.'
+      required: [type, campaign_id, at]
+      properties:
+        type: {type: string, enum: [inventory.changed]}
+        campaign_id: {type: string, format: uuid}
+        kind:
+          type: string
+          enum: [stash.added, stash.updated, stash.removed, item.moved, item.flagged, coins.moved, coins.split]
+        character_ids:
+          type: array
+          description: The characters whose inventory changed (read their sheets again).
+          items: {type: string, format: uuid}
+        message: {type: string, description: '"Bryn put 5 Arrows in the stash"; to read out. Says no more than the quest list does.'}
+        by: {type: string, format: uuid, description: Who did it.}
+        op_id: {type: string, format: uuid, description: "The write's Op-Id header, so the tab that sent it knows it's its own."}
+        at: {type: string, format: date-time}
+        trace_id: {type: string}

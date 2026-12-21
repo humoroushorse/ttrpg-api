@@ -189,8 +189,9 @@ func (c *command) updateSlots() (Event, error) {
 	return c.save(t, after)
 }
 
-// rest is rest (short or long) for the characters named: their slots back, a long rest every one, a short rest the
-// pact slots. DMs rest anyone (the party); players their own characters.
+// rest is rest (short or long) for the characters named: their slots and limited uses back, a long rest every one, a
+// short rest the pact slots and each use's short_rest_regains. DMs rest anyone (the party); players their own
+// characters. A DM's moves the campaign's clock on, when it has an exact time.
 func (c *command) rest() ([]Event, error) {
 	var kind string
 	if present, err := c.f.decode("rest", &kind, false); err != nil || !present {
@@ -220,7 +221,12 @@ func (c *command) rest() ([]Event, error) {
 			return nil, err
 		}
 		after := rested(t.state, kind)
-		if after.PactSlotsUsed == t.state.PactSlotsUsed && len(after.SlotsUsed) == len(t.state.SlotsUsed) {
+		uses, usesBack, err := c.restUses(id, t.state.UsesUsed, kind)
+		if err != nil {
+			return nil, err
+		}
+		after.UsesUsed = uses
+		if !usesBack && after.PactSlotsUsed == t.state.PactSlotsUsed && len(after.SlotsUsed) == len(t.state.SlotsUsed) {
 			continue // nothing used: nothing to give back
 		}
 		e, err := c.save(t, after)
@@ -230,5 +236,10 @@ func (c *command) rest() ([]Event, error) {
 		events = append(events, e)
 	}
 	ended, err := c.restEndsSpells(resting, kind)
-	return append(events, ended...), err
+	if err != nil {
+		return nil, err
+	}
+	// once for the party, however many rest
+	moved, err := c.restWorldClock(kind)
+	return append(append(events, ended...), moved...), err
 }

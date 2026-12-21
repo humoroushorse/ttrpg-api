@@ -367,6 +367,8 @@ type seqResult struct {
 	Tokens []TokenView `json:"tokens,omitempty"`
 	// what the rules warn about, done anyway (a DM's move past a speed, an action used twice)
 	Warnings []string `json:"warnings,omitempty"`
+	// what using an item did
+	Item *ItemUseResult `json:"item,omitempty"`
 }
 
 // SetVttActiveScene is PUT /vtt/campaigns/{entity_id}/active-scene: everyone goes to the scene.

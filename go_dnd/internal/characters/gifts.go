@@ -31,10 +31,19 @@ var coins = []string{"cp", "sp", "ep", "gp", "pp"}
 // itemDefinition are the fields of a custom item's definition, which a gift keeps the DMs'.
 var itemDefinition = []string{"custom_name", "custom_description"}
 
-// mayChangeItem: the player changes an item's state; a gift's definition is its campaign's DMs'.
+// itemFlags are the DMs' on any item of a character in their campaign: bound to it, a quest item, who holds it hidden.
+var itemFlags = []string{"pinned", "quest", "holder_hidden"}
+
+// mayChangeItem: the player changes an item's state; a gift's definition and every item's flags are its campaign's
+// DMs'.
 func mayChangeItem(who access.Character, item db.DndCharacterItem, f fields) error {
+	notState := append(slices.Clone(itemDefinition), itemFlags...)
 	definition := slices.ContainsFunc(itemDefinition, func(k string) bool { _, ok := f[k]; return ok })
-	state := len(f) > 0 && slices.ContainsFunc(keys(f), func(k string) bool { return !slices.Contains(itemDefinition, k) })
+	flags := slices.ContainsFunc(itemFlags, func(k string) bool { _, ok := f[k]; return ok })
+	state := len(f) > 0 && slices.ContainsFunc(keys(f), func(k string) bool { return !slices.Contains(notState, k) })
+	if flags && !who.DMOf(who.CampaignID) {
+		return httpx.Forbidden("only its campaign's DMs pin an item, mark a quest item or hide who holds it")
+	}
 	gift := item.GivenBy != nil
 	if state && !who.Can(access.EditBuild) {
 		return httpx.Forbidden("only the character's owner and editors change an item's quantity, equipped, attuned and note")

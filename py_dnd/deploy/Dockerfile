@@ -81,6 +81,41 @@ EXPOSE ${FASTAPI_port}
 ENTRYPOINT [ "/docker-entrypoint.sh" ]
 
 ################################################################################
+# runtime
+#    The image the cluster runs: a non-root user (1000), no file watcher, nothing
+#    written to its own filesystem, so it runs with a read-only root filesystem.
+#    The migration Job runs `alembic upgrade head` in it, from /code.
+################################################################################
+FROM $PYTHON_DOCKER_IMAGE AS runtime
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PATH="/opt/venv/bin:$PATH"
+RUN addgroup -g 1000 appuser && adduser -D -u 1000 -G appuser appuser
+WORKDIR /code
+COPY --from=builder-base /opt/venv /opt/venv
+COPY --from=python-base /tmp/alembic.ini /code/alembic.ini
+COPY --from=python-base /tmp/migrations /code/migrations
+USER 1000
+EXPOSE 8001
+CMD ["uvicorn", "--host=0.0.0.0", "--port=8001", "py_dnd.main:app"]
+
+################################################################################
+# seed
+#    Loads the ETL output into the catalog through the bulk routes
+#    (scripts/load_seeds.py), run once as a Job after the migrations. The data
+#    comes from a second build context:
+#      docker build --target seed \
+#        --build-context dnd-data=../../ttrpg-data-dnd/playwright-data/data/processed ...
+################################################################################
+FROM runtime AS seed
+# three folders deep: the script works out its default data folder from its own path (parents[3]), even
+# though DND_DATA_DIR replaces it
+COPY --from=python-base /tmp/scripts/load_seeds.py /code/py_dnd/scripts/load_seeds.py
+COPY --from=dnd-data / /data
+ENV DND_DATA_DIR=/data
+CMD ["python", "/code/py_dnd/scripts/load_seeds.py"]
+
+################################################################################
 # lint (development)
 #    'lint' stage runs black and isort
 #    running in check mode means build will fail if any linting errors occur

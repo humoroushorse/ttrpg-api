@@ -7,12 +7,14 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/humoroushorse/go_dnd/internal/access"
+	"github.com/humoroushorse/go_dnd/internal/campaignfeed"
 	"github.com/humoroushorse/go_dnd/internal/httpx"
 	db "github.com/humoroushorse/go_dnd/internal/repository/characters"
 	"github.com/humoroushorse/go_dnd/internal/tabletop"
@@ -43,6 +45,8 @@ type change struct {
 	after    any
 	// table events the write logged, published once it commits
 	table []tabletop.Event
+	// a campaign event to send once it commits (a DM flagged an item)
+	campaign *campaignfeed.Event
 }
 
 // previewTx carries the transaction a sheet preview runs its operations in (see preview.go).
@@ -123,6 +127,10 @@ func (h *CharacterRoutes) writeTx(ctx context.Context, r *http.Request, id uuid.
 	// inside a preview the commit only released a savepoint, and the whole preview is rolled back
 	if _, preview := ctx.Value(previewTx{}).(pgx.Tx); !preview {
 		h.table.Publish(ctx, c.table)
+		if c.campaign != nil {
+			c.campaign.At = time.Now().UTC()
+			h.feed.Publish(ctx, *c.campaign)
+		}
 	}
 	return out, nil
 }

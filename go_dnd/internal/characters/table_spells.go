@@ -28,9 +28,12 @@ func (h *CharacterRoutes) TableSpells(ctx context.Context, id uuid.UUID) (tablet
 	sh := sheet.Compute(snap)
 	out := tabletop.CharacterSpells{Level: snap.Level}
 	if snap.Class != nil {
-		out.Class, out.Year = snap.Class.Slug, snap.Class.Year
+		out.Class, out.ClassName, out.Year = snap.Class.Slug, snap.Class.Name, snap.Class.Year
 	}
 	out.Features, out.Attacks = tableFeatures(snap), tableAttacks(sh)
+	if err := tableExtras(ctx, q, id, sh, &out); err != nil {
+		return out, err
+	}
 	inBook := map[string]bool{}
 	for _, p := range sh.ChoicePoints {
 		if strings.Contains(p.Slot, ":spellbook:") {

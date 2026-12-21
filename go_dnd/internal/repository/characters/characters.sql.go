@@ -12,6 +12,37 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const actionGlossary = `-- name: ActionGlossary :many
+SELECT name, description FROM dnd.glossary_entry
+WHERE category = 'action' AND dnd_version_year = 2024 AND deleted_at IS NULL
+`
+
+type ActionGlossaryRow struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+// The 2024 rules glossary's actions (Attack, Dash, ...), for the action lists' descriptions.
+func (q *Queries) ActionGlossary(ctx context.Context) ([]ActionGlossaryRow, error) {
+	rows, err := q.db.Query(ctx, actionGlossary)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ActionGlossaryRow{}
+	for rows.Next() {
+		var i ActionGlossaryRow
+		if err := rows.Scan(&i.Name, &i.Description); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const addEditor = `-- name: AddEditor :execrows
 INSERT INTO dnd.character_editor (character_id, user_id, created_by, updated_by)
 VALUES ($1, $2, $3, $3)
@@ -30,6 +61,22 @@ func (q *Queries) AddEditor(ctx context.Context, arg AddEditorParams) (int64, er
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const addItemQuantity = `-- name: AddItemQuantity :exec
+UPDATE dnd.character_item SET quantity = quantity + $1::int, updated_at = now(), updated_by = $2
+WHERE id = $3
+`
+
+type AddItemQuantityParams struct {
+	Add    int32      `json:"add"`
+	UserID *uuid.UUID `json:"user_id"`
+	ID     uuid.UUID  `json:"id"`
+}
+
+func (q *Queries) AddItemQuantity(ctx context.Context, arg AddItemQuantityParams) error {
+	_, err := q.db.Exec(ctx, addItemQuantity, arg.Add, arg.UserID, arg.ID)
+	return err
 }
 
 const addPreparedSpell = `-- name: AddPreparedSpell :execrows
@@ -56,6 +103,21 @@ func (q *Queries) AddPreparedSpell(ctx context.Context, arg AddPreparedSpellPara
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const addStashQuantity = `-- name: AddStashQuantity :exec
+UPDATE dnd.campaign_item SET quantity = quantity + $1::int, updated_at = now(), updated_by = $2 WHERE id = $3
+`
+
+type AddStashQuantityParams struct {
+	Add    int32      `json:"add"`
+	UserID *uuid.UUID `json:"user_id"`
+	ID     uuid.UUID  `json:"id"`
+}
+
+func (q *Queries) AddStashQuantity(ctx context.Context, arg AddStashQuantityParams) error {
+	_, err := q.db.Exec(ctx, addStashQuantity, arg.Add, arg.UserID, arg.ID)
+	return err
 }
 
 const backgroundEquipmentOptions = `-- name: BackgroundEquipmentOptions :one
@@ -163,6 +225,17 @@ func (q *Queries) CampaignCharacters(ctx context.Context, campaignID uuid.UUID) 
 	return items, nil
 }
 
+const campaignCurrency = `-- name: CampaignCurrency :one
+SELECT currency FROM dnd.campaign WHERE id = $1 AND deleted_at IS NULL
+`
+
+func (q *Queries) CampaignCurrency(ctx context.Context, id uuid.UUID) ([]byte, error) {
+	row := q.db.QueryRow(ctx, campaignCurrency, id)
+	var currency []byte
+	err := row.Scan(&currency)
+	return currency, err
+}
+
 const campaignLinkExceptions = `-- name: CampaignLinkExceptions :one
 SELECT cc.approved_exceptions
 FROM dnd.campaign_character cc JOIN dnd.campaign g ON g.id = cc.campaign_id
@@ -180,6 +253,17 @@ func (q *Queries) CampaignLinkExceptions(ctx context.Context, arg CampaignLinkEx
 	var approved_exceptions []byte
 	err := row.Scan(&approved_exceptions)
 	return approved_exceptions, err
+}
+
+const campaignOpApplied = `-- name: CampaignOpApplied :one
+SELECT EXISTS (SELECT 1 FROM dnd.campaign_change WHERE op_id = $1::uuid)::bool
+`
+
+func (q *Queries) CampaignOpApplied(ctx context.Context, opID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, campaignOpApplied, opID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const campaignRules = `-- name: CampaignRules :one
@@ -204,6 +288,58 @@ func (q *Queries) CancelTransfer(ctx context.Context, characterID uuid.UUID) (in
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const carriedItem = `-- name: CarriedItem :one
+SELECT ci.id, ci.character_id, ci.item_id, ci.custom_name, ci.custom_description, ci.quantity, ci.equipped, ci.attuned, ci.level_received, ci.note, ci.granted_by_id, ci.created_at, ci.created_by, ci.updated_at, ci.updated_by, ci.given_by, ci.given_campaign_id, ci.charges_used, ci.pinned, ci.quest, ci.holder_hidden, ci.recharge_pending, COALESCE(ci.custom_name, it.name, '')::varchar AS name,
+       COALESCE(ci.custom_description, it.description, '')::varchar AS description
+FROM dnd.character_item ci
+LEFT JOIN dnd.item it ON it.id = ci.item_id
+WHERE ci.id = $1 AND ci.character_id = $2
+`
+
+type CarriedItemParams struct {
+	ID          uuid.UUID `json:"id"`
+	CharacterID uuid.UUID `json:"character_id"`
+}
+
+type CarriedItemRow struct {
+	DndCharacterItem DndCharacterItem `json:"dnd_character_item"`
+	Name             string           `json:"name"`
+	Description      string           `json:"description"`
+}
+
+// A character's item with its name and text, for a move.
+func (q *Queries) CarriedItem(ctx context.Context, arg CarriedItemParams) (CarriedItemRow, error) {
+	row := q.db.QueryRow(ctx, carriedItem, arg.ID, arg.CharacterID)
+	var i CarriedItemRow
+	err := row.Scan(
+		&i.DndCharacterItem.ID,
+		&i.DndCharacterItem.CharacterID,
+		&i.DndCharacterItem.ItemID,
+		&i.DndCharacterItem.CustomName,
+		&i.DndCharacterItem.CustomDescription,
+		&i.DndCharacterItem.Quantity,
+		&i.DndCharacterItem.Equipped,
+		&i.DndCharacterItem.Attuned,
+		&i.DndCharacterItem.LevelReceived,
+		&i.DndCharacterItem.Note,
+		&i.DndCharacterItem.GrantedByID,
+		&i.DndCharacterItem.CreatedAt,
+		&i.DndCharacterItem.CreatedBy,
+		&i.DndCharacterItem.UpdatedAt,
+		&i.DndCharacterItem.UpdatedBy,
+		&i.DndCharacterItem.GivenBy,
+		&i.DndCharacterItem.GivenCampaignID,
+		&i.DndCharacterItem.ChargesUsed,
+		&i.DndCharacterItem.Pinned,
+		&i.DndCharacterItem.Quest,
+		&i.DndCharacterItem.HolderHidden,
+		&i.DndCharacterItem.RechargePending,
+		&i.Name,
+		&i.Description,
+	)
+	return i, err
 }
 
 const catalogItemLive = `-- name: CatalogItemLive :one
@@ -267,6 +403,28 @@ func (q *Queries) CharacterExceptions(ctx context.Context, characterID uuid.UUID
 	var approved_exceptions []byte
 	err := row.Scan(&approved_exceptions)
 	return approved_exceptions, err
+}
+
+const characterMergeTarget = `-- name: CharacterMergeTarget :one
+SELECT id FROM dnd.character_item
+WHERE character_id = $1 AND item_id = $2 AND custom_name IS NULL AND custom_description IS NULL
+  AND note IS NULL AND charges_used = 0 AND NOT quest AND NOT pinned AND level_received IS NULL
+  AND granted_by_id IS NULL AND given_by IS NULL
+ORDER BY created_at, id
+LIMIT 1
+`
+
+type CharacterMergeTargetParams struct {
+	CharacterID uuid.UUID  `json:"character_id"`
+	ItemID      *uuid.UUID `json:"item_id"`
+}
+
+// A plain stack of the same catalog item already on the character, for a move to land on.
+func (q *Queries) CharacterMergeTarget(ctx context.Context, arg CharacterMergeTargetParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, characterMergeTarget, arg.CharacterID, arg.ItemID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const characterPicks = `-- name: CharacterPicks :many
@@ -336,6 +494,24 @@ func (q *Queries) CharacterPicks(ctx context.Context, arg CharacterPicksParams) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const characterUsesUsed = `-- name: CharacterUsesUsed :one
+SELECT uses_used FROM dnd.campaign_character_state
+WHERE campaign_id = $1::uuid AND character_id = $2::uuid
+`
+
+type CharacterUsesUsedParams struct {
+	CampaignID  uuid.UUID `json:"campaign_id"`
+	CharacterID uuid.UUID `json:"character_id"`
+}
+
+// The limited uses a character has used in its campaign. No row: none used.
+func (q *Queries) CharacterUsesUsed(ctx context.Context, arg CharacterUsesUsedParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, characterUsesUsed, arg.CampaignID, arg.CharacterID)
+	var uses_used []byte
+	err := row.Scan(&uses_used)
+	return uses_used, err
 }
 
 const choiceDependents = `-- name: ChoiceDependents :many
@@ -629,6 +805,53 @@ func (q *Queries) DeleteModifier(ctx context.Context, arg DeleteModifierParams) 
 	return err
 }
 
+const deleteStashItem = `-- name: DeleteStashItem :exec
+DELETE FROM dnd.campaign_item WHERE id = $1 AND campaign_id = $2
+`
+
+type DeleteStashItemParams struct {
+	ID         uuid.UUID `json:"id"`
+	CampaignID uuid.UUID `json:"campaign_id"`
+}
+
+func (q *Queries) DeleteStashItem(ctx context.Context, arg DeleteStashItemParams) error {
+	_, err := q.db.Exec(ctx, deleteStashItem, arg.ID, arg.CampaignID)
+	return err
+}
+
+const editableCampaignCharacters = `-- name: EditableCampaignCharacters :many
+SELECT c.id FROM dnd.campaign_character cc
+JOIN dnd."character" c ON c.id = cc.character_id AND c.deleted_at IS NULL
+WHERE cc.campaign_id = $1
+  AND (c.owner_id = $2 OR EXISTS (SELECT 1 FROM dnd.character_editor e WHERE e.character_id = c.id AND e.user_id = $2))
+`
+
+type EditableCampaignCharactersParams struct {
+	CampaignID uuid.UUID `json:"campaign_id"`
+	UserID     uuid.UUID `json:"user_id"`
+}
+
+// The campaign's characters the caller owns or edits.
+func (q *Queries) EditableCampaignCharacters(ctx context.Context, arg EditableCampaignCharactersParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, editableCampaignCharacters, arg.CampaignID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const entryForRules = `-- name: EntryForRules :one
 SELECT e.name, e.dnd_version_year, e.is_unearthed_arcana, (e.deleted_at IS NOT NULL)::bool AS deleted,
        s.slug AS source_slug,
@@ -692,6 +915,42 @@ func (q *Queries) FeatOptions(ctx context.Context) ([]FeatOptionsRow, error) {
 	for rows.Next() {
 		var i FeatOptionsRow
 		if err := rows.Scan(&i.ID, &i.Category, &i.Prerequisites); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const featsForActions = `-- name: FeatsForActions :many
+SELECT f.name, f.slug, COALESCE(f.description, '')::varchar AS description
+FROM dnd.character_choice ch
+JOIN dnd.feat f ON f.id = ch.feat_id
+JOIN dnd."character" c ON c.id = ch.character_id
+WHERE ch.character_id = $1 AND ch.level <= c.current_level
+ORDER BY ch.level, ch.created_at, ch.id
+`
+
+type FeatsForActionsRow struct {
+	Name        string `json:"name"`
+	Slug        string `json:"slug"`
+	Description string `json:"description"`
+}
+
+// The character's feats with their text, for the action lists' costs and limited uses.
+func (q *Queries) FeatsForActions(ctx context.Context, characterID uuid.UUID) ([]FeatsForActionsRow, error) {
+	rows, err := q.db.Query(ctx, featsForActions, characterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FeatsForActionsRow{}
+	for rows.Next() {
+		var i FeatsForActionsRow
+		if err := rows.Scan(&i.Name, &i.Slug, &i.Description); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -819,7 +1078,7 @@ func (q *Queries) GetChoice(ctx context.Context, arg GetChoiceParams) (DndCharac
 }
 
 const getItem = `-- name: GetItem :one
-SELECT id, character_id, item_id, custom_name, custom_description, quantity, equipped, attuned, level_received, note, granted_by_id, created_at, created_by, updated_at, updated_by, given_by, given_campaign_id FROM dnd.character_item WHERE id = $1 AND character_id = $2
+SELECT id, character_id, item_id, custom_name, custom_description, quantity, equipped, attuned, level_received, note, granted_by_id, created_at, created_by, updated_at, updated_by, given_by, given_campaign_id, charges_used, pinned, quest, holder_hidden, recharge_pending FROM dnd.character_item WHERE id = $1 AND character_id = $2
 `
 
 type GetItemParams struct {
@@ -848,6 +1107,11 @@ func (q *Queries) GetItem(ctx context.Context, arg GetItemParams) (DndCharacterI
 		&i.UpdatedBy,
 		&i.GivenBy,
 		&i.GivenCampaignID,
+		&i.ChargesUsed,
+		&i.Pinned,
+		&i.Quest,
+		&i.HolderHidden,
+		&i.RechargePending,
 	)
 	return i, err
 }
@@ -935,6 +1199,26 @@ func (q *Queries) GetTransfer(ctx context.Context, characterID uuid.UUID) (GetTr
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const giveItemWhole = `-- name: GiveItemWhole :exec
+UPDATE dnd.character_item
+SET character_id = $1, equipped = false, attuned = false, level_received = NULL, granted_by_id = NULL,
+    updated_at = now(), updated_by = $2
+WHERE id = $3
+`
+
+type GiveItemWholeParams struct {
+	ToCharacterID uuid.UUID  `json:"to_character_id"`
+	UserID        *uuid.UUID `json:"user_id"`
+	ID            uuid.UUID  `json:"id"`
+}
+
+// A whole stack to another character: the same row, so its charges and the DMs' flags go with it; worn, attuned,
+// its level and its starting equipment link are the old owner's.
+func (q *Queries) GiveItemWhole(ctx context.Context, arg GiveItemWholeParams) error {
+	_, err := q.db.Exec(ctx, giveItemWhole, arg.ToCharacterID, arg.UserID, arg.ID)
+	return err
 }
 
 const incomingTransfers = `-- name: IncomingTransfers :many
@@ -1066,7 +1350,7 @@ VALUES (COALESCE($1::uuid, uuidv7()), $2, $3::uuid, $4::text,
         $5::text, $6, $7, $8, $9::int,
         $10::text, $11::uuid, $12::uuid,
         $13::uuid, $14, $14)
-RETURNING id, character_id, item_id, custom_name, custom_description, quantity, equipped, attuned, level_received, note, granted_by_id, created_at, created_by, updated_at, updated_by, given_by, given_campaign_id
+RETURNING id, character_id, item_id, custom_name, custom_description, quantity, equipped, attuned, level_received, note, granted_by_id, created_at, created_by, updated_at, updated_by, given_by, given_campaign_id, charges_used, pinned, quest, holder_hidden, recharge_pending
 `
 
 type InsertItemParams struct {
@@ -1123,6 +1407,11 @@ func (q *Queries) InsertItem(ctx context.Context, arg InsertItemParams) (DndChar
 		&i.UpdatedBy,
 		&i.GivenBy,
 		&i.GivenCampaignID,
+		&i.ChargesUsed,
+		&i.Pinned,
+		&i.Quest,
+		&i.HolderHidden,
+		&i.RechargePending,
 	)
 	return i, err
 }
@@ -1186,6 +1475,60 @@ func (q *Queries) InsertModifier(ctx context.Context, arg InsertModifierParams) 
 	return i, err
 }
 
+const insertStashItem = `-- name: InsertStashItem :one
+INSERT INTO dnd.campaign_item (campaign_id, item_id, custom_name, custom_description, quantity, note, charges_used,
+                               quest, holder_hidden, created_by, updated_by)
+VALUES ($1, $2::uuid, $3::text, $4::text,
+        $5, $6::text, $7, $8, $9, $10, $10)
+RETURNING id, campaign_id, item_id, custom_name, custom_description, quantity, note, charges_used, quest, holder_hidden, created_at, created_by, updated_at, updated_by
+`
+
+type InsertStashItemParams struct {
+	CampaignID        uuid.UUID  `json:"campaign_id"`
+	ItemID            *uuid.UUID `json:"item_id"`
+	CustomName        *string    `json:"custom_name"`
+	CustomDescription *string    `json:"custom_description"`
+	Quantity          int32      `json:"quantity"`
+	Note              *string    `json:"note"`
+	ChargesUsed       int16      `json:"charges_used"`
+	Quest             bool       `json:"quest"`
+	HolderHidden      bool       `json:"holder_hidden"`
+	UserID            *uuid.UUID `json:"user_id"`
+}
+
+func (q *Queries) InsertStashItem(ctx context.Context, arg InsertStashItemParams) (DndCampaignItem, error) {
+	row := q.db.QueryRow(ctx, insertStashItem,
+		arg.CampaignID,
+		arg.ItemID,
+		arg.CustomName,
+		arg.CustomDescription,
+		arg.Quantity,
+		arg.Note,
+		arg.ChargesUsed,
+		arg.Quest,
+		arg.HolderHidden,
+		arg.UserID,
+	)
+	var i DndCampaignItem
+	err := row.Scan(
+		&i.ID,
+		&i.CampaignID,
+		&i.ItemID,
+		&i.CustomName,
+		&i.CustomDescription,
+		&i.Quantity,
+		&i.Note,
+		&i.ChargesUsed,
+		&i.Quest,
+		&i.HolderHidden,
+		&i.CreatedAt,
+		&i.CreatedBy,
+		&i.UpdatedAt,
+		&i.UpdatedBy,
+	)
+	return i, err
+}
+
 const itemByName = `-- name: ItemByName :one
 SELECT id FROM dnd.item
 WHERE lower(name) = lower($1::text) AND deleted_at IS NULL
@@ -1204,6 +1547,73 @@ func (q *Queries) ItemByName(ctx context.Context, arg ItemByNameParams) (uuid.UU
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const itemsForActions = `-- name: ItemsForActions :many
+SELECT ci.id, COALESCE(ci.custom_name, it.name, '')::varchar AS name, it.slug AS item_slug, ci.quantity, ci.equipped,
+       ci.attuned, it.category, it.subcategory, it.rarity,
+       COALESCE(it.requires_attunement, false)::bool AS requires_attunement,
+       COALESCE(ci.custom_description, it.description, '')::varchar AS description,
+       ci.charges_used, ci.recharge_pending, it.dnd_version_year AS item_year
+FROM dnd.character_item ci
+LEFT JOIN dnd.item it ON it.id = ci.item_id
+JOIN dnd."character" c ON c.id = ci.character_id
+WHERE ci.character_id = $1 AND ci.quantity > 0
+  AND (ci.level_received IS NULL OR ci.level_received <= c.current_level)
+ORDER BY ci.created_at, ci.id
+`
+
+type ItemsForActionsRow struct {
+	ID                 uuid.UUID `json:"id"`
+	Name               string    `json:"name"`
+	ItemSlug           *string   `json:"item_slug"`
+	Quantity           int32     `json:"quantity"`
+	Equipped           bool      `json:"equipped"`
+	Attuned            bool      `json:"attuned"`
+	Category           *string   `json:"category"`
+	Subcategory        *string   `json:"subcategory"`
+	Rarity             *string   `json:"rarity"`
+	RequiresAttunement bool      `json:"requires_attunement"`
+	Description        string    `json:"description"`
+	ChargesUsed        int16     `json:"charges_used"`
+	RechargePending    bool      `json:"recharge_pending"`
+	ItemYear           *int32    `json:"item_year"`
+}
+
+// What the action lists read of the inventory: the items carried, their text for an action cost and charges.
+func (q *Queries) ItemsForActions(ctx context.Context, characterID uuid.UUID) ([]ItemsForActionsRow, error) {
+	rows, err := q.db.Query(ctx, itemsForActions, characterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ItemsForActionsRow{}
+	for rows.Next() {
+		var i ItemsForActionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.ItemSlug,
+			&i.Quantity,
+			&i.Equipped,
+			&i.Attuned,
+			&i.Category,
+			&i.Subcategory,
+			&i.Rarity,
+			&i.RequiresAttunement,
+			&i.Description,
+			&i.ChargesUsed,
+			&i.RechargePending,
+			&i.ItemYear,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const itemsForSheet = `-- name: ItemsForSheet :many
@@ -1441,18 +1851,28 @@ func (q *Queries) ListEditors(ctx context.Context, characterID uuid.UUID) ([]Lis
 }
 
 const listItems = `-- name: ListItems :many
-SELECT ci.id, ci.character_id, ci.item_id, ci.custom_name, ci.custom_description, ci.quantity, ci.equipped, ci.attuned, ci.level_received, ci.note, ci.granted_by_id, ci.created_at, ci.created_by, ci.updated_at, ci.updated_by, ci.given_by, ci.given_campaign_id, it.name AS item_name, it.slug AS item_slug
-FROM dnd.character_item ci LEFT JOIN dnd.item it ON it.id = ci.item_id
+SELECT ci.id, ci.character_id, ci.item_id, ci.custom_name, ci.custom_description, ci.quantity, ci.equipped, ci.attuned, ci.level_received, ci.note, ci.granted_by_id, ci.created_at, ci.created_by, ci.updated_at, ci.updated_by, ci.given_by, ci.given_campaign_id, ci.charges_used, ci.pinned, ci.quest, ci.holder_hidden, ci.recharge_pending, it.name AS item_name, it.slug AS item_slug, it.category AS item_category,
+       it.subcategory AS item_subcategory, it.rarity AS item_rarity,
+       COALESCE(it.requires_attunement, false)::bool AS requires_attunement,
+       COALESCE(it.description, '')::varchar AS item_description
+FROM dnd.character_item ci
+LEFT JOIN dnd.item it ON it.id = ci.item_id
 WHERE ci.character_id = $1
 ORDER BY ci.created_at, ci.id
 `
 
 type ListItemsRow struct {
-	DndCharacterItem DndCharacterItem `json:"dnd_character_item"`
-	ItemName         *string          `json:"item_name"`
-	ItemSlug         *string          `json:"item_slug"`
+	DndCharacterItem   DndCharacterItem `json:"dnd_character_item"`
+	ItemName           *string          `json:"item_name"`
+	ItemSlug           *string          `json:"item_slug"`
+	ItemCategory       *string          `json:"item_category"`
+	ItemSubcategory    *string          `json:"item_subcategory"`
+	ItemRarity         *string          `json:"item_rarity"`
+	RequiresAttunement bool             `json:"requires_attunement"`
+	ItemDescription    string           `json:"item_description"`
 }
 
+// The inventory with each catalog item's tags, its text (for its charges) and the charges used.
 func (q *Queries) ListItems(ctx context.Context, characterID uuid.UUID) ([]ListItemsRow, error) {
 	rows, err := q.db.Query(ctx, listItems, characterID)
 	if err != nil {
@@ -1480,8 +1900,18 @@ func (q *Queries) ListItems(ctx context.Context, characterID uuid.UUID) ([]ListI
 			&i.DndCharacterItem.UpdatedBy,
 			&i.DndCharacterItem.GivenBy,
 			&i.DndCharacterItem.GivenCampaignID,
+			&i.DndCharacterItem.ChargesUsed,
+			&i.DndCharacterItem.Pinned,
+			&i.DndCharacterItem.Quest,
+			&i.DndCharacterItem.HolderHidden,
+			&i.DndCharacterItem.RechargePending,
 			&i.ItemName,
 			&i.ItemSlug,
+			&i.ItemCategory,
+			&i.ItemSubcategory,
+			&i.ItemRarity,
+			&i.RequiresAttunement,
+			&i.ItemDescription,
 		); err != nil {
 			return nil, err
 		}
@@ -1632,6 +2062,20 @@ func (q *Queries) ListPreparedSpells(ctx context.Context, characterID uuid.UUID)
 	return items, nil
 }
 
+const lockCampaign = `-- name: LockCampaign :one
+SELECT currency FROM dnd.campaign WHERE id = $1 AND deleted_at IS NULL FOR UPDATE
+`
+
+// Group inventory (internal/characters/inventory*.go): the party's stash and coins, moves between characters and
+// it, and the campaign's change log.
+// Locks the live campaign for a write to its stash, so moves and splits apply one at a time; its coins.
+func (q *Queries) LockCampaign(ctx context.Context, id uuid.UUID) ([]byte, error) {
+	row := q.db.QueryRow(ctx, lockCampaign, id)
+	var currency []byte
+	err := row.Scan(&currency)
+	return currency, err
+}
+
 const lockCharacter = `-- name: LockCharacter :one
 SELECT version FROM dnd."character"
 WHERE id = $1 AND deleted_at IS NULL
@@ -1671,6 +2115,39 @@ func (q *Queries) LockTransfer(ctx context.Context, arg LockTransferParams) (Loc
 	var i LockTransferRow
 	err := row.Scan(&i.OwnerID, &i.ExpiresAt, &i.Version)
 	return i, err
+}
+
+const logCampaignChange = `-- name: LogCampaignChange :exec
+INSERT INTO dnd.campaign_change (campaign_id, created_by, action, entity, entity_id, before, after, note, op_id)
+VALUES ($1, $2, $3, $4::text, $5::uuid,
+        $6::jsonb, $7::jsonb, $8::text, $9::uuid)
+`
+
+type LogCampaignChangeParams struct {
+	CampaignID uuid.UUID  `json:"campaign_id"`
+	CreatedBy  *uuid.UUID `json:"created_by"`
+	Action     string     `json:"action"`
+	Entity     *string    `json:"entity"`
+	EntityID   *uuid.UUID `json:"entity_id"`
+	Before     []byte     `json:"before"`
+	After      []byte     `json:"after"`
+	Note       *string    `json:"note"`
+	OpID       *uuid.UUID `json:"op_id"`
+}
+
+func (q *Queries) LogCampaignChange(ctx context.Context, arg LogCampaignChangeParams) error {
+	_, err := q.db.Exec(ctx, logCampaignChange,
+		arg.CampaignID,
+		arg.CreatedBy,
+		arg.Action,
+		arg.Entity,
+		arg.EntityID,
+		arg.Before,
+		arg.After,
+		arg.Note,
+		arg.OpID,
+	)
+	return err
 }
 
 const logChange = `-- name: LogChange :exec
@@ -1818,6 +2295,65 @@ func (q *Queries) OtherClass(ctx context.Context, arg OtherClassParams) (uuid.UU
 	return class_id, err
 }
 
+const partyQuestItems = `-- name: PartyQuestItems :many
+SELECT ci.id, ci.item_id, ci.quantity, ci.holder_hidden, c.id AS character_id, c.name AS character_name,
+       COALESCE(ci.custom_name, it.name, '')::varchar AS name, it.slug AS item_slug, it.rarity AS item_rarity,
+       it.category AS item_category, it.subcategory AS item_subcategory
+FROM dnd.campaign_character cc
+JOIN dnd."character" c ON c.id = cc.character_id AND c.deleted_at IS NULL
+JOIN dnd.character_item ci ON ci.character_id = c.id AND ci.quest AND ci.quantity > 0
+LEFT JOIN dnd.item it ON it.id = ci.item_id
+WHERE cc.campaign_id = $1
+ORDER BY c.name, ci.created_at, ci.id
+`
+
+type PartyQuestItemsRow struct {
+	ID              uuid.UUID  `json:"id"`
+	ItemID          *uuid.UUID `json:"item_id"`
+	Quantity        int32      `json:"quantity"`
+	HolderHidden    bool       `json:"holder_hidden"`
+	CharacterID     uuid.UUID  `json:"character_id"`
+	CharacterName   string     `json:"character_name"`
+	Name            string     `json:"name"`
+	ItemSlug        *string    `json:"item_slug"`
+	ItemRarity      *string    `json:"item_rarity"`
+	ItemCategory    *string    `json:"item_category"`
+	ItemSubcategory *string    `json:"item_subcategory"`
+}
+
+// The quest items the campaign's characters carry, with who has each.
+func (q *Queries) PartyQuestItems(ctx context.Context, campaignID uuid.UUID) ([]PartyQuestItemsRow, error) {
+	rows, err := q.db.Query(ctx, partyQuestItems, campaignID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PartyQuestItemsRow{}
+	for rows.Next() {
+		var i PartyQuestItemsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ItemID,
+			&i.Quantity,
+			&i.HolderHidden,
+			&i.CharacterID,
+			&i.CharacterName,
+			&i.Name,
+			&i.ItemSlug,
+			&i.ItemRarity,
+			&i.ItemCategory,
+			&i.ItemSubcategory,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const removeEditor = `-- name: RemoveEditor :execrows
 DELETE FROM dnd.character_editor WHERE character_id = $1 AND user_id = $2
 `
@@ -1906,6 +2442,21 @@ func (q *Queries) SetApprovedExceptions(ctx context.Context, arg SetApprovedExce
 	return err
 }
 
+const setCampaignCurrency = `-- name: SetCampaignCurrency :exec
+UPDATE dnd.campaign SET currency = $1, updated_at = now(), updated_by = $2 WHERE id = $3
+`
+
+type SetCampaignCurrencyParams struct {
+	Currency []byte     `json:"currency"`
+	UserID   *uuid.UUID `json:"user_id"`
+	ID       uuid.UUID  `json:"id"`
+}
+
+func (q *Queries) SetCampaignCurrency(ctx context.Context, arg SetCampaignCurrencyParams) error {
+	_, err := q.db.Exec(ctx, setCampaignCurrency, arg.Currency, arg.UserID, arg.ID)
+	return err
+}
+
 const setChoiceValue = `-- name: SetChoiceValue :exec
 UPDATE dnd.character_choice SET value = $1 WHERE id = $2 AND character_id = $3
 `
@@ -1950,6 +2501,76 @@ type SetCurrencyParams struct {
 func (q *Queries) SetCurrency(ctx context.Context, arg SetCurrencyParams) error {
 	_, err := q.db.Exec(ctx, setCurrency, arg.Currency, arg.UserID, arg.ID)
 	return err
+}
+
+const setItemCharges = `-- name: SetItemCharges :exec
+UPDATE dnd.character_item SET charges_used = $1::smallint, updated_at = now(), updated_by = $2::uuid
+WHERE id = $3::uuid
+`
+
+type SetItemChargesParams struct {
+	Used            int16     `json:"used"`
+	By              uuid.UUID `json:"by"`
+	CharacterItemID uuid.UUID `json:"character_item_id"`
+}
+
+func (q *Queries) SetItemCharges(ctx context.Context, arg SetItemChargesParams) error {
+	_, err := q.db.Exec(ctx, setItemCharges, arg.Used, arg.By, arg.CharacterItemID)
+	return err
+}
+
+const setItemFlags = `-- name: SetItemFlags :one
+UPDATE dnd.character_item SET pinned = $1, quest = $2, holder_hidden = $3, updated_at = now(),
+    updated_by = $4
+WHERE id = $5 AND character_id = $6
+RETURNING id, character_id, item_id, custom_name, custom_description, quantity, equipped, attuned, level_received, note, granted_by_id, created_at, created_by, updated_at, updated_by, given_by, given_campaign_id, charges_used, pinned, quest, holder_hidden, recharge_pending
+`
+
+type SetItemFlagsParams struct {
+	Pinned       bool       `json:"pinned"`
+	Quest        bool       `json:"quest"`
+	HolderHidden bool       `json:"holder_hidden"`
+	UserID       *uuid.UUID `json:"user_id"`
+	ID           uuid.UUID  `json:"id"`
+	CharacterID  uuid.UUID  `json:"character_id"`
+}
+
+// The DMs' flags on a character's item.
+func (q *Queries) SetItemFlags(ctx context.Context, arg SetItemFlagsParams) (DndCharacterItem, error) {
+	row := q.db.QueryRow(ctx, setItemFlags,
+		arg.Pinned,
+		arg.Quest,
+		arg.HolderHidden,
+		arg.UserID,
+		arg.ID,
+		arg.CharacterID,
+	)
+	var i DndCharacterItem
+	err := row.Scan(
+		&i.ID,
+		&i.CharacterID,
+		&i.ItemID,
+		&i.CustomName,
+		&i.CustomDescription,
+		&i.Quantity,
+		&i.Equipped,
+		&i.Attuned,
+		&i.LevelReceived,
+		&i.Note,
+		&i.GrantedByID,
+		&i.CreatedAt,
+		&i.CreatedBy,
+		&i.UpdatedAt,
+		&i.UpdatedBy,
+		&i.GivenBy,
+		&i.GivenCampaignID,
+		&i.ChargesUsed,
+		&i.Pinned,
+		&i.Quest,
+		&i.HolderHidden,
+		&i.RechargePending,
+	)
+	return i, err
 }
 
 const setLevelHPRoll = `-- name: SetLevelHPRoll :one
@@ -2082,6 +2703,174 @@ func (q *Queries) SpellOptions(ctx context.Context) ([]SpellOptionsRow, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const spellsByNames = `-- name: SpellsByNames :many
+SELECT id, lower(name)::text AS name_key, dnd_version_year, level FROM dnd.spell
+WHERE lower(name) = ANY($1::text[]) AND deleted_at IS NULL
+ORDER BY name_key, dnd_version_year, id
+`
+
+type SpellsByNamesRow struct {
+	ID             uuid.UUID `json:"id"`
+	NameKey        string    `json:"name_key"`
+	DndVersionYear int32     `json:"dnd_version_year"`
+	Level          int32     `json:"level"`
+}
+
+// Live catalog spells by name, any case, for the spells an item's text says it casts; each edition's.
+func (q *Queries) SpellsByNames(ctx context.Context, names []string) ([]SpellsByNamesRow, error) {
+	rows, err := q.db.Query(ctx, spellsByNames, names)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SpellsByNamesRow{}
+	for rows.Next() {
+		var i SpellsByNamesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.NameKey,
+			&i.DndVersionYear,
+			&i.Level,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const stashItem = `-- name: StashItem :one
+SELECT ci.id, ci.campaign_id, ci.item_id, ci.custom_name, ci.custom_description, ci.quantity, ci.note, ci.charges_used, ci.quest, ci.holder_hidden, ci.created_at, ci.created_by, ci.updated_at, ci.updated_by, COALESCE(ci.custom_name, it.name, '')::varchar AS name,
+       COALESCE(ci.custom_description, it.description, '')::varchar AS description
+FROM dnd.campaign_item ci
+LEFT JOIN dnd.item it ON it.id = ci.item_id
+WHERE ci.id = $1 AND ci.campaign_id = $2
+`
+
+type StashItemParams struct {
+	ID         uuid.UUID `json:"id"`
+	CampaignID uuid.UUID `json:"campaign_id"`
+}
+
+type StashItemRow struct {
+	DndCampaignItem DndCampaignItem `json:"dnd_campaign_item"`
+	Name            string          `json:"name"`
+	Description     string          `json:"description"`
+}
+
+func (q *Queries) StashItem(ctx context.Context, arg StashItemParams) (StashItemRow, error) {
+	row := q.db.QueryRow(ctx, stashItem, arg.ID, arg.CampaignID)
+	var i StashItemRow
+	err := row.Scan(
+		&i.DndCampaignItem.ID,
+		&i.DndCampaignItem.CampaignID,
+		&i.DndCampaignItem.ItemID,
+		&i.DndCampaignItem.CustomName,
+		&i.DndCampaignItem.CustomDescription,
+		&i.DndCampaignItem.Quantity,
+		&i.DndCampaignItem.Note,
+		&i.DndCampaignItem.ChargesUsed,
+		&i.DndCampaignItem.Quest,
+		&i.DndCampaignItem.HolderHidden,
+		&i.DndCampaignItem.CreatedAt,
+		&i.DndCampaignItem.CreatedBy,
+		&i.DndCampaignItem.UpdatedAt,
+		&i.DndCampaignItem.UpdatedBy,
+		&i.Name,
+		&i.Description,
+	)
+	return i, err
+}
+
+const stashItems = `-- name: StashItems :many
+SELECT ci.id, ci.campaign_id, ci.item_id, ci.custom_name, ci.custom_description, ci.quantity, ci.note, ci.charges_used, ci.quest, ci.holder_hidden, ci.created_at, ci.created_by, ci.updated_at, ci.updated_by, it.name AS item_name, it.slug AS item_slug, it.category AS item_category,
+       it.subcategory AS item_subcategory, it.rarity AS item_rarity,
+       COALESCE(it.requires_attunement, false)::bool AS requires_attunement,
+       COALESCE(it.description, '')::varchar AS item_description
+FROM dnd.campaign_item ci
+LEFT JOIN dnd.item it ON it.id = ci.item_id
+WHERE ci.campaign_id = $1
+ORDER BY ci.created_at, ci.id
+`
+
+type StashItemsRow struct {
+	DndCampaignItem    DndCampaignItem `json:"dnd_campaign_item"`
+	ItemName           *string         `json:"item_name"`
+	ItemSlug           *string         `json:"item_slug"`
+	ItemCategory       *string         `json:"item_category"`
+	ItemSubcategory    *string         `json:"item_subcategory"`
+	ItemRarity         *string         `json:"item_rarity"`
+	RequiresAttunement bool            `json:"requires_attunement"`
+	ItemDescription    string          `json:"item_description"`
+}
+
+// The stash with each catalog item's tags and its text (for its charges).
+func (q *Queries) StashItems(ctx context.Context, campaignID uuid.UUID) ([]StashItemsRow, error) {
+	rows, err := q.db.Query(ctx, stashItems, campaignID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []StashItemsRow{}
+	for rows.Next() {
+		var i StashItemsRow
+		if err := rows.Scan(
+			&i.DndCampaignItem.ID,
+			&i.DndCampaignItem.CampaignID,
+			&i.DndCampaignItem.ItemID,
+			&i.DndCampaignItem.CustomName,
+			&i.DndCampaignItem.CustomDescription,
+			&i.DndCampaignItem.Quantity,
+			&i.DndCampaignItem.Note,
+			&i.DndCampaignItem.ChargesUsed,
+			&i.DndCampaignItem.Quest,
+			&i.DndCampaignItem.HolderHidden,
+			&i.DndCampaignItem.CreatedAt,
+			&i.DndCampaignItem.CreatedBy,
+			&i.DndCampaignItem.UpdatedAt,
+			&i.DndCampaignItem.UpdatedBy,
+			&i.ItemName,
+			&i.ItemSlug,
+			&i.ItemCategory,
+			&i.ItemSubcategory,
+			&i.ItemRarity,
+			&i.RequiresAttunement,
+			&i.ItemDescription,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const stashMergeTarget = `-- name: StashMergeTarget :one
+SELECT id FROM dnd.campaign_item
+WHERE campaign_id = $1 AND item_id = $2 AND custom_name IS NULL AND custom_description IS NULL
+  AND note IS NULL AND charges_used = 0 AND NOT quest
+ORDER BY created_at, id
+LIMIT 1
+`
+
+type StashMergeTargetParams struct {
+	CampaignID uuid.UUID  `json:"campaign_id"`
+	ItemID     *uuid.UUID `json:"item_id"`
+}
+
+// A plain stack of the same catalog item already in the stash, for a move to land on.
+func (q *Queries) StashMergeTarget(ctx context.Context, arg StashMergeTargetParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, stashMergeTarget, arg.CampaignID, arg.ItemID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const subclassForSheet = `-- name: SubclassForSheet :one
@@ -2329,7 +3118,7 @@ SET custom_name = $1::text, custom_description = $2::text,
     quantity = $3, equipped = $4, attuned = $5, level_received = $6::int,
     note = $7::text, updated_at = now(), updated_by = $8
 WHERE id = $9 AND character_id = $10
-RETURNING id, character_id, item_id, custom_name, custom_description, quantity, equipped, attuned, level_received, note, granted_by_id, created_at, created_by, updated_at, updated_by, given_by, given_campaign_id
+RETURNING id, character_id, item_id, custom_name, custom_description, quantity, equipped, attuned, level_received, note, granted_by_id, created_at, created_by, updated_at, updated_by, given_by, given_campaign_id, charges_used, pinned, quest, holder_hidden, recharge_pending
 `
 
 type UpdateItemParams struct {
@@ -2377,6 +3166,11 @@ func (q *Queries) UpdateItem(ctx context.Context, arg UpdateItemParams) (DndChar
 		&i.UpdatedBy,
 		&i.GivenBy,
 		&i.GivenCampaignID,
+		&i.ChargesUsed,
+		&i.Pinned,
+		&i.Quest,
+		&i.HolderHidden,
+		&i.RechargePending,
 	)
 	return i, err
 }
@@ -2434,6 +3228,61 @@ func (q *Queries) UpdateModifier(ctx context.Context, arg UpdateModifierParams) 
 		&i.UpdatedAt,
 		&i.UpdatedBy,
 		&i.CampaignID,
+	)
+	return i, err
+}
+
+const updateStashItem = `-- name: UpdateStashItem :one
+UPDATE dnd.campaign_item
+SET custom_name = $1::text, custom_description = $2::text,
+    quantity = $3, note = $4::text, charges_used = $5, quest = $6,
+    holder_hidden = $7, updated_at = now(), updated_by = $8
+WHERE id = $9 AND campaign_id = $10
+RETURNING id, campaign_id, item_id, custom_name, custom_description, quantity, note, charges_used, quest, holder_hidden, created_at, created_by, updated_at, updated_by
+`
+
+type UpdateStashItemParams struct {
+	CustomName        *string    `json:"custom_name"`
+	CustomDescription *string    `json:"custom_description"`
+	Quantity          int32      `json:"quantity"`
+	Note              *string    `json:"note"`
+	ChargesUsed       int16      `json:"charges_used"`
+	Quest             bool       `json:"quest"`
+	HolderHidden      bool       `json:"holder_hidden"`
+	UserID            *uuid.UUID `json:"user_id"`
+	ID                uuid.UUID  `json:"id"`
+	CampaignID        uuid.UUID  `json:"campaign_id"`
+}
+
+func (q *Queries) UpdateStashItem(ctx context.Context, arg UpdateStashItemParams) (DndCampaignItem, error) {
+	row := q.db.QueryRow(ctx, updateStashItem,
+		arg.CustomName,
+		arg.CustomDescription,
+		arg.Quantity,
+		arg.Note,
+		arg.ChargesUsed,
+		arg.Quest,
+		arg.HolderHidden,
+		arg.UserID,
+		arg.ID,
+		arg.CampaignID,
+	)
+	var i DndCampaignItem
+	err := row.Scan(
+		&i.ID,
+		&i.CampaignID,
+		&i.ItemID,
+		&i.CustomName,
+		&i.CustomDescription,
+		&i.Quantity,
+		&i.Note,
+		&i.ChargesUsed,
+		&i.Quest,
+		&i.HolderHidden,
+		&i.CreatedAt,
+		&i.CreatedBy,
+		&i.UpdatedAt,
+		&i.UpdatedBy,
 	)
 	return i, err
 }
