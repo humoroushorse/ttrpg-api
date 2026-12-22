@@ -47,6 +47,8 @@ type ItemUseResult struct {
 	Rolls    []int `json:"rolls,omitempty"`
 	// item.undo takes it, once, within the hour
 	UndoID *uuid.UUID `json:"undo_id,omitempty"`
+	// how many it took (one, or the charges spent), for the log
+	spent int
 }
 
 // undoItem is one item of an undo: its whole row before, and when it was changed (nil: used up and deleted).
@@ -136,7 +138,7 @@ func (c *command) useItem(characterID uuid.UUID, key string) ([]Event, error) {
 		}
 		change.quantity--
 		change.remove = change.quantity == 0
-		result.Quantity = change.quantity
+		result.Quantity, result.spent = change.quantity, 1
 	default:
 		return nil, nil
 	}
@@ -146,6 +148,9 @@ func (c *command) useItem(characterID uuid.UUID, key string) ([]Event, error) {
 	}
 	result.UndoID = &undoID
 	c.itemResult = result
+	if err := c.logItemUse(characterID, result); err != nil {
+		return nil, err
+	}
 	return c.itemsChanged(characterID)
 }
 
@@ -171,6 +176,7 @@ func (c *command) spendCharges(text string, used int, result *ItemUseResult) (in
 		return 0, httpx.Conflict("%s has %d of %d charges left", result.Name, left, max)
 	}
 	used += n
+	result.spent = n
 	left, have := max-used, max
 	result.ChargesLeft, result.ChargesMax = &left, &have
 	if rule, ok := LastChargeOf(text); ok && left == 0 {
@@ -276,6 +282,9 @@ func (c *command) undoItems() ([]Event, error) {
 		}
 		if !seen[it.CharacterID] {
 			seen[it.CharacterID] = true
+			if err := c.logItemUndo(it.CharacterID); err != nil {
+				return nil, err
+			}
 			changed, err := c.itemsChanged(it.CharacterID)
 			if err != nil {
 				return nil, err

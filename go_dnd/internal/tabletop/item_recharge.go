@@ -21,6 +21,8 @@ type rechargedItem struct {
 	All      bool   `json:"all,omitempty"`
 	Regained *int   `json:"regained,omitempty"`
 	Rolls    []int  `json:"rolls,omitempty"`
+	// the roll as the log shows it
+	terms dice.Expression
 	// the campaign's players roll their own: item.recharge with theirs, or Roll for me
 	Pending     bool `json:"pending,omitempty"`
 	ChargesLeft int  `json:"charges_left"`
@@ -35,7 +37,7 @@ type itemsRechargedPayload struct {
 
 // rollRecharge rolls a recharge's dice: the player's (rolled, each die in order, when the campaign's players roll
 // their own) or the server's.
-func (c *command) rollRecharge(text string) (int, []int, error) {
+func (c *command) rollRecharge(text string) (int, dice.Expression, error) {
 	expression, err := dice.Parse(text)
 	if err != nil {
 		return 0, nil, err
@@ -69,7 +71,7 @@ func (c *command) rollRecharge(text string) (int, []int, error) {
 		}
 	}
 	terms, total, err := dice.Roll(expression, dice.Normal, die)
-	return max(total, 0), rollsOf(terms), err
+	return max(total, 0), terms, err
 }
 
 func rollsOf(terms dice.Expression) []int {
@@ -114,7 +116,7 @@ func (c *command) rechargeOnClock(passed []clock.Passed) ([]Event, error) {
 		case c.who.Play.Dice == access.DicePlayers:
 			pending, item.Pending = true, true
 		default:
-			total, rolls, err := c.rollRecharge(r.Dice)
+			total, terms, err := c.rollRecharge(r.Dice)
 			var mistake *dice.Error
 			if errors.As(err, &mistake) {
 				continue // dice the reader got wrong: left to the player, by hand
@@ -123,7 +125,7 @@ func (c *command) rechargeOnClock(passed []clock.Passed) ([]Event, error) {
 				return nil, err
 			}
 			back := min(total, used)
-			item.Regained, item.Rolls, used = &back, rolls, used-back
+			item.Regained, item.Rolls, item.terms, used = &back, rollsOf(terms), terms, used-back
 		}
 		item.ChargesLeft = max - used
 		changes = append(changes, itemChange{id: row.ID, characterID: row.CharacterID, quantity: int(row.Quantity),
@@ -149,6 +151,9 @@ func (c *command) rechargeOnClock(passed []clock.Passed) ([]Event, error) {
 			return nil, err
 		}
 		events = append(events, e)
+		if err := c.logRecharges(characterID, byCharacter[characterID]); err != nil {
+			return nil, err
+		}
 	}
 	return events, nil
 }
@@ -179,8 +184,10 @@ func (c *command) rechargeItem() ([]Event, error) {
 	used := min(int(row.ChargesUsed), max)
 	result := &ItemUseResult{CharacterItemID: row.ID, Name: row.Name, Quantity: int(row.Quantity)}
 	back := used
+	var terms dice.Expression
 	if !r.All {
-		total, rolls, err := c.rollRecharge(r.Dice)
+		total, rolled, err := c.rollRecharge(r.Dice)
+		terms = rolled
 		var mistake *dice.Error
 		if errors.As(err, &mistake) {
 			return nil, httpx.Unprocessable("%s's recharge doesn't read (%s): set its charges by hand", row.Name, r.Dice)
@@ -188,7 +195,7 @@ func (c *command) rechargeItem() ([]Event, error) {
 		if err != nil {
 			return nil, err
 		}
-		back, result.Rolls = min(total, used), rolls
+		back, result.Rolls = min(total, used), rollsOf(rolled)
 	}
 	used -= back
 	left := max - used
@@ -198,5 +205,9 @@ func (c *command) rechargeItem() ([]Event, error) {
 		return nil, err
 	}
 	c.itemResult = result
+	if err := c.logRecharges(characterID, []rechargedItem{{CharacterItemID: row.ID, Name: row.Name, Dice: r.Dice,
+		All: r.All, Regained: &back, Rolls: result.Rolls, terms: terms, ChargesLeft: left, ChargesMax: max}}); err != nil {
+		return nil, err
+	}
 	return c.itemsChanged(characterID)
 }

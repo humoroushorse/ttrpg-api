@@ -23,11 +23,11 @@ class User:
         self.opener.open(urllib.request.Request(f'{base}/auth/session/token', data=form, method='POST',
                                                 headers={'Content-Type': 'application/x-www-form-urlencoded'}), timeout=20)
 
-    def call(self, method, path, body=None):
-        """(status, parsed body)"""
+    def call(self, method, path, body=None, headers=None):
+        """(status, parsed body); headers: more request headers (Op-Id)"""
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(f'{self.base}{path}', data=data, method=method,
-                                     headers={'Content-Type': 'application/json'} if data else {})
+                                     headers={**({'Content-Type': 'application/json'} if data else {}), **(headers or {})})
         try:
             with self.opener.open(req, timeout=20) as res:
                 return res.status, json.loads(res.read() or b'null')
@@ -138,8 +138,8 @@ def expect(label, got, want):
     print(f'  {"ok  " if ok else "FAIL"} {label}: {got}{"" if ok else f" (want {want})"}')
 
 
-def status(user, method, path, want, label, body=None):
-    code, out = user.call(method, path, body)
+def status(user, method, path, want, label, body=None, headers=None):
+    code, out = user.call(method, path, body, headers)
     expect(f'{user.name} {label}', code, want)
     if code != want and isinstance(out, dict):
         print(f'        {out.get("detail")}')

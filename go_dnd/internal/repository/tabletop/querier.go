@@ -23,8 +23,6 @@ type Querier interface {
 	AddActiveSpell(ctx context.Context, arg AddActiveSpellParams) (uuid.UUID, error)
 	AddArea(ctx context.Context, arg AddAreaParams) (DndVttSceneArea, error)
 	AddCombatant(ctx context.Context, arg AddCombatantParams) (DndVttCombatant, error)
-	// A dice panel roll, with who rolled it.
-	AddDiceRoll(ctx context.Context, arg AddDiceRollParams) (AddDiceRollRow, error)
 	AddItemUndo(ctx context.Context, arg AddItemUndoParams) (uuid.UUID, error)
 	// Last in the list.
 	AddSavedMarker(ctx context.Context, arg AddSavedMarkerParams) (DndVttSavedMarker, error)
@@ -126,8 +124,6 @@ type Querier interface {
 	DeleteBrokenLinks(ctx context.Context) (int64, error)
 	// Its combatants and who knew them go with it (foreign keys).
 	DeleteEncounter(ctx context.Context, arg DeleteEncounterParams) error
-	// The table's rolls the viewer may see, newest first: everyone's, their own, and to the DMs when they're one.
-	DiceRolls(ctx context.Context, arg DiceRollsParams) ([]DiceRollsRow, error)
 	// Drops the months past the log's retention; returns their names.
 	DropEventPartitions(ctx context.Context, keepDays int32) ([]string, error)
 	// The tabletop (schema dnd_vtt): scenes, tokens, who's on which scene, and the campaign's event log.
@@ -326,8 +322,6 @@ type Querier interface {
 	// A trashed scene and the scenes under it that were trashed with it (the same deleted_at): what a
 	// restore brings back. One trashed earlier on its own stays in the trash.
 	TrashedTogether(ctx context.Context, arg TrashedTogetherParams) ([]uuid.UUID, error)
-	// The table keeps its newest rolls; the rest go.
-	TrimDiceRolls(ctx context.Context, arg TrimDiceRollsParams) error
 	// Whether this transaction got the job's lock (released when it ends): every pod runs the daily jobs,
 	// and one does the work.
 	TryJobLock(ctx context.Context, key int64) (bool, error)

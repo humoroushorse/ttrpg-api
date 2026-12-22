@@ -141,9 +141,13 @@ func (c *command) moveWorldClock(before ClockView, day, minute int, exact bool) 
 	if passed == nil {
 		passed = []clock.Passed{}
 	}
+	to := clockView(c.who.Play, day, minute, exact)
 	e, err := appendEvent(c.ctx, c.q, c.scene.CampaignID, c.userID, c.commandID, draft{typ: ClockChanged,
-		audience: AudienceAll, payload: clockChangedPayload{Clock: clockView(c.who.Play, day, minute, exact), Passed: passed}})
+		audience: AudienceAll, payload: clockChangedPayload{Clock: to, Passed: passed}})
 	if err != nil {
+		return nil, err
+	}
+	if err := c.logClock(to); err != nil {
 		return nil, err
 	}
 	recharged, err := c.rechargeOnClock(passed)

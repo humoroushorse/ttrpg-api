@@ -1,6 +1,6 @@
 """SQLAlchemy Tables: campaigns, which characters are in them (CHARACTER_PLAN.md section 4), the party's stash, the
-campaign's change log, and the game in progress: each character's state in play and the spells it has going
-(docs/vtt/lld-dnd.md, "Group inventory").
+campaign's change log, its log of chat and play, and the game in progress: each character's state in play and the
+spells it has going (docs/vtt/lld-dnd.md, "Group inventory", "Campaign log").
 
 The table's own state (scenes, tokens, the fight, where a cast's area goes) is go_dnd's, in schema dnd_vtt.
 """
@@ -17,6 +17,7 @@ from sqlalchemy import (
     Index,
     SmallInteger,
     UniqueConstraint,
+    Uuid,
     func,
     text,
 )
@@ -59,6 +60,7 @@ class CampaignMember(MixinBookeeping, DndSchemaBase):
     __tablename__ = "campaign_member"
     __table_args__ = (
         CheckConstraint("role IN ('dm', 'player')", name="role"),
+        CheckConstraint("roll_share IN ('everyone', 'dms', 'self')", name="roll_share"),
         Index("ix_dnd_campaign_member_user_id", "user_id"),
         {"schema": "dnd"},
     )
@@ -66,6 +68,8 @@ class CampaignMember(MixinBookeeping, DndSchemaBase):
     campaign_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("dnd.campaign.id", ondelete="CASCADE"), primary_key=True)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey(USER_ID_FK, ondelete="CASCADE"), primary_key=True)
     role: Mapped[str] = mapped_column(server_default="player", nullable=False)
+    # who their rolls go to, at the table and in the log: everyone, them and the DMs (dms), or only them (self)
+    roll_share: Mapped[str] = mapped_column(server_default="everyone", nullable=False)
 
 
 class CampaignInvite(MixinBookeeping, DndSchemaBase):
@@ -291,3 +295,60 @@ class CampaignClock(MixinBookeeping, DndSchemaBase):
     minute: Mapped[int] = mapped_column(SmallInteger, server_default="420", nullable=False)
     # false: only the part of the day is known, and rests don't move it
     exact: Mapped[bool] = mapped_column(server_default="false", nullable=False)
+
+
+class CampaignLog(MixinBookeeping, DndSchemaBase):
+    """The campaign's log: chat, whispers and what happens in play, each entry to its audience.
+
+    Kinds: rolls, spells, items, rests and the clock besides chat. An entry made in a fight carries its encounter (a
+    dnd_vtt row, so no foreign key) and goes when the fight ends. go_dnd's daily job trims private entries and old ones.
+    """
+
+    __tablename__ = "campaign_log"
+    __table_args__ = (
+        CheckConstraint("kind IN ('chat', 'rolls', 'spells', 'items', 'rest_time', 'combat')", name="kind"),
+        CheckConstraint("audience IN ('all', 'dms', 'self', 'self_dms', 'users')", name="audience"),
+        CheckConstraint("(audience = 'users') = (cardinality(recipients) > 0)", name="recipients"),
+        CheckConstraint("char_length(speaker) BETWEEN 1 AND 200", name="speaker"),
+        CheckConstraint("char_length(body) <= 2000", name="body"),
+        CheckConstraint("jsonb_typeof(payload) = 'object'", name="payload"),
+        # a page of the log, newest first (ids are uuidv7, so in time order)
+        Index("ix_dnd_campaign_log_campaign_id_id", "campaign_id", "id"),
+        # a fight's entries, deleted when it ends
+        Index("ix_dnd_campaign_log_encounter_id", "encounter_id", postgresql_where=text("encounter_id IS NOT NULL")),
+        # the daily trims: old entries, and private ones sooner
+        Index("ix_dnd_campaign_log_created_at", "created_at"),
+        Index(
+            "ix_dnd_campaign_log_private_created_at",
+            "created_at",
+            postgresql_where=text("audience IN ('self', 'self_dms', 'users')"),
+        ),
+        # how much someone wrote in the last seconds (the rate limit)
+        Index("ix_dnd_campaign_log_created_by_created_at", "created_by", "created_at"),
+        {"schema": "dnd"},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=text("uuidv7()"))
+    campaign_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("dnd.campaign.id", ondelete="CASCADE"), nullable=False)
+    # chat, rolls, spells (and abilities), items, rest_time (rests and the clock), combat (a fight's summary): the
+    # log's filters
+    kind: Mapped[str] = mapped_column(nullable=False)
+    encounter_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    # all, dms, self (whoever made it), self_dms, users (a whisper: whoever made it and the recipients)
+    audience: Mapped[str] = mapped_column(server_default="all", nullable=False)
+    recipients: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(Uuid), server_default=text("'{}'::uuid[]"), nullable=False
+    )
+    # the character it's about or spoken as
+    character_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("dnd.character.id", ondelete="SET NULL"), nullable=True
+    )
+    # the name it shows under, as it was when written
+    speaker: Mapped[str] = mapped_column(nullable=False)
+    # a message's text, or what happened: "cast Fireball at 3rd level"
+    body: Mapped[str] = mapped_column(server_default="", nullable=False)
+    # the details a kind shows (a roll's dice and total, a spell's level), by kind
+    payload: Mapped[dict[str, Any]] = mapped_column(server_default=EMPTY_JSON_OBJECT, nullable=False)
+    edited_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # the client's operation id: a message sent again is written once
+    op_id: Mapped[uuid.UUID | None] = mapped_column(unique=True, nullable=True)

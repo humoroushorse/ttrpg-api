@@ -30,6 +30,212 @@ tags:
 security:
 - BearerAuth: []
 paths:
+  /api/v1/campaigns/{entity_id}/log:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    get:
+      tags:
+      - Campaigns
+      operationId: listCampaignLog
+      summary: A page of the campaign's log, newest first, as the caller may see it (the campaign's members)
+      description: 'Chat, whispers, rolls, spells and abilities, items, rests and the clock. Each entry reaches
+        its audience only: everyone, the DMs, whoever wrote it (with the DMs, or alone), or a whisper''s sender
+        and recipients. New entries come on the campaign''s stream and the table''s (log.added, log.updated, log.removed,
+        log.cleared).'
+      parameters:
+      - name: before
+        in: query
+        description: Entries older than this one (scrolling up).
+        schema:
+          type: string
+          format: uuid
+      - name: after
+        in: query
+        description: 'Entries newer than this one (what came while a stream was away). With more, there was a gap:
+          read the first page again.'
+        schema:
+          type: string
+          format: uuid
+      - name: kinds
+        in: query
+        description: Only these kinds, separated by commas (chat, rolls, spells, items, rest_time, combat). Default
+          every kind.
+        schema:
+          type: string
+      - name: campaign_only
+        in: query
+        description: Leave out the entries of the fight going on.
+        schema:
+          type: boolean
+          default: false
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          default: 50
+          minimum: 1
+          maximum: 100
+      responses:
+        '200':
+          description: The page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignLogPage'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+      - Campaigns
+      operationId: writeCampaignLog
+      summary: Send a message to the log, or a whisper to some of the campaign's members (the campaign's members)
+      description: Sent by the signed-in user. character_id speaks as one of their own live characters in the campaign;
+        left out, a player with exactly one there speaks as it, and anyone else under their own name. Ten messages
+        and dice rolls per 10 seconds per person; past that, a 429.
+      parameters:
+      - $ref: '#/components/parameters/OpId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CampaignLogMessage'
+      responses:
+        '200':
+          description: The entry (the one already written, for an Op-Id sent again)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignLogEntry'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /api/v1/campaigns/{entity_id}/log/{entry_id}:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    - $ref: '#/components/parameters/LogEntryId'
+    patch:
+      tags:
+      - Campaigns
+      operationId: editCampaignLogEntry
+      summary: Change a message's text (its sender only); it shows as edited, and no history is kept
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CampaignLogEdit'
+      responses:
+        '200':
+          description: The entry after it
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignLogEntry'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+      - Campaigns
+      operationId: deleteCampaignLogEntry
+      summary: Delete a message (its sender, or a DM who can see it); nothing of it is kept
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /api/v1/campaigns/{entity_id}/log/clear:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    post:
+      tags:
+      - Campaigns
+      operationId: clearCampaignLog
+      summary: Delete entries from the log (the campaign's DMs), whispers they can't see included
+      description: An empty body clears everything; kinds, campaign_only and older_than_days narrow it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CampaignLogClear'
+      responses:
+        '200':
+          description: How many entries went
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignLogCleared'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /api/v1/campaigns/{entity_id}/log/settings:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    get:
+      tags:
+      - Campaigns
+      operationId: readCampaignLogSettings
+      summary: The caller's own log settings in the campaign (the campaign's members)
+      responses:
+        '200':
+          description: The settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignLogSettings'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+    put:
+      tags:
+      - Campaigns
+      operationId: updateCampaignLogSettings
+      summary: Change the caller's own log settings in the campaign (the campaign's members)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CampaignLogSettings'
+      responses:
+        '200':
+          description: The settings after it
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignLogSettings'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
   /api/v1/campaigns/query:
     get:
       tags:
@@ -4002,9 +4208,10 @@ paths:
       - Campaigns
       operationId: streamCampaignEvents
       summary: The campaign's own events as server-sent events (the campaign's members); the table's are elsewhere
-      description: 'inventory.changed for now (CampaignEvent). No history: read what you show when the stream opens,
-        and again on each event. A comment line comes every 25 seconds, and the stream ends after about 30 minutes
-        for the browser to reconnect.'
+      description: 'inventory.changed, and the campaign log''s log.added, log.updated, log.removed and log.cleared,
+        each log entry to its audience only (CampaignEvent). No history: read what you show when the stream opens,
+        and again on each event (the log: entries after the newest you have). A comment line comes every 25 seconds,
+        and the stream ends after about 30 minutes for the browser to reconnect.'
       responses:
         '200':
           description: The stream
@@ -5524,6 +5731,171 @@ components:
         entities:
           type: array
           items: {}
+    CampaignLogEntry:
+      type: object
+      required:
+      - id
+      - campaign_id
+      - kind
+      - encounter_id
+      - audience
+      - recipients
+      - character_id
+      - user_id
+      - speaker
+      - body
+      - payload
+      - edited_at
+      - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        campaign_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+          - chat
+          - rolls
+          - spells
+          - items
+          - rest_time
+          - combat
+        encounter_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: Set while the entry belongs to a fight; the fight's entries go when it ends.
+        audience:
+          type: string
+          enum:
+          - all
+          - dms
+          - self
+          - self_dms
+          - users
+          description: 'Who sees it: everyone, the DMs, whoever wrote it, them and the DMs, or (users) a whisper''s
+            sender and recipients.'
+        recipients:
+          type: array
+          description: A whisper's recipients (user ids); empty otherwise.
+          items:
+            type: string
+            format: uuid
+        character_id:
+          type: string
+          format: uuid
+          nullable: true
+        user_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: Who wrote it; null once their account is gone.
+        speaker:
+          type: string
+          description: The name it shows under, as it was when written.
+        body:
+          type: string
+        payload:
+          type: object
+          additionalProperties: true
+          description: What its kind shows besides the text (a roll's dice and total, a spell's level).
+        edited_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+    CampaignLogPage:
+      type: object
+      required:
+      - entries
+      - more
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/CampaignLogEntry'
+        more:
+          type: boolean
+          description: There are more entries past this page.
+    CampaignLogMessage:
+      type: object
+      required:
+      - body
+      additionalProperties: false
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        recipients:
+          type: array
+          description: A whisper's recipients, members of the campaign besides the sender. Leave it off for everyone.
+          items:
+            type: string
+            format: uuid
+        character_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: Speak as this character, one the sender owns in the campaign. Null or left out, the default.
+    CampaignLogEdit:
+      type: object
+      required:
+      - body
+      additionalProperties: false
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 2000
+    CampaignLogClear:
+      type: object
+      additionalProperties: false
+      properties:
+        kinds:
+          type: array
+          description: Only these kinds. Default every kind.
+          items:
+            type: string
+            enum:
+            - chat
+            - rolls
+            - spells
+            - items
+            - rest_time
+            - combat
+        campaign_only:
+          type: boolean
+          description: Leave the fight going on alone.
+        older_than_days:
+          type: integer
+          minimum: 1
+          description: Only entries older than this many days.
+    CampaignLogCleared:
+      type: object
+      required:
+      - removed
+      properties:
+        removed:
+          type: integer
+    CampaignLogSettings:
+      type: object
+      required:
+      - roll_share
+      additionalProperties: false
+      properties:
+        roll_share:
+          type: string
+          enum:
+          - everyone
+          - dms
+          - self
+          description: Who the caller's rolls go to (dice panel and game rolls); dms is them and the DMs.
     CampaignRules:
       type: object
       description: 'The character-building rule set (CHARACTER_PLAN.md section 3). Writes fill in every field left
@@ -8550,6 +8922,10 @@ components:
           type: string
           enum:
           - inventory.changed
+          - log.added
+          - log.updated
+          - log.removed
+          - log.cleared
         campaign_id:
           type: string
           format: uuid
@@ -8585,6 +8961,12 @@ components:
           format: date-time
         trace_id:
           type: string
+        entry:
+          $ref: '#/components/schemas/CampaignLogEntry'
+        entry_id:
+          type: string
+          format: uuid
+          description: 'log.removed: the entry that went.'
     SourceFields:
       type: object
       description: Every field a client writes. Unknown keys are a 422.
@@ -9719,11 +10101,6 @@ components:
           description: The scene's shared measures the caller may see, one a user.
           items:
             $ref: '#/components/schemas/VttSharedMeasure'
-        dice_rolls:
-          type: array
-          description: The table's last dice panel rolls the caller may see, newest first.
-          items:
-            $ref: '#/components/schemas/VttDiceRoll'
         play:
           $ref: '#/components/schemas/CampaignPlaySettings'
         clock:
@@ -10033,55 +10410,9 @@ components:
         part:
           type: string
           description: The part of the day it's in, by the campaign's names.
-    VttDiceRoll:
-      type: object
-      required:
-      - id
-      - user_id
-      - name
-      - expression
-      - mode
-      - terms
-      - total
-      - audience
-      - created_at
-      properties:
-        id:
-          type: string
-          format: uuid
-        user_id:
-          type: string
-          format: uuid
-        name:
-          type: string
-          description: Who rolled it.
-        expression:
-          type: string
-          description: 'As rolled, tidied: "1d8 + 3d10 + 4".'
-        mode:
-          type: string
-          enum:
-          - normal
-          - advantage
-          - disadvantage
-        terms:
-          type: array
-          description: Each term in order, its dice with what each rolled, or a number.
-          items:
-            $ref: '#/components/schemas/VttDiceTerm'
-        total:
-          type: integer
-        audience:
-          type: string
-          enum:
-          - everyone
-          - dms
-          - self
-        created_at:
-          type: string
-          format: date-time
     VttDiceTerm:
       type: object
+      description: A term of a roll, as a dice panel roll's log entry carries it (payload.terms).
       required:
       - sign
       properties:
@@ -11066,18 +11397,18 @@ components:
         DMs, who allow it with token.move and its request_id or refuse it with move.refuse (request_id, user_id,
         token_id). A DM''s own move past it is made, with warnings in the answer. move.undo: the caller''s last
         move goes back with the movement it spent (this turn''s in a fight, the last 15 minutes'' outside one).
-        dice.roll (expression, mode, audience): the dice panel''s roll, outside the game''s own rolls; it needs
-        no scene_id and works behind the curtain. initiative.roll''s rolled: the d20s a player rolled at the table,
-        when the campaign''s play.dice is players (one, or two with advantage or disadvantage); left out, the server
-        rolls. The campaign''s clock (DMs; no scene_id): clock.set (day, minute, exact: what''s left out stays),
-        clock.next (on to the start of the next part of the day). A DM''s rest moves an exact clock on 1 hour (short)
-        or 8 (long). Passing an item''s recharge time recharges it (items.recharged), or with play.dice players
-        leaves it waiting. Items: action.take with action item uses one up (a potion, a scroll) or spends item_charges
-        (default 1); spending the last rolls a d20 (last_charge_roll: the player''s, with play.dice players). spell.cast
-        with item_id casts from it, spending item_charges instead of a slot (slot none, under cast_without_slot).
-        item.undo (undo_id: the answer''s item.undo_id, or items.recharged''s; the one who did it or a DM, once,
-        within the hour, unless the item changed since). item.recharge (character_id, character_item_id, rolled:
-        each die): a waiting recharge rolled.'
+        dice.roll (expression, mode, audience): the dice panel''s roll, outside the game''s own rolls, as a Rolls
+        entry in the campaign log (payload source dice); it needs no scene_id and works behind the curtain. initiative.roll''s
+        rolled: the d20s a player rolled at the table, when the campaign''s play.dice is players (one, or two with
+        advantage or disadvantage); left out, the server rolls. The campaign''s clock (DMs; no scene_id): clock.set
+        (day, minute, exact: what''s left out stays), clock.next (on to the start of the next part of the day).
+        A DM''s rest moves an exact clock on 1 hour (short) or 8 (long). Passing an item''s recharge time recharges
+        it (items.recharged), or with play.dice players leaves it waiting. Items: action.take with action item uses
+        one up (a potion, a scroll) or spends item_charges (default 1); spending the last rolls a d20 (last_charge_roll:
+        the player''s, with play.dice players). spell.cast with item_id casts from it, spending item_charges instead
+        of a slot (slot none, under cast_without_slot). item.undo (undo_id: the answer''s item.undo_id, or items.recharged''s;
+        the one who did it or a DM, once, within the hour, unless the item changed since). item.recharge (character_id,
+        character_item_id, rolled: each die): a waiting recharge rolled.'
       properties:
         type:
           type: string
@@ -11765,13 +12096,15 @@ components:
         {character_id, spell_name, level, slot}): to whoever sees its caster in full, wherever they are, move.requested
         (DMs; payload {request_id, token_id, x, y, path, feet, left, user_id}), move.refused (the player who asked
         and the DMs; payload {request_id, user_id, token_id}); token.moved carries request_id when it allows one,
-        dice.rolled (payload VttDiceRoll, to its audience), clock.changed (payload {clock: VttClock, passed: [{kind:
-        dawn, dusk or midnight, day}]}: what it went past, each once), items.changed (payload {character_id}: read
-        its items again) and items.recharged (payload {character_id, items: [{character_item_id, name, dice, all,
-        regained, rolls, pending, charges_left, charges_max}], undo_id}): to the character''s editors and the DMs,
-        play.updated (payload {play: CampaignPlaySettings}: the campaign''s play settings changed), campaign.deleted;
-        ping, measure.dragged (payload VttSharedMeasure, to its audience) and combatant.down (DMs: a marker in the
-        fight at 0 hit points, payload {combatant_id, token_id}), live with no seq.'
+        the campaign log''s log.added, log.updated, log.removed and log.cleared (data CampaignEvent, each entry
+        to its audience, with no id: they''re not table events; dice panel rolls are among them), clock.changed
+        (payload {clock: VttClock, passed: [{kind: dawn, dusk or midnight, day}]}: what it went past, each once),
+        items.changed (payload {character_id}: read its items again) and items.recharged (payload {character_id,
+        items: [{character_item_id, name, dice, all, regained, rolls, pending, charges_left, charges_max}], undo_id}):
+        to the character''s editors and the DMs, play.updated (payload {play: CampaignPlaySettings}: the campaign''s
+        play settings changed), campaign.deleted; ping, measure.dragged (payload VttSharedMeasure, to its audience)
+        and combatant.down (DMs: a marker in the fight at 0 hit points, payload {combatant_id, token_id}), live
+        with no seq.'
       required:
       - type
       - payload
@@ -11885,6 +12218,13 @@ components:
         type: integer
     EntityId:
       name: entity_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    LogEntryId:
+      name: entry_id
       in: path
       required: true
       schema:

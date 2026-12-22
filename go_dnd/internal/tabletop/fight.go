@@ -293,7 +293,7 @@ func (c *command) rollWith(f *fight, cb *db.DndVttCombatant, tok TokenRecord, mo
 	}
 	total := min(max(d20+bonus, -100), 100)
 	cb.Roll, cb.Initiative, cb.InitiativeBonus = &d20, &total, bonus
-	return nil
+	return c.logInitiative(f, cb, tok, mode)
 }
 
 func (c *command) encounterEvent(typ string, payload any) (Event, error) {

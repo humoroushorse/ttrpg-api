@@ -1,0 +1,218 @@
+[
+  {
+    "source_id": "arcana_unleashed",
+    "name": "Arcana Unleashed",
+    "name_short": "AU",
+    "publish_year": 2026,
+    "dnd_version": "5e",
+    "dnd_version_year": 2024,
+    "marks": []
+  },
+  {
+    "source_id": "arcana_unleashed_deadfall",
+    "name": "Arcana Unleashed - Deadfall",
+    "name_short": "AU-D",
+    "publish_year": null,
+    "dnd_version": "5e",
+    "dnd_version_year": 2024,
+    "marks": []
+  },
+  {
+    "source_id": "astarion_s_book_of_hungers",
+    "name": "Astarion's Book of Hungers",
+    "name_short": "ABoH",
+    "publish_year": null,
+    "dnd_version": "5e",
+    "dnd_version_year": 2024,
+    "marks": []
+  },
+  {
+    "source_id": "dmg_2024",
+    "name": "Dungeon Master's Guide",
+    "name_short": "DMG",
+    "publish_year": 2024,
+    "dnd_version": "5e",
+    "dnd_version_year": 2024,
+    "marks": []
+  },
+  {
+    "source_id": "dndbeyond_drops_aug_2026",
+    "name": "D&D Beyond Drops - August 2026",
+    "name_short": "DDBD-Aug26",
+    "publish_year": 2026,
+    "dnd_version": "5e",
+    "dnd_version_year": 2024,
+    "marks": []
+  },
+  {
+    "source_id": "dndbeyond_drops_jul_2026",
+    "name": "D&D Beyond Drops - July 2026",
+    "name_short": "DDBD-Jul26",
+    "publish_year": 2026,
+    "dnd_version": "5e",
+    "dnd_version_year": 2024,
+    "marks": []
+  },
+  {
+    "source_id": "dndbeyond_drops_jun_2026",
+    "name": "D&D Beyond Drops - June 2026",
+    "name_short": "DDBD-Jun26",
+    "publish_year": 2026,
+    "dnd_version": "5e",
+    "dnd_version_year": 2024,
+    "marks": []
+  },
+  {
+    "source_id": "dndbeyond_drops_may_2026",
+    "name": "D&D Beyond Drops - May 2026",
+    "name_short": "DDBD-May26",
+    "publish_year": 2026,
+    "dnd_version": "5e",
+    "dnd_version_year": 2024,
+    "marks": []
+  },
+  {
+    "source_id": "dndbeyond_drops_nov_2026",
+    "name": "D&D Beyond Drops - November 2026",
+    "name_short": "DDBD-Nov26",
+    "publish_year": 2026,
+    "dnd_version": "5e",
+    "dnd_version_year": 2024,
+    "marks": []
+  },
+  {
+    "source_id": "dndbeyond_drops_oct_2026",
+    "name": "D&D Beyond Drops - October 2026",
+    "name_short": "DDBD-Oct26",
+    "publish_year": 2026,
+    "dnd_version": "5e",
+    "dnd_version_year": 2024,
+    "marks": []
+  },
+  {
+    "source_id": "dndbeyond_drops_sep_2026",
+    "name": "D&D Beyond Drops - September 2026",
+    "name_short": "DDBD-Sep26",
+    "publish_year": 2026,
+    "dnd_version": "5e",
+    "dnd_version_year": 2024,
+    "marks": []
+  },
+  {
+    "source_id": "eberron_fota",
+    "name": "Eberron: Forge of the Artificer",
+    "name_short": "E:FotA",
+    "publish_year": 2025,
+    "dnd_version": "5e",
+    "dnd_version_year": 2024,
+    "marks": []
+  },
+  {
+    "source_id": "fr_aif_2024",
+    "name": "Forgotten Realms: Adventures in Faerun",
+    "name_short": "FR:AiF",
+    "publish_year": 2025,
+    "dnd_version": "5e",
+    "dnd_version_year": 2024,
+    "marks": []
+  },
+  {
+    "source_id": "fr_hof_2024",
+    "name": "Forgotten Realms: Heroes of Faerun",
+    "name_short": "FR:HoF",
+    "publish_year": 2025,
+    "dnd_version": "5e",
+    "dnd_version_year": 2024,
+    "marks": []
+  },
+  {
+    "source_id": "lorwyn_first_light",
+    "name": "Lorwyn - First Light",
+    "name_short": "L-FL",
+    "publish_year": null,
+    "dnd_version": "5e",
+    "dnd_version_year": 2024,
+    "marks": []
+  },
+  {
+    "source_id": "mm_2024",
+    "name": "Monster Manual",
+    "name_short": "MM",
+    "publish_year": 2025,
+    "dnd_version": "5e",
+    "dnd_version_year": 2024,
+    "marks": []
+  },
+  {
+    "source_id": "netheril_s_fall",
+    "name": "Netheril's Fall",
+    "name_short": "NF",
+    "publish_year": null,
+    "dnd_version": "5e",
+    "dnd_version_year": 2024,
+    "marks": []
+  },
+  {
+    "source_id": "phb_2024",
+    "name": "Player's Handbook",
+    "name_short": "PHB",
+    "publish_year": 2024,
+    "dnd_version": "5e",
+    "dnd_version_year": 2024,
+    "marks": []
+  },
+  {
+    "source_id": "project_lamordia",
+    "name": "Project Lamordia",
+    "name_short": "PL",
+    "publish_year": null,
+    "dnd_version": "5e",
+    "dnd_version_year": 2024,
+    "marks": []
+  },
+  {
+    "source_id": "ravenloft_the_horrors_within",
+    "name": "Ravenloft - The Horrors Within",
+    "name_short": "R-THW",
+    "publish_year": null,
+    "dnd_version": "5e",
+    "dnd_version_year": 2024,
+    "marks": []
+  },
+  {
+    "source_id": "uni_and_the_hunt_for_the_lost_horn",
+    "name": "Uni and the Hunt for the Lost Horn",
+    "name_short": "UatHftLH",
+    "publish_year": null,
+    "dnd_version": "5e",
+    "dnd_version_year": 2024,
+    "marks": []
+  },
+  {
+    "source_id": "welcome_to_the_hellfire_club",
+    "name": "Welcome to the Hellfire Club",
+    "name_short": "WttHC",
+    "publish_year": null,
+    "dnd_version": "5e",
+    "dnd_version_year": 2024,
+    "marks": []
+  },
+  {
+    "source_id": "world_of_warcraft",
+    "name": "World of Warcraft",
+    "name_short": "WoW",
+    "publish_year": null,
+    "dnd_version": "5e",
+    "dnd_version_year": 2024,
+    "marks": []
+  },
+  {
+    "source_id": "world_of_warcraft_icecrown_citadel",
+    "name": "World of Warcraft - Icecrown Citadel",
+    "name_short": "WoW-ICC",
+    "publish_year": null,
+    "dnd_version": "5e",
+    "dnd_version_year": 2024,
+    "marks": []
+  }
+]

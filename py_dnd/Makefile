@@ -81,35 +81,40 @@ vtt-models-check: ## Fail if the schema copy or the generated VTT models are out
 ################################################################################
 .PHONY: alembic-upgrade-testing test-unit test-unit-html test-integration test-integration-html
 
-TEST_PATH=app/dnd/tests
+TEST_PATH=tests
 COVERAGE_PATH=htmlcov/py_dnd
 INTEGRATION_TEST_PATH=${TEST_PATH}/integration
 INTEGRATION_COVERAGE_PATH=${COVERAGE_PATH}/integration
 UNIT_TEST_PATH=${TEST_PATH}/unit
 UNIT_COVERAGE_PATH=${COVERAGE_PATH}/unit
+# SEED=<n> repeats a run's random picks (every run prints its seed); SKIP_D20=1 skips the d20
+SEED ?=
+SKIP_D20 ?=
+PYTEST_FLAGS=--seed="${SEED}" --skip-d20="${SKIP_D20}" -v --cov=py_dnd ${PYTEST_EXTRA}
+# the testing container's database, as the app and Alembic read it
+TEST_DB_URI=postgresql+asyncpg://postgres:admin@localhost:${CONTAINER_POSTGRES_TEST_PORT}/${POSTGRES_DATABASE_NAME}
 
-# passing in override variable `db_override` to be read in `migrations/env.py`
+# Alembic reads its database from POSTGRES_MASTER_URI (migrations/env.py)
 alembic-upgrade-testing:
-	pwd
-	poetry run alembic -x db_override=${CONTAINER_POSTGRES_TEST_CONN} upgrade head
+	POSTGRES_MASTER_URI="${TEST_DB_URI}" poetry run alembic upgrade head
 
 test-unit:
-	poetry run pytest ${UNIT_TEST_PATH} -v --cov=app
+	poetry run pytest ${UNIT_TEST_PATH} ${PYTEST_FLAGS}
 
 test-unit-html:
-	poetry run pytest ${UNIT_TEST_PATH} -v --cov=app --cov-report=html:${UNIT_COVERAGE_PATH} && open ${UNIT_COVERAGE_PATH}/index.html
+	poetry run pytest ${UNIT_TEST_PATH} ${PYTEST_FLAGS} --cov-report=html:${UNIT_COVERAGE_PATH} && open ${UNIT_COVERAGE_PATH}/index.html
 
-# For integration: create clean database and then run integration tests
+# For integration: the testing container (port 5433), migrated, then the tests (tests/integration/conftest.py points
+# the app at it), then the container goes whether they passed or not; make fails when they did
 test-integration:
 	make postgres-up-testing
-	sleep 2
+	until ${CONTAINER_RUNNER} exec ${POSTGRES_CONTAINER_NAME_TESTING} pg_isready -h 127.0.0.1 -U postgres -q; do sleep 1; done
 	make alembic-upgrade-testing
-	# run the tests and even if they fail, destroy the container
-	poetry run pytest ${INTEGRATION_TEST_PATH} --seed="${SEED}" --skip-d20="${SKIP_D20}" --maxfail=1 -v --cov=app || echo "continuing even if error"
-	make postgres-down-testing
+	status=0; POSTGRES_TEST_URI="${TEST_DB_URI}" poetry run pytest ${INTEGRATION_TEST_PATH} ${PYTEST_FLAGS} --maxfail=1 \
+		|| status=$$?; make postgres-down-testing; exit $$status
 
 test-integration-html:
-	poetry run pytest ${INTEGRATION_TEST_PATH} -v --cov=app --cov-report=html:${INTEGRATION_COVERAGE_PATH} && open ${INTEGRATION_COVERAGE_PATH}/index.html
+	make test-integration PYTEST_EXTRA="--cov-report=html:${INTEGRATION_COVERAGE_PATH}" && open ${INTEGRATION_COVERAGE_PATH}/index.html
 
 ################################################################################
 # Utility

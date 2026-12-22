@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/humoroushorse/go_dnd/internal/campaignfeed"
+	"github.com/humoroushorse/go_dnd/internal/campaignlog"
 	"github.com/humoroushorse/go_dnd/internal/httpx"
 	"github.com/humoroushorse/go_dnd/internal/middleware"
 	db "github.com/humoroushorse/go_dnd/internal/repository/characters"
@@ -90,6 +91,10 @@ func (h *CharacterRoutes) inventoryWrite(w http.ResponseWriter, r *http.Request,
 		if err := logInventoryChange(ctx, q, p, opID, c); err != nil {
 			return CampaignInventory{}, err
 		}
+		entry, logged, err := inventoryLogEntry(ctx, tx, p, c)
+		if err != nil {
+			return CampaignInventory{}, err
+		}
 		inventory, err := loadInventory(ctx, q, p)
 		if err != nil {
 			return CampaignInventory{}, err
@@ -100,6 +105,9 @@ func (h *CharacterRoutes) inventoryWrite(w http.ResponseWriter, r *http.Request,
 		h.feed.Publish(ctx, campaignfeed.Event{Type: campaignfeed.InventoryChanged, CampaignID: campaignID,
 			Kind: c.kind, CharacterIDs: c.characterIDs, Message: c.message, By: userID, OpID: opID, At: time.Now().UTC(),
 			TraceID: middleware.GetTraceIDFromContext(ctx)})
+		if logged {
+			campaignlog.NewPublisher(h.feed).Added(ctx, entry)
+		}
 		return inventory, nil
 	}()
 	if err != nil {
@@ -107,6 +115,22 @@ func (h *CharacterRoutes) inventoryWrite(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+// inventoryLogEntry is the change as a campaign log entry, to everyone; none when its message is kept from players (a
+// quest item whose holder the DMs hide).
+func inventoryLogEntry(ctx context.Context, tx pgx.Tx, p party, c inventoryChange) (campaignlog.Entry, bool, error) {
+	if c.message == "" {
+		return campaignlog.Entry{}, false, nil
+	}
+	speaker, characterID, err := campaignlog.SpeakerFor(ctx, tx, p.campaignID, p.userID, p.dm())
+	if err != nil {
+		return campaignlog.Entry{}, false, err
+	}
+	entry, err := campaignlog.Write(ctx, tx, campaignlog.Draft{CampaignID: p.campaignID, Kind: campaignlog.KindItems,
+		CharacterID: characterID, UserID: &p.userID, Speaker: speaker, Body: c.message,
+		Payload: map[string]any{"inventory": c.kind, "character_ids": c.characterIDs}})
+	return entry, err == nil, err
 }
 
 func logInventoryChange(ctx context.Context, q *db.Queries, p party, opID *uuid.UUID, c inventoryChange) error {

@@ -9,7 +9,7 @@ each step checks what every one of them was sent (and wasn't), not just the HTTP
 Both instances need the same NATS and database. It creates the campaign "Table check <time>", three
 characters and some scenes, and deletes the campaign at the end. The fight is in encounters_check.py, monsters
 in monsters_check.py, who sees a token in seen_by_check.py, group moves in group_move_check.py, the curtain in
-curtain_check.py, away tokens in away_check.py, areas in areas_check.py, cast areas in casts_check.py, casting and active spells in spells_check.py, actions and movement on a turn in turn_check.py, limited uses and item charges in uses_check.py, group inventory in inventory_check.py, the dice panel and play settings in dice_check.py, the campaign's clock in clock_check.py, items at the table in items_check.py, summons in summons_check.py, shared measures in measures_check.py, saved markers in saved_markers_check.py, copy scene in copy_check.py, scene links in links_check.py and links_go_check.py, player view in player_view_check.py, and what
+curtain_check.py, away tokens in away_check.py, areas in areas_check.py, cast areas in casts_check.py, casting and active spells in spells_check.py, actions and movement on a turn in turn_check.py, limited uses and item charges in uses_check.py, group inventory in inventory_check.py, the campaign log in log_check.py, the dice panel and play settings in dice_check.py, the campaign's clock in clock_check.py, items at the table in items_check.py, summons in summons_check.py, shared measures in measures_check.py, saved markers in saved_markers_check.py, copy scene in copy_check.py, scene links in links_check.py and links_go_check.py, player view in player_view_check.py, and what
 they share in checklib.py.
 """
 
@@ -28,6 +28,7 @@ from spells_check import check_spells
 from turn_check import check_turns
 from uses_check import check_uses
 from inventory_check import check_inventory
+from log_check import check_log, check_play_log
 from dice_check import check_dice
 from clock_check import check_clock
 from items_check import check_items
@@ -279,10 +280,13 @@ def main():
     check_turns({'vtt': vtt, 'scene_id': vid, 'campaign_id': cid}, dm, p2, s_dm, s_p2, command)
     check_uses({'vtt': vtt, 'scene_id': vid, 'campaign_id': cid}, dm, p2, p1, command)
     check_inventory({'campaign_id': cid}, dm, p2, p1, s_dm)
+    check_log({'campaign_id': cid, 'ezmerelda': ezmerelda, 'ismark': ismark}, dm, p2, p1, out, members)
     check_dice({'vtt': vtt, 'scene_id': vid, 'campaign_id': cid}, dm, p2, p1, s_dm, s_p2, s_p1, members, command)
     check_clock({'vtt': vtt, 'campaign_id': cid, 'ezmerelda': ezmerelda, 'scene_id': vid}, dm, p2, p1, s_dm, s_p2, s_p1,
                 command)
     check_items({'vtt': vtt, 'scene_id': vid, 'campaign_id': cid}, dm, p2, p1, s_dm, s_p2, s_p1, command)
+    check_play_log({'vtt': vtt, 'scene_id': vid, 'campaign_id': cid, 'ezmerelda': ezmerelda, 'p1_id': members['ttrpg_user']},
+                   dm, p2, p1, s_dm, s_p2, s_p1, command)
     check_summons({'vtt': vtt, 'scene_id': vid}, dm, p2, out, s_dm, ezmerelda, ismark, command)
     check_measures({'vtt': vtt, 'scene_id': vid}, dm, p2, p1, s_dm, s_p2, s_p1, members, command)
     check_saved_markers({'vtt': vtt, 'scene_id': vid}, dm, p2, s_dm, s_p2, command)

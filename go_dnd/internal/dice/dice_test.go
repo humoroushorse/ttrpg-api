@@ -74,3 +74,68 @@ func TestAdvantage(t *testing.T) {
 		t.Error("advantage on 2d20 should be refused")
 	}
 }
+
+func TestLabelsKeepAndRefs(t *testing.T) {
+	e, err := Parse("2d6[Slashing damage] + 1d8 [fire] + 4d6kh3 + @dex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := e.String(); got != "2d6[Slashing damage] + 1d8[fire] + 4d6kh3 + @DEX" {
+		t.Errorf("String = %q", got)
+	}
+	if _, err := e.Resolve(func(string) (int, bool) { return 0, false }); err == nil {
+		t.Error("an unknown reference should be refused")
+	}
+	resolved, _ := e.Resolve(func(ref string) (int, bool) { return 3, ref == "DEX" })
+	out, total, err := Roll(resolved, Normal, fixed(1, 2, 5, 6, 1, 4, 2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 1 + 2, 5, then 6, 1, 4, 2 keeping 6, 4, 2, then 3
+	if total != 3+5+12+3 || len(out[2].Dropped) != 1 || out[2].Dropped[0] != 1 || out[3].Label != "DEX" {
+		t.Errorf("total %d, dropped %v, label %q", total, out[2].Dropped, out[3].Label)
+	}
+	if got := out.Breakdown(); got != "2d6 (1, 2) Slashing damage + 1d8 (5) fire + 4d6kh3 (6, 4, 2, not 1) + 3 DEX" {
+		t.Errorf("Breakdown = %q", got)
+	}
+	for _, in := range []string{"1d20[", "1d20[]", "2d6kh3", "2d6kx", "1d20 + @"} {
+		if _, err := Parse(in); err == nil {
+			t.Errorf("Parse(%q) should be refused", in)
+		}
+	}
+}
+
+func TestParseLine(t *testing.T) {
+	line, err := ParseLine("1d20 + 1d4[Guidance] + @DEX adv # Stealth check")
+	if err != nil || line.Expression.String() != "1d20 + 1d4[Guidance] + @DEX" || line.Mode != Advantage ||
+		line.Purpose != "Stealth check" {
+		t.Errorf("ParseLine = %+v, %v", line, err)
+	}
+	if line, _ := ParseLine("1d4[dis tracted]"); line.Mode != Normal || line.Expression.String() != "1d4[dis tracted]" {
+		t.Errorf("a word inside a label isn't a mode: %+v", line)
+	}
+	for _, in := range []string{"1d20 adv dis", "1d20 adv + 5 dis"} {
+		if _, err := ParseLine(in); err == nil {
+			t.Errorf("ParseLine(%q): advantage and disadvantage together should be refused", in)
+		}
+	}
+	// adv right after a d20 is that d20's: the second stays one die
+	two, err := ParseLine("1d20 adv + 1d20")
+	if err != nil || two.Mode != Normal || two.Expression[0].Mode != Advantage || two.Expression[1].Mode != "" {
+		t.Fatalf("ParseLine(1d20 adv + 1d20) = %+v, %v", two, err)
+	}
+	out, total, err := Roll(two.Expression, Normal, fixed(4, 17, 9))
+	if err != nil || total != 17+9 || len(out[0].Rolls) != 2 || len(out[1].Rolls) != 1 {
+		t.Errorf("rolled %+v = %d, %v", out, total, err)
+	}
+	// the roll's adv needs one d20 to give it to
+	several, _ := ParseLine("1d20 + 1d20 + 2 adv")
+	if _, _, err := Roll(several.Expression, several.Mode, fixed(5)); err == nil {
+		t.Error("the roll's advantage with two d20s should be refused")
+	}
+	guided, _ := ParseLine("1d20 + 1d4 adv")
+	if out, total, err := Roll(guided.Expression, guided.Mode, fixed(3, 12, 2)); err != nil || total != 14 ||
+		len(out[0].Rolls) != 2 || len(out[1].Rolls) != 1 {
+		t.Errorf("advantage beside a d4: %+v = %d, %v", out, total, err)
+	}
+}

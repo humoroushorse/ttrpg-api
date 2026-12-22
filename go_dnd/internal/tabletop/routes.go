@@ -76,7 +76,7 @@ func current(st db.LockTableStateRow) *uuid.UUID {
 }
 
 // write runs fn in a transaction once the caller may take the action, with the table locked (lock),
-// and publishes fn's events after the commit.
+// and publishes fn's events and the campaign log entries it wrote after the commit.
 func (h *TableRoutes) write(ctx context.Context, campaignID uuid.UUID, a access.CampaignAction,
 	fn func(q *db.Queries, who access.Campaign, st db.LockTableStateRow, userID uuid.UUID) ([]Event, error)) error {
 	userID, err := h.users.CurrentUserID(ctx)
@@ -88,7 +88,8 @@ func (h *TableRoutes) write(ctx context.Context, campaignID uuid.UUID, a access.
 		return err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // a no-op after Commit
-	q := db.New(tx)
+	book := &logTx{Tx: tx}
+	q := db.New(book)
 	who, err := require(ctx, q, campaignID, userID, a)
 	if err != nil {
 		return err
@@ -105,6 +106,7 @@ func (h *TableRoutes) write(ctx context.Context, campaignID uuid.UUID, a access.
 		return err
 	}
 	h.table.Publish(ctx, events)
+	h.table.publishLog(ctx, campaignID, userID, book)
 	return nil
 }
 

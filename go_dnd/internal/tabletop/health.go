@@ -50,6 +50,9 @@ type CharacterStats struct {
 	Slots         []int `json:"slots,omitempty"`
 	PactSlots     int   `json:"pact_slots,omitempty"`
 	PactSlotLevel int   `json:"pact_slot_level,omitempty"`
+	// ability modifiers by code (str, dex, ...) and the proficiency bonus, for a roll's @DEX and @PB
+	Modifiers        map[string]int `json:"-"`
+	ProficiencyBonus int            `json:"-"`
 }
 
 // StatsFunc computes a character's sheet numbers. The caller has checked access.

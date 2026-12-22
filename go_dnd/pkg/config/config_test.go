@@ -87,5 +87,6 @@ func validBaseConfig() *Config {
 			PingBurst:      10,
 			PingsPerSecond: 5,
 		},
+		CampaignLog: CampaignLogConfig{KeepDays: 180, KeepEntries: 5000, PrivateKeepDays: 7},
 	}
 }
