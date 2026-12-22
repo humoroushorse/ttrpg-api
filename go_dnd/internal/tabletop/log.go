@@ -11,6 +11,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/humoroushorse/go_dnd/internal/access"
+	"github.com/humoroushorse/go_dnd/internal/campaignfeed"
+	"github.com/humoroushorse/go_dnd/internal/campaignlog"
 	db "github.com/humoroushorse/go_dnd/internal/repository/tabletop"
 )
 
@@ -23,6 +25,10 @@ type Table struct {
 	stats StatsFunc
 	// what a character can cast, for its action lists (SetCharacterSpells)
 	spells SpellsFunc
+	// the campaign log: entries the table's writes made go out through it, and its streams join the feed
+	// (SetCampaignLog)
+	campaignLog *campaignlog.Publisher
+	feed        *campaignfeed.Feed
 }
 
 // SetCharacterStats hands the table the characters package's sheet numbers (AC, maximum hit points),
@@ -31,6 +37,22 @@ func (t *Table) SetCharacterStats(fn StatsFunc) { t.stats = fn }
 
 // SetCharacterSpells hands the table the characters package's spell lists for a character. Call it at startup.
 func (t *Table) SetCharacterSpells(fn SpellsFunc) { t.spells = fn }
+
+// SetCampaignLog hands the table the campaign feed and the log's publisher. Call it at startup.
+func (t *Table) SetCampaignLog(feed *campaignfeed.Feed, publisher *campaignlog.Publisher) {
+	t.feed, t.campaignLog = feed, publisher
+}
+
+// publishLog sends the log entries a committed write made, and that open logs read again when a fight's went.
+func (t *Table) publishLog(ctx context.Context, campaignID, by uuid.UUID, book *logTx) {
+	if t == nil {
+		return
+	}
+	if book.cleared {
+		t.campaignLog.Cleared(ctx, campaignID, by)
+	}
+	t.campaignLog.Added(ctx, book.entries...)
+}
 
 // NewTable returns a Table that publishes through hub.
 func NewTable(hub *Hub) *Table { return &Table{hub: hub} }

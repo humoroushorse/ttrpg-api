@@ -1,0 +1,270 @@
+paths:
+  /api/v1/campaigns/{entity_id}/log:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    get:
+      tags: [Campaigns]
+      operationId: listCampaignLog
+      summary: A page of the campaign's log, newest first, as the caller may see it (the campaign's members)
+      description: >-
+        Chat, whispers, rolls, spells and abilities, items, rests and the clock. Each entry reaches its audience only:
+        everyone, the DMs, whoever wrote it (with the DMs, or alone), or a whisper's sender and recipients. New entries
+        come on the campaign's stream and the table's (log.added, log.updated, log.removed, log.cleared).
+      parameters:
+      - name: before
+        in: query
+        description: Entries older than this one (scrolling up).
+        schema: {type: string, format: uuid}
+      - name: after
+        in: query
+        description: >-
+          Entries newer than this one (what came while a stream was away). With more, there was a gap: read the first
+          page again.
+        schema: {type: string, format: uuid}
+      - name: kinds
+        in: query
+        description: >-
+          Only these kinds, separated by commas (chat, rolls, spells, items, rest_time, combat). Default every kind.
+        schema: {type: string}
+      - name: campaign_only
+        in: query
+        description: Leave out the entries of the fight going on.
+        schema: {type: boolean, default: false}
+      - name: limit
+        in: query
+        schema: {type: integer, default: 50, minimum: 1, maximum: 100}
+      responses:
+        '200':
+          description: The page
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CampaignLogPage'}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+    post:
+      tags: [Campaigns]
+      operationId: writeCampaignLog
+      summary: Send a message to the log, or a whisper to some of the campaign's members (the campaign's members)
+      description: >-
+        Sent by the signed-in user. character_id speaks as one of their own live characters in the campaign; left
+        out, a player with exactly one there speaks as it, and anyone else under their own name. Ten messages and dice
+        rolls per 10 seconds per person; past that, a 429.
+      parameters:
+      - $ref: '#/components/parameters/OpId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CampaignLogMessage'}
+      responses:
+        '200':
+          description: The entry (the one already written, for an Op-Id sent again)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CampaignLogEntry'}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+  /api/v1/campaigns/{entity_id}/log/{entry_id}:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    - $ref: '#/components/parameters/LogEntryId'
+    patch:
+      tags: [Campaigns]
+      operationId: editCampaignLogEntry
+      summary: Change a message's text (its sender only); it shows as edited, and no history is kept
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CampaignLogEdit'}
+      responses:
+        '200':
+          description: The entry after it
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CampaignLogEntry'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+    delete:
+      tags: [Campaigns]
+      operationId: deleteCampaignLogEntry
+      summary: Delete a message (its sender, or a DM who can see it); nothing of it is kept
+      responses:
+        '204': {description: Deleted}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/v1/campaigns/{entity_id}/log/clear:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    post:
+      tags: [Campaigns]
+      operationId: clearCampaignLog
+      summary: Delete entries from the log (the campaign's DMs), whispers they can't see included
+      description: An empty body clears everything; kinds, campaign_only and older_than_days narrow it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CampaignLogClear'}
+      responses:
+        '200':
+          description: How many entries went
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CampaignLogCleared'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+  /api/v1/campaigns/{entity_id}/log/settings:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    get:
+      tags: [Campaigns]
+      operationId: readCampaignLogSettings
+      summary: The caller's own log settings in the campaign (the campaign's members)
+      responses:
+        '200':
+          description: The settings
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CampaignLogSettings'}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+    put:
+      tags: [Campaigns]
+      operationId: updateCampaignLogSettings
+      summary: Change the caller's own log settings in the campaign (the campaign's members)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CampaignLogSettings'}
+      responses:
+        '200':
+          description: The settings after it
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CampaignLogSettings'}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+components:
+  parameters:
+    LogEntryId:
+      name: entry_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  schemas:
+    CampaignLogEntry:
+      type: object
+      required: [id, campaign_id, kind, encounter_id, audience, recipients, character_id, user_id, speaker, body,
+        payload, edited_at, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        campaign_id: {type: string, format: uuid}
+        kind:
+          type: string
+          enum: [chat, rolls, spells, items, rest_time, combat]
+        encounter_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: Set while the entry belongs to a fight; the fight's entries go when it ends.
+        audience:
+          type: string
+          enum: [all, dms, self, self_dms, users]
+          description: >-
+            Who sees it: everyone, the DMs, whoever wrote it, them and the DMs, or (users) a whisper's sender and
+            recipients.
+        recipients:
+          type: array
+          description: A whisper's recipients (user ids); empty otherwise.
+          items: {type: string, format: uuid}
+        character_id: {type: string, format: uuid, nullable: true}
+        user_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: Who wrote it; null once their account is gone.
+        speaker:
+          type: string
+          description: The name it shows under, as it was when written.
+        body: {type: string}
+        payload:
+          type: object
+          additionalProperties: true
+          description: What its kind shows besides the text (a roll's dice and total, a spell's level).
+        edited_at: {type: string, format: date-time, nullable: true}
+        created_at: {type: string, format: date-time}
+    CampaignLogPage:
+      type: object
+      required: [entries, more]
+      properties:
+        entries:
+          type: array
+          items: {$ref: '#/components/schemas/CampaignLogEntry'}
+        more:
+          type: boolean
+          description: There are more entries past this page.
+    CampaignLogMessage:
+      type: object
+      required: [body]
+      additionalProperties: false
+      properties:
+        body: {type: string, minLength: 1, maxLength: 2000}
+        recipients:
+          type: array
+          description: A whisper's recipients, members of the campaign besides the sender. Leave it off for everyone.
+          items: {type: string, format: uuid}
+        character_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: Speak as this character, one the sender owns in the campaign. Null or left out, the default.
+    CampaignLogEdit:
+      type: object
+      required: [body]
+      additionalProperties: false
+      properties:
+        body: {type: string, minLength: 1, maxLength: 2000}
+    CampaignLogClear:
+      type: object
+      additionalProperties: false
+      properties:
+        kinds:
+          type: array
+          description: Only these kinds. Default every kind.
+          items:
+            type: string
+            enum: [chat, rolls, spells, items, rest_time, combat]
+        campaign_only:
+          type: boolean
+          description: Leave the fight going on alone.
+        older_than_days:
+          type: integer
+          minimum: 1
+          description: Only entries older than this many days.
+    CampaignLogCleared:
+      type: object
+      required: [removed]
+      properties:
+        removed: {type: integer}
+    CampaignLogSettings:
+      type: object
+      required: [roll_share]
+      additionalProperties: false
+      properties:
+        roll_share:
+          type: string
+          enum: [everyone, dms, self]
+          description: Who the caller's rolls go to (dice panel and game rolls); dms is them and the DMs.

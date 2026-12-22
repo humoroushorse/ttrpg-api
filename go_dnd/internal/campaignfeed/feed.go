@@ -1,6 +1,7 @@
 // Package campaignfeed carries a campaign's own events (not the table's) between go_dnd pods and out to the
-// campaign's open streams (GET /campaigns/{id}/events): the group inventory's for now (docs/vtt/lld-dnd.md, "Group
-// inventory"). Nothing is kept: a view reads what it shows when its stream opens, and again on each event.
+// campaign's open streams (GET /campaigns/{id}/events, and the table's): the group inventory's and the campaign log's
+// (docs/vtt/lld-dnd.md, "Group inventory", "Campaign log"). Nothing is kept here: a view reads what it shows when its
+// stream opens, and again on each event.
 package campaignfeed
 
 import (
@@ -8,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -16,8 +18,26 @@ import (
 	"github.com/humoroushorse/go_dnd/internal/bus"
 )
 
-// InventoryChanged is the only event type so far: the stash, its coins, or a character's items changed.
+// InventoryChanged: the stash, its coins, or a character's items changed.
 const InventoryChanged = "inventory.changed"
+
+// The campaign log's events: an entry written, edited or deleted, or the log cleared (read it again).
+const (
+	LogAdded   = "log.added"
+	LogUpdated = "log.updated"
+	LogRemoved = "log.removed"
+	LogCleared = "log.cleared"
+)
+
+// Who a log entry is for (campaign_log.audience).
+const (
+	AudienceAll     = "all"
+	AudienceDMs     = "dms"
+	AudienceSelf    = "self"
+	AudienceSelfDMs = "self_dms"
+	// a whisper: whoever wrote it and its recipients
+	AudienceUsers = "users"
+)
 
 // What changed in an inventory (Event.Kind).
 const (
@@ -44,18 +64,59 @@ type Event struct {
 	OpID    *uuid.UUID `json:"op_id,omitempty"`
 	At      time.Time  `json:"at"`
 	TraceID string     `json:"trace_id,omitempty"`
+	// a log event's entry (CampaignLogEntry), or the removed one's id
+	Entry   json.RawMessage `json:"entry,omitempty"`
+	EntryID *uuid.UUID      `json:"entry_id,omitempty"`
+	// a log entry's audience, for each stream to check (Sees); streams drop it before writing the event out
+	For *Audience `json:"for,omitempty"`
 }
 
-// subject: dnd.campaign.{campaign_id}.inventory.changed (ttrpg-api/docs/nats-subjects.md).
-func subject(campaignID uuid.UUID) string {
-	return fmt.Sprintf("dnd.campaign.%s.inventory.changed", campaignID)
+// Audience is who a log event is for: the entry's audience, whoever wrote it, and a whisper's recipients.
+type Audience struct {
+	Audience   string      `json:"audience"`
+	AuthorID   *uuid.UUID  `json:"author_id,omitempty"`
+	Recipients []uuid.UUID `json:"recipients,omitempty"`
+}
+
+// Sees is whether the member gets the event: every member gets everything but a log entry with an audience.
+func (e Event) Sees(userID uuid.UUID, dm bool) bool {
+	if e.For == nil {
+		return true
+	}
+	author := e.For.AuthorID != nil && *e.For.AuthorID == userID
+	switch e.For.Audience {
+	case AudienceDMs:
+		return dm
+	case AudienceSelf:
+		return author
+	case AudienceSelfDMs:
+		return author || dm
+	case AudienceUsers:
+		return author || slices.Contains(e.For.Recipients, userID)
+	}
+	return true
+}
+
+// subjects: dnd.campaign.{campaign_id}.inventory.changed and dnd.campaign.{campaign_id}.log.changed
+// (ttrpg-api/docs/nats-subjects.md).
+func subjects(campaignID uuid.UUID) []string {
+	return []string{fmt.Sprintf("dnd.campaign.%s.inventory.changed", campaignID),
+		fmt.Sprintf("dnd.campaign.%s.log.changed", campaignID)}
+}
+
+func subject(e Event) string {
+	all := subjects(e.CampaignID)
+	if e.Type == InventoryChanged {
+		return all[0]
+	}
+	return all[1]
 }
 
 // buffered per stream; a stream that falls this far behind misses events until its view reads again
 const listenerBuffer = 32
 
 type campaign struct {
-	sub       bus.Subscription
+	subs      []bus.Subscription
 	listeners map[chan Event]struct{}
 }
 
@@ -80,7 +141,7 @@ func (f *Feed) Publish(_ context.Context, e Event) {
 	}
 	data, err := json.Marshal(e)
 	if err == nil {
-		err = f.bus.Publish(subject(e.CampaignID), data)
+		err = f.bus.Publish(subject(e), data)
 	}
 	if err != nil {
 		f.logger.Warn("campaign event not published", "campaign_id", e.CampaignID, "type", e.Type, "error", err)
@@ -94,11 +155,14 @@ func (f *Feed) Join(campaignID uuid.UUID) (events <-chan Event, leave func(), er
 	c := f.campaigns[campaignID]
 	if c == nil {
 		c = &campaign{listeners: map[chan Event]struct{}{}}
-		sub, err := f.bus.Subscribe(subject(campaignID), func(_ string, data []byte) { f.deliver(campaignID, data) })
-		if err != nil {
-			return nil, nil, err
+		for _, name := range subjects(campaignID) {
+			sub, err := f.bus.Subscribe(name, func(_ string, data []byte) { f.deliver(campaignID, data) })
+			if err != nil {
+				f.unsubscribe(campaignID, c)
+				return nil, nil, err
+			}
+			c.subs = append(c.subs, sub)
 		}
-		c.sub = sub
 		f.campaigns[campaignID] = c
 	}
 	ch := make(chan Event, listenerBuffer)
@@ -115,10 +179,16 @@ func (f *Feed) leave(campaignID uuid.UUID, ch chan Event) {
 	}
 	delete(c.listeners, ch)
 	if len(c.listeners) == 0 {
-		if err := c.sub.Unsubscribe(); err != nil {
+		f.unsubscribe(campaignID, c)
+		delete(f.campaigns, campaignID)
+	}
+}
+
+func (f *Feed) unsubscribe(campaignID uuid.UUID, c *campaign) {
+	for _, sub := range c.subs {
+		if err := sub.Unsubscribe(); err != nil {
 			f.logger.Warn("campaign feed unsubscribe failed", "campaign_id", campaignID, "error", err)
 		}
-		delete(f.campaigns, campaignID)
 	}
 }
 

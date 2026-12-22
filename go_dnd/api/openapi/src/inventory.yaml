@@ -169,8 +169,9 @@ paths:
       operationId: streamCampaignEvents
       summary: The campaign's own events as server-sent events (the campaign's members); the table's are elsewhere
       description: >-
-        inventory.changed for now (CampaignEvent). No history: read what you show when the stream opens, and again on
-        each event. A comment line comes every 25 seconds, and the stream ends after about 30 minutes for the browser
+        inventory.changed, and the campaign log's log.added, log.updated, log.removed and log.cleared, each log entry to
+        its audience only (CampaignEvent). No history: read what you show when the stream opens, and again on each
+        event (the log: entries after the newest you have). A comment line comes every 25 seconds, and the stream ends after about 30 minutes for the browser
         to reconnect.
       responses:
         '200':
@@ -303,7 +304,7 @@ components:
       description: 'A campaign event, as data: of an SSE message whose event: is its type.'
       required: [type, campaign_id, at]
       properties:
-        type: {type: string, enum: [inventory.changed]}
+        type: {type: string, enum: [inventory.changed, log.added, log.updated, log.removed, log.cleared]}
         campaign_id: {type: string, format: uuid}
         kind:
           type: string
@@ -317,3 +318,6 @@ components:
         op_id: {type: string, format: uuid, description: "The write's Op-Id header, so the tab that sent it knows it's its own."}
         at: {type: string, format: date-time}
         trace_id: {type: string}
+        entry:
+          $ref: '#/components/schemas/CampaignLogEntry'
+        entry_id: {type: string, format: uuid, description: 'log.removed: the entry that went.'}

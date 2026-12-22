@@ -211,6 +211,9 @@ func (c *command) takeAction() ([]Event, error) {
 			events = append(events, used...)
 		}
 	}
+	if err := c.logAction(t, code, uses, key); err != nil {
+		return nil, err
+	}
 	f, i, err := c.fightCombatant(t)
 	if err != nil || i < 0 || f.encounter.Round == 0 {
 		return events, err

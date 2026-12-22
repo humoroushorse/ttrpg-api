@@ -15,6 +15,18 @@ type Config struct {
 	Logging  LoggingConfig  `yaml:"logging"`
 	Metrics  MetricsConfig  `yaml:"metrics"`
 	Tabletop TabletopConfig `yaml:"tabletop"`
+	// the campaign's log (internal/campaignlog): how long its entries stay
+	CampaignLog CampaignLogConfig `yaml:"campaign_log"`
+}
+
+// CampaignLogConfig is how much of a campaign's log the daily trim keeps. An entry goes at whichever limit comes
+// first; a fight's entries go sooner, when it ends.
+type CampaignLogConfig struct {
+	KeepDays int `yaml:"keep_days"`
+	// per campaign, outside fights
+	KeepEntries int `yaml:"keep_entries"`
+	// whispers and rolls only some see
+	PrivateKeepDays int `yaml:"private_keep_days"`
 }
 
 // TabletopConfig tunes the VTT (internal/tabletop). The defaults are the sizing in DECISIONS.md ("Many
@@ -134,6 +146,11 @@ func LoadFromEnv() (*Config, error) {
 			PingsPerSecond: getEnvAsInt("TABLE_PINGS_PER_SECOND", 5),
 			AllowNonSRD:    getEnvAsBool("TABLE_ALLOW_NON_SRD", isLocalDevelopment()),
 		},
+		CampaignLog: CampaignLogConfig{
+			KeepDays:        getEnvAsInt("CAMPAIGN_LOG_KEEP_DAYS", 180),
+			KeepEntries:     getEnvAsInt("CAMPAIGN_LOG_KEEP_ENTRIES", 5000),
+			PrivateKeepDays: getEnvAsInt("CAMPAIGN_LOG_PRIVATE_KEEP_DAYS", 7),
+		},
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -221,6 +238,13 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("TABLE_CHECK_INTERVAL must be at least 1s")
 	case t.PingBurst < 1 || t.PingsPerSecond < 1:
 		return fmt.Errorf("TABLE_PING_BURST and TABLE_PINGS_PER_SECOND must be at least 1")
+	}
+	l := c.CampaignLog
+	switch {
+	case l.KeepDays < 1 || l.PrivateKeepDays < 1:
+		return fmt.Errorf("CAMPAIGN_LOG_KEEP_DAYS and CAMPAIGN_LOG_PRIVATE_KEEP_DAYS must be at least 1")
+	case l.KeepEntries < 100:
+		return fmt.Errorf("CAMPAIGN_LOG_KEEP_ENTRIES must be at least 100")
 	}
 	return nil
 }

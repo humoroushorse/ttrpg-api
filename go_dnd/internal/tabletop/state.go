@@ -34,9 +34,8 @@ type stateView struct {
 	Links []LinkRecord `json:"links"`
 	// the scene's shared measures the viewer may see, one a user
 	Measures []sharedMeasure `json:"measures"`
-	// the dice panel's last rolls the viewer may see, newest first, and who rolls the game's dice
-	DiceRolls []DiceRollView `json:"dice_rolls"`
-	Play      access.Play    `json:"play"`
+	// who rolls the game's dice
+	Play access.Play `json:"play"`
 	// the campaign's time in its world
 	Clock   ClockView     `json:"clock"`
 	Members []memberScene `json:"members,omitempty"`
@@ -134,9 +133,6 @@ func (h *TableRoutes) readState(ctx context.Context, pool *pgxpool.Pool, id, use
 	}
 	out.Play = who.Play
 	if out.Clock, err = campaignClock(ctx, q, who.Play, id); err != nil {
-		return stateView{}, err
-	}
-	if out.DiceRolls, err = diceRolls(ctx, q, viewer, id); err != nil {
 		return stateView{}, err
 	}
 	if viewer.Curtained() {

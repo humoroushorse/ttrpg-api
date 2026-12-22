@@ -156,6 +156,25 @@ type DndCampaignItem struct {
 	UpdatedBy         pgtype.UUID        `json:"updated_by"`
 }
 
+type DndCampaignLog struct {
+	ID          pgtype.UUID        `json:"id"`
+	CampaignID  pgtype.UUID        `json:"campaign_id"`
+	Kind        string             `json:"kind"`
+	EncounterID pgtype.UUID        `json:"encounter_id"`
+	Audience    string             `json:"audience"`
+	Recipients  []pgtype.UUID      `json:"recipients"`
+	CharacterID pgtype.UUID        `json:"character_id"`
+	Speaker     string             `json:"speaker"`
+	Body        string             `json:"body"`
+	Payload     []byte             `json:"payload"`
+	EditedAt    pgtype.Timestamptz `json:"edited_at"`
+	OpID        pgtype.UUID        `json:"op_id"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	CreatedBy   pgtype.UUID        `json:"created_by"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	UpdatedBy   pgtype.UUID        `json:"updated_by"`
+}
+
 type DndCampaignMember struct {
 	CampaignID pgtype.UUID        `json:"campaign_id"`
 	UserID     pgtype.UUID        `json:"user_id"`
@@ -164,6 +183,7 @@ type DndCampaignMember struct {
 	CreatedBy  pgtype.UUID        `json:"created_by"`
 	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
 	UpdatedBy  pgtype.UUID        `json:"updated_by"`
+	RollShare  string             `json:"roll_share"`
 }
 
 type DndCatalogEntry struct {

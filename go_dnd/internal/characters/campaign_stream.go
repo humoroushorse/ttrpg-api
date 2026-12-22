@@ -14,7 +14,8 @@ import (
 	db "github.com/humoroushorse/go_dnd/internal/repository/characters"
 )
 
-// The campaign's own stream (internal/campaignfeed): server-sent events for its members, kept nowhere.
+// The campaign's own stream (internal/campaignfeed): server-sent events for its members, kept nowhere. A log entry
+// reaches only its audience (campaignfeed.Event.Sees).
 
 const (
 	// a comment this often keeps proxies from closing a quiet stream
@@ -33,10 +34,12 @@ func (h *CharacterRoutes) StreamCampaignEvents(w http.ResponseWriter, r *http.Re
 		httpx.WriteError(w, r, err)
 		return
 	}
-	if _, err := requireCampaign(ctx, db.New(h.replica), id, userID, access.ViewCampaign); err != nil {
+	who, err := requireCampaign(ctx, db.New(h.replica), id, userID, access.ViewCampaign)
+	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
+	dm := who.Role == access.DM
 	events, leave, err := h.feed.Join(id)
 	if err != nil {
 		httpx.WriteError(w, r, err)
@@ -79,6 +82,10 @@ func (h *CharacterRoutes) StreamCampaignEvents(w http.ResponseWriter, r *http.Re
 				return
 			}
 		case e := <-events:
+			if !e.Sees(userID, dm) {
+				continue
+			}
+			e.For = nil
 			data, err := json.Marshal(e)
 			if err != nil {
 				logger.Error("campaign event unwritable", "error", err)

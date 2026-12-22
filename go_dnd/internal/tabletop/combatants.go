@@ -208,6 +208,9 @@ func (c *command) endFight(f *fight) ([]Event, error) {
 	for i, cb := range f.combatants {
 		tokenIDs[i] = cb.TokenID
 	}
+	if err := c.logFightEnded(f); err != nil {
+		return nil, err
+	}
 	if err := c.q.DeleteEncounter(c.ctx, db.DeleteEncounterParams{ID: f.encounter.ID, CampaignID: f.encounter.CampaignID}); err != nil {
 		return nil, err
 	}

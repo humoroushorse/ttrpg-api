@@ -18,6 +18,7 @@ import (
 	api "github.com/humoroushorse/go_dnd/api/generated"
 	"github.com/humoroushorse/go_dnd/internal/bus"
 	"github.com/humoroushorse/go_dnd/internal/campaignfeed"
+	"github.com/humoroushorse/go_dnd/internal/campaignlog"
 	"github.com/humoroushorse/go_dnd/internal/campaigns"
 	"github.com/humoroushorse/go_dnd/internal/catalog"
 	"github.com/humoroushorse/go_dnd/internal/characters"
@@ -52,6 +53,7 @@ type server struct {
 	*campaigns.CampaignRoutes
 	*characters.CharacterRoutes
 	*tabletop.TableRoutes
+	*campaignlog.LogRoutes
 	users  *handlers.UserHandler
 	master *pgxpool.Pool
 }
@@ -133,6 +135,10 @@ func main() {
 	catalogHandler := catalog.NewHandler(masterPool, replicaPool, userIDs)
 	// a campaign's own events (group inventory), apart from its table's
 	feed := campaignfeed.New(messages, logger)
+	// the campaign's log: chat and play, on the same feed, each entry to its audience
+	campaignLog := campaignlog.NewPublisher(feed)
+	table.SetCampaignLog(feed, campaignLog)
+	go campaignlog.RunDailyTrim(background, masterPool, logger, cfg.CampaignLog)
 	characterRoutes := characters.NewRoutes(masterPool, replicaPool, userIDs, table, feed)
 	// the table shows sheet numbers (AC, maximum hit points); the characters package computes them
 	table.SetCharacterStats(characterRoutes.TableStats)
@@ -145,6 +151,7 @@ func main() {
 		CampaignRoutes:  campaigns.NewRoutes(masterPool, replicaPool, userIDs, table),
 		CharacterRoutes: characterRoutes,
 		TableRoutes:     tabletop.NewRoutes(masterPool, replicaPool, userIDs, table, cfg.Tabletop),
+		LogRoutes:       campaignlog.NewRoutes(masterPool, replicaPool, userIDs, campaignLog),
 		users:           handlers.NewUserHandler(svcUsers.NewService(userRepo)),
 		master:          masterPool,
 	}

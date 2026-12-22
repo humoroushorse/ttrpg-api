@@ -61,7 +61,11 @@ func (h *CharacterRoutes) TableStats(ctx context.Context, id uuid.UUID) (tableto
 	sh := sheet.Compute(snap)
 	out := tabletop.CharacterStats{ArmorClass: sh.ArmorClass.Value, MaxHP: sh.HitPoints.Max.Value,
 		Speed: sh.Speed["walk"].Value, PassivePerception: sh.Passive["perception"].Value,
-		Initiative: sh.Initiative.Value, Size: sh.Size}
+		Initiative: sh.Initiative.Value, Size: sh.Size, Modifiers: map[string]int{},
+		ProficiencyBonus: sh.ProficiencyBonus.Value}
+	for code, ability := range sh.Abilities {
+		out.Modifiers[code] = ability.Modifier
+	}
 	if sc := sh.Spellcasting; sc != nil {
 		out.Slots, out.PactSlots, out.PactSlotLevel = sc.Slots, sc.PactSlots, sc.PactSlotLevel
 	}

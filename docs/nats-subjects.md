@@ -36,6 +36,15 @@ for that campaign, and unsubscribes when the last one closes. Nothing subscribes
     (`op_id`: the write's `Op-Id` header). `kind` is
     `stash.added`, `stash.updated`, `stash.removed`, `item.moved`, `item.flagged`, `coins.moved` or `coins.split`.
     A quest item whose holder the DMs hide has no `message` or `character_ids`.
+- `dnd.campaign.{campaign_id}.log.changed`: the campaign log (`dnd.campaign_log`) changed, published by the pod
+  that committed it, after the commit (`internal/campaignlog`, through `internal/campaignfeed`). A pod subscribes
+  with the inventory's subject while it has a campaign stream open for that campaign. Nothing is kept here: a view
+  that missed one reads the entries after the newest it has (`GET /campaigns/{id}/log?after=`).
+  - Payload: `{type, campaign_id, by, at, trace_id, entry | entry_id, for: {audience, author_id, recipients}}`.
+    `type` is `log.added` or `log.updated` (with `entry`), `log.removed` (with `entry_id`) or `log.cleared` (a
+    DM's clear: read the log again; no `for`). `for` is who the entry is for: `all`, `dms`, `self`, `self_dms`
+    or `users` (a whisper: `author_id` and `recipients`). Each stream sends an event only to the members it's
+    for, without `for`: the campaign's stream and the table's (no `id:`, so a table stream's cursor never moves).
 ## go_sprint
 
 Subscribed in `go_sprint/pkg/websocket/notifier.go`; their payloads aren't documented here yet.

@@ -47,7 +47,7 @@ func (v *Viewer) applyCurtain(e Event) bool {
 // statuses, and the table's settings. Everything of a scene stays behind it.
 func (v *Viewer) passesCurtain(e Event) bool {
 	switch e.Type {
-	case TableUpdated, DiceRolled, PlayUpdated, ClockChanged:
+	case TableUpdated, PlayUpdated, ClockChanged:
 		return true
 	case CharacterUpdated:
 		var p characterUpdatedPayload

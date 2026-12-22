@@ -103,6 +103,8 @@ func (h *TableRoutes) StreamVttEvents(w http.ResponseWriter, r *http.Request, id
 		return // shutting down: the tab reconnects to another pod
 	}
 	defer h.table.hub.Leave(id, listener)
+	logEvents, leaveLog := h.table.joinLog(id)
+	defer leaveLog()
 
 	// replay after joining, so nothing committed in between is missed
 	missed, err := db.New(h.master).EventsAfter(ctx, db.EventsAfterParams{CampaignID: id, AfterSeq: after, MaxEvents: replayLimit})
@@ -176,6 +178,8 @@ func (h *TableRoutes) StreamVttEvents(w http.ResponseWriter, r *http.Request, id
 			if o, ok := viewer.Live(e); ok {
 				s.send(o)
 			}
+		case e := <-logEvents:
+			s.logEvent(viewer, e)
 		case e := <-listener.Events:
 			if e.Seq <= last {
 				continue // replayed already

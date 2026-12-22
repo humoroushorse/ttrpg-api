@@ -237,6 +237,9 @@ func (c *command) castActiveSpell() ([]Event, error) {
 		return nil, err
 	}
 	events = append(events, marked...)
+	if err := c.logCast(casterID, spell.Name, level, slot); err != nil {
+		return nil, err
+	}
 	if instantaneous(spell.DurationKind) && !concentration && !waiting {
 		return c.castInstant(spell.Name, casterID, &spellID, level, slot, area, events)
 	}
@@ -358,6 +361,9 @@ func (c *command) cancelSpell() ([]Event, error) {
 			return nil, err
 		}
 		events = append(events, e)
+	}
+	if err := c.logCalledOff(row.CharacterID, row.SpellName); err != nil {
+		return nil, err
 	}
 	ended, err := c.endSpells([]db.DndVttActiveSpellView{row}, EndedByCancel)
 	return append(events, ended...), err

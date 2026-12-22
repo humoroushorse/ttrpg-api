@@ -1,10 +1,12 @@
 """The dice panel, audiences and play settings (docs/vtt/lld-dnd.md, "Dice"), for table_check.py: a roll needs no
-scene and goes to its audience (everyone, the roller and the DMs, or the roller alone), in the stream and the state;
-the expression's limits; the table keeping its last 50; a measure shown to the DMs only, and one narrowed to them
+scene and goes to its audience (everyone, the roller and the DMs, or the roller alone) as a campaign log entry, or as the
+roller shares their rolls;
+the expression's limits; the campaign log's rate limit and its entries; a measure shown to the DMs only, and one narrowed to them
 taken off the players' maps; the campaign's play.dice, and initiative.roll's rolled only with players. Run with dm,
 p2 and p1 on scene_id; it ends the fight it starts.
 """
 from checklib import expect, got, not_got, status, typed
+from log_check import drain, logged
 
 
 def check_dice(ctx, dm, p2, p1, s_dm, s_p2, s_p1, members, command):
@@ -18,40 +20,96 @@ def check_dice(ctx, dm, p2, p1, s_dm, s_p2, s_p1, members, command):
     def payload(event):
         return ((event or {}).get('data') or {}).get('payload') or {}
 
+    def entry(event):
+        return ((event or {}).get('data') or {}).get('entry') or {}
+
+    def rolled(**want):
+        return logged('log.added', kind='rolls', **want)
+
     def rolls(user):
-        return user.call('GET', f'{vtt}/state')[1].get('dice_rolls', [])
+        """the dice panel rolls in the user's log, newest first"""
+        entries = user.call('GET', f'/campaigns/{cid}/log?kinds=rolls&limit=100')[1].get('entries', [])
+        return [e for e in entries if (e.get('payload') or {}).get('source') == 'dice']
 
     print('dice: the panel')
+    drain(s_dm, s_p2, s_p1)
     roll(p2, 200, 'rolls 1d8 3d10 4 for everyone, with no scene', expression='1d8 3d10 4')
-    seen = got(s_p1, 'the roll (from pod B)', typed('dice.rolled'))
-    r = payload(seen)
+    seen = entry(got(s_p1, 'the roll in the log (from pod B)', rolled()))
+    r = seen.get('payload') or {}
     terms = r.get('terms') or []
     dice_total = sum(sum(t.get('rolls') or []) for t in terms) + 4
-    expect('tidied, each die rolled, the total adding up, for everyone',
-           (r.get('expression'), [len(t.get('rolls') or []) for t in terms], r.get('total') == dice_total,
-            r.get('audience'), ((seen or {}).get('data') or {}).get('scene_id')),
-           ('1d8 + 3d10 + 4', [1, 3, 0], True, 'everyone', None))
+    dice_rolls = [t.get('rolls') or [] for t in terms]
+    breakdown = (f'Manual roll: rolled 1d8 ({", ".join(map(str, dice_rolls[0]))}) + 3d10 '
+                 f'({", ".join(map(str, dice_rolls[1]))}) + 4 = {r.get("total")}') if len(dice_rolls) == 3 else None
+    expect('tidied, each die rolled, the total adding up, for everyone, outside a fight, each die in its text',
+           (r.get('expression'), [len(t) for t in dice_rolls], r.get('total') == dice_total,
+            seen.get('audience'), seen.get('encounter_id'), seen.get('body')),
+           ('1d8 + 3d10 + 4', [1, 3, 0], True, 'all', None, breakdown))
     expect('each die within its sides', all(1 <= n <= t['sides'] for t in terms if t.get('sides') for n in t['rolls']), True)
-    got(s_dm, 'the DM sees it', typed('dice.rolled'))
-    got(s_p2, 'the roller sees it', typed('dice.rolled'))
+    got(s_dm, 'the DM sees it', rolled(id=seen.get('id')))
+    got(s_p2, 'the roller sees it', rolled(id=seen.get('id')))
+    not_got(s_p1, 'a dice.rolled table event (the log carries rolls now)', typed('dice.rolled'))
     roll(p2, 200, 'rolls d20+5 with advantage for the DMs', expression='d20+5', mode='advantage', audience='dms')
-    secret = payload(got(s_dm, 'the DM gets the roll for the DMs', typed('dice.rolled')))
-    d20 = (secret.get('terms') or [{}])[0]
+    secret = entry(got(s_dm, 'the DM gets the roll for the DMs', rolled(audience='self_dms')))
+    d20 = ((secret.get('payload') or {}).get('terms') or [{}])[0]
     kept = d20.get('kept')
     expect('two d20s, the higher kept', (len(d20.get('rolls') or []), kept in (0, 1),
                                          kept is not None and d20['rolls'][kept] == max(d20['rolls']),
-                                         secret.get('total') == (d20['rolls'][kept] + 5 if kept is not None else None)),
+                                         (secret.get('payload') or {}).get('total') ==
+                                         (d20['rolls'][kept] + 5 if kept is not None else None)),
            (2, True, True, True))
-    got(s_p2, 'and its roller', typed('dice.rolled'))
-    not_got(s_p1, 'the other player doesn\'t', typed('dice.rolled'))
+    got(s_p2, 'and its roller', rolled(id=secret.get('id')))
+    not_got(s_p1, 'the other player doesn\'t', rolled(id=secret.get('id')))
     roll(p1, 200, 'rolls 2d6 for themselves only', expression='2d6', audience='self')
-    got(s_p1, 'their own roll', typed('dice.rolled'))
-    not_got(s_dm, 'the DM doesn\'t see it', typed('dice.rolled'))
-    not_got(s_p2, 'nor the other player', typed('dice.rolled'))
-    expect('each one\'s state has what they may see, newest first',
+    mine = entry(got(s_p1, 'their own roll', rolled(audience='self')))
+    not_got(s_dm, 'the DM doesn\'t see it', rolled(id=mine.get('id')))
+    not_got(s_p2, 'nor the other player', rolled(id=mine.get('id')))
+    expect('each one\'s log has what they may see, newest first',
            ([x['audience'] for x in rolls(p1)[:2]], [x['audience'] for x in rolls(dm)[:2]],
             [x['audience'] for x in rolls(p2)[:2]]),
-           (['self', 'everyone'], ['dms', 'everyone'], ['dms', 'everyone']))
+           (['self', 'all'], ['self_dms', 'all'], ['self_dms', 'all']))
+    status(p2, 'PUT', f'/campaigns/{cid}/log/settings', 200, 'shares their rolls with the DMs', {'roll_share': 'dms'})
+    roll(p2, 200, 'rolls 1d4, saying nothing of who sees it', expression='1d4')
+    expect('it goes as they share their rolls', rolls(p2)[0]['audience'], 'self_dms')
+    status(p2, 'PUT', f'/campaigns/{cid}/log/settings', 200, 'shares with everyone again', {'roll_share': 'everyone'})
+
+    print('dice: labels, keep rules, references and purposes')
+    roll(p2, 200, 'rolls 8d6[Fire] # Fireball damage', expression='8d6[Fire] # Fireball damage')
+    fire = rolls(p2)[0]
+    expect('for its purpose, the dice labelled', ((fire.get('payload') or {}).get('purpose'),
+                                                  ((fire.get('payload') or {}).get('terms') or [{}])[0].get('label'),
+                                                  fire.get('body', '').startswith('Fireball damage: rolled 8d6 (')),
+           ('Fireball damage', 'Fire', True))
+    roll(p2, 200, 'rolls 1d20 + 2 adv, the word for advantage', expression='1d20 + 2 adv')
+    adv = (rolls(p2)[0].get('payload') or {})
+    d20 = (adv.get('terms') or [{}])[0]
+    expect('both d20s, one dropped, labelled advantage', (adv.get('mode'), len(d20.get('rolls') or []),
+                                                          len(d20.get('dropped') or []), d20.get('label')),
+           ('advantage', 2, 1, 'advantage'))
+    roll(p2, 200, 'rolls 4d6kh3', expression='4d6kh3')
+    four = ((rolls(p2)[0].get('payload') or {}).get('terms') or [{}])[0]
+    kept = [n for i, n in enumerate(four.get('rolls') or []) if i not in (four.get('dropped') or [])]
+    expect('the highest three count', (len(four.get('dropped') or []), sorted(kept) == sorted(four.get('rolls') or [])[1:],
+                                       (rolls(p2)[0].get('payload') or {}).get('total') == sum(kept)), (1, True, True))
+    roll(p2, 200, 'rolls 1d20 + @DEX + @PB as their one character', expression='1d20 + @DEX + @PB')
+    refs = ((rolls(p2)[0].get('payload') or {}).get('terms') or [])[1:]
+    expect('each filled in from the sheet and named', [(t.get('label'), isinstance(t.get('value'), int)) for t in refs],
+           [('DEX', True), ('PB', True)])
+    roll(dm, 422, 'rolls @DEX as a DM, speaking as nobody', expression='1d20 + @DEX')
+    roll(p2, 422, 'rolls @LUCK', expression='1d20 + @LUCK')
+    roll(p2, 422, 'rolls with advantage and disadvantage', expression='1d20 adv dis')
+    roll(p2, 422, 'rolls 3d6 adv (no d20)', expression='3d6 adv')
+    roll(p2, 422, 'rolls 1d20 + 1d20 + 2 adv (which d20?)', expression='1d20 + 1d20 + 2 adv')
+    roll(p2, 200, 'rolls 1d20 + 1d4[Guidance] adv: the d20 with advantage beside a d4',
+         expression='1d20 + 1d4[Guidance] adv')
+    guided = (rolls(p2)[0].get('payload') or {}).get('terms') or [{}, {}]
+    expect('two d20s for the d20, one d4', (len(guided[0].get('rolls') or []), len(guided[1].get('rolls') or []),
+                                            guided[1].get('label')), (2, 1, 'Guidance'))
+    roll(p2, 200, 'rolls 1d20 adv + 1d20: advantage on the first only', expression='1d20 adv + 1d20')
+    pair = (rolls(p2)[0].get('payload') or {}).get('terms') or [{}, {}]
+    expect('the first d20 twice, the second once', (len(pair[0].get('rolls') or []), pair[0].get('mode'),
+                                                    len(pair[1].get('rolls') or [])), (2, 'advantage', 1))
+    roll(p2, 422, 'rolls a label with no end', expression='1d6[fire')
     for bad, label in [('', 'nothing'), ('4', 'no dice'), ('1d6 * 2', 'a times'), ('101d6', '101 dice'),
                        ('1d101', 'a d101'), ('1d1', 'a d1'), ('1d6 + 1001', 'a number past 1000'),
                        ('1d2 ' * 11, 'eleven terms')]:
@@ -59,11 +117,11 @@ def check_dice(ctx, dm, p2, p1, s_dm, s_p2, s_p1, members, command):
     roll(p2, 422, 'rolls 2d20 with advantage', expression='2d20', mode='advantage')
     roll(p2, 422, 'rolls for nobody', expression='1d6', audience='nobody')
     roll(p2, 422, 'rolls with a made-up mode', expression='1d20', mode='lucky')
-    # quietly: 50 checks of the same thing would bury the rest
-    for _ in range(50):
-        p1.call('POST', f'{vtt}/commands', {'type': 'dice.roll', 'expression': '1d4', 'audience': 'self'})
-    expect('the table keeps its last 50', (len(rolls(p1)), all(x['expression'] == '1d4' for x in rolls(p1))), (50, True))
-    expect('the others\' rolls went with them', [x['audience'] for x in rolls(dm)], [])
+    # quietly: a dozen checks of the same thing would bury the rest
+    codes = [p1.call('POST', f'{vtt}/commands', {'type': 'dice.roll', 'expression': '1d4', 'audience': 'self'})[0]
+             for _ in range(11)]
+    expect('ten rolls in 10 seconds, then a 429 (the campaign log\'s rate limit)', (codes[0], codes[-1]), (200, 429))
+    expect('the state no longer carries rolls', 'dice_rolls' in (p1.call('GET', f'{vtt}/state')[1] or {}), False)
 
     print('dice: measures for the DMs')
     ruler = {'kind': 'ruler', 'from': {'x': 1.5, 'y': 1.5}, 'to': {'x': 4.5, 'y': 5.5}}

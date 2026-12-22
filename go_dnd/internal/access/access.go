@@ -114,6 +114,10 @@ const (
 	// the group inventory: the party's stash is everyone's; pins, quest items and hiding who holds one the DMs'
 	UseStash         CampaignAction = "use the party's stash"
 	ManageQuestItems CampaignAction = "pin items, mark quest items or hide who holds them"
+	// the campaign's log: reading and writing in it is every member's; clearing it, and deleting others' messages, the
+	// DMs'
+	UseLog    CampaignAction = "read and write in the campaign's log"
+	ManageLog CampaignAction = "clear the log or delete others' messages"
 	// the table (internal/tabletop); which scene and which tokens are decided below
 	ViewTable    CampaignAction = "open the campaign's table"
 	ManageScenes CampaignAction = "create, change or delete scenes, or move players between them"
@@ -128,12 +132,12 @@ const (
 func (c Campaign) Can(a CampaignAction) bool {
 	member := c.Role != None
 	switch a {
-	case ViewCampaign, AddOwnCharacter, ViewTable, UseStash:
+	case ViewCampaign, AddOwnCharacter, ViewTable, UseStash, UseLog:
 		return member
 	case Leave:
 		return member && !c.Owner // the owner is a permanent DM
 	case EditCampaign, ManageDMs, ManageInvites, RemoveMember, ApproveExceptions, Give, ManageScenes, PlaceTokens,
-		RunFights, ViewAsPlayer, ManageQuestItems:
+		RunFights, ViewAsPlayer, ManageQuestItems, ManageLog:
 		return c.Role == DM
 	case DeleteCampaign:
 		return c.Owner

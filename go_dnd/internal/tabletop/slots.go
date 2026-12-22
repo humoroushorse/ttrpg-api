@@ -239,6 +239,9 @@ func (c *command) rest() ([]Event, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := c.logRest(resting, kind); err != nil {
+		return nil, err
+	}
 	// once for the party, however many rest
 	moved, err := c.restWorldClock(kind)
 	return append(append(events, ended...), moved...), err

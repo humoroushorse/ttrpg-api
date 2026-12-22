@@ -947,10 +947,6 @@ components:
           type: array
           description: The scene's shared measures the caller may see, one a user.
           items: {$ref: '#/components/schemas/VttSharedMeasure'}
-        dice_rolls:
-          type: array
-          description: The table's last dice panel rolls the caller may see, newest first.
-          items: {$ref: '#/components/schemas/VttDiceRoll'}
         play: {$ref: '#/components/schemas/CampaignPlaySettings'}
         clock: {$ref: '#/components/schemas/VttClock'}
         members:
@@ -1085,24 +1081,9 @@ components:
         minute: {type: integer, minimum: 0, maximum: 1425, description: Minutes after midnight, in quarter hours.}
         exact: {type: boolean, description: "False: only the part of the day is known (minute is its start)."}
         part: {type: string, description: "The part of the day it's in, by the campaign's names."}
-    VttDiceRoll:
-      type: object
-      required: [id, user_id, name, expression, mode, terms, total, audience, created_at]
-      properties:
-        id: {type: string, format: uuid}
-        user_id: {type: string, format: uuid}
-        name: {type: string, description: Who rolled it.}
-        expression: {type: string, description: 'As rolled, tidied: "1d8 + 3d10 + 4".'}
-        mode: {type: string, enum: [normal, advantage, disadvantage]}
-        terms:
-          type: array
-          description: Each term in order, its dice with what each rolled, or a number.
-          items: {$ref: '#/components/schemas/VttDiceTerm'}
-        total: {type: integer}
-        audience: {type: string, enum: [everyone, dms, self]}
-        created_at: {type: string, format: date-time}
     VttDiceTerm:
       type: object
+      description: "A term of a roll, as a dice panel roll's log entry carries it (payload.terms)."
       required: [sign]
       properties:
         sign: {type: integer, enum: [1, -1]}
@@ -1532,8 +1513,8 @@ components:
         sends to the DMs, who allow it with token.move and its request_id or refuse it with move.refuse (request_id,
         user_id, token_id). A DM's own move past it is made, with warnings in the answer. move.undo: the caller's last
         move goes back with the movement it spent (this turn's in a fight, the last 15 minutes' outside one).
-        dice.roll (expression, mode, audience): the dice panel's roll, outside the game's own rolls; it needs no
-        scene_id and works behind the curtain. initiative.roll's rolled: the d20s a player rolled at the table, when
+        dice.roll (expression, mode, audience): the dice panel's roll, outside the game's own rolls, as a Rolls entry
+        in the campaign log (payload source dice); it needs no scene_id and works behind the curtain. initiative.roll's rolled: the d20s a player rolled at the table, when
         the campaign's play.dice is players (one, or two with advantage or disadvantage); left out, the server rolls.
         The campaign's clock (DMs; no scene_id): clock.set (day, minute, exact: what's left out stays), clock.next (on
         to the start of the next part of the day). A DM's rest moves an exact clock on 1 hour (short) or 8 (long).
@@ -1823,7 +1804,8 @@ components:
         move.requested (DMs; payload {request_id, token_id, x, y, path, feet, left, user_id}), move.refused (the
         player who asked and the DMs; payload {request_id, user_id, token_id}); token.moved carries request_id when it
         allows one,
-        dice.rolled (payload VttDiceRoll, to its audience), clock.changed (payload {clock: VttClock, passed: [{kind:
+        the campaign log's log.added, log.updated, log.removed and log.cleared (data CampaignEvent, each entry to its
+        audience, with no id: they're not table events; dice panel rolls are among them), clock.changed (payload {clock: VttClock, passed: [{kind:
         dawn, dusk or midnight, day}]}: what it went past, each once), items.changed (payload {character_id}: read its
         items again) and items.recharged (payload {character_id, items: [{character_item_id, name, dice, all, regained,
         rolls, pending, charges_left, charges_max}], undo_id}): to the character's editors and the DMs, play.updated (payload {play: CampaignPlaySettings}: the
