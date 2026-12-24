@@ -699,7 +699,14 @@
         "properties": [
           "Versatile (1d10)"
         ],
-        "mastery": "Sap"
+        "mastery": "Sap",
+        "damage_roll": {
+          "dice": "1d8",
+          "bonus": 3,
+          "ability": "str",
+          "type": "slashing",
+          "versatile": "1d10"
+        }
       },
       {
         "name": "Dagger",
@@ -728,7 +735,13 @@
           "Light",
           "Thrown (Range 20/60)"
         ],
-        "mastery": "Nick"
+        "mastery": "Nick",
+        "damage_roll": {
+          "dice": "1d4",
+          "bonus": 3,
+          "ability": "str",
+          "type": "piercing"
+        }
       },
       {
         "name": "Longbow",
@@ -757,7 +770,13 @@
           "Heavy",
           "Two-Handed"
         ],
-        "mastery": "Slow"
+        "mastery": "Slow",
+        "damage_roll": {
+          "dice": "1d8",
+          "bonus": 2,
+          "ability": "dex",
+          "type": "piercing"
+        }
       },
       {
         "name": "Unarmed Strike",
@@ -780,7 +799,13 @@
           ]
         },
         "damage": "4 Bludgeoning",
-        "properties": []
+        "properties": [],
+        "damage_roll": {
+          "flat": 1,
+          "bonus": 3,
+          "ability": "str",
+          "type": "bludgeoning"
+        }
       }
     ],
     "spellcasting": null,
@@ -1693,7 +1718,14 @@
         "properties": [
           "Versatile (1d10)"
         ],
-        "mastery": "Sap"
+        "mastery": "Sap",
+        "damage_roll": {
+          "dice": "1d8",
+          "bonus": 4,
+          "ability": "str",
+          "type": "slashing",
+          "versatile": "1d10"
+        }
       },
       {
         "name": "Dagger",
@@ -1722,7 +1754,13 @@
           "Light",
           "Thrown (Range 20/60)"
         ],
-        "mastery": "Nick"
+        "mastery": "Nick",
+        "damage_roll": {
+          "dice": "1d4",
+          "bonus": 4,
+          "ability": "str",
+          "type": "piercing"
+        }
       },
       {
         "name": "Longbow",
@@ -1751,7 +1789,13 @@
           "Heavy",
           "Two-Handed"
         ],
-        "mastery": "Slow"
+        "mastery": "Slow",
+        "damage_roll": {
+          "dice": "1d8",
+          "bonus": 2,
+          "ability": "dex",
+          "type": "piercing"
+        }
       },
       {
         "name": "Unarmed Strike",
@@ -1774,7 +1818,13 @@
           ]
         },
         "damage": "5 Bludgeoning",
-        "properties": []
+        "properties": [],
+        "damage_roll": {
+          "flat": 1,
+          "bonus": 4,
+          "ability": "str",
+          "type": "bludgeoning"
+        }
       }
     ],
     "spellcasting": null,

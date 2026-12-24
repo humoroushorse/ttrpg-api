@@ -112,13 +112,26 @@ type Sheet struct {
 	Resistances   []Defense           `json:"resistances"`
 	Conditional   []RollNote          `json:"conditional"`
 	Attacks       []Attack            `json:"attacks"`
-	Spellcasting  *SpellcastingSheet  `json:"spellcasting"` // null when the character doesn't cast
-	Spells        []GrantedSpell      `json:"spells"`       // from feats and species traits
-	ClassTable    map[string]any      `json:"class_table,omitempty"`
-	ChoicePoints  []ChoicePoint       `json:"choice_points"`
-	Issues        []Issue             `json:"issues"`
+	// what this character gives others to roll (Bardic Inspiration's die)
+	Gives        []GivenBonus       `json:"gives,omitempty"`
+	Spellcasting *SpellcastingSheet `json:"spellcasting"` // null when the character doesn't cast
+	Spells       []GrantedSpell     `json:"spells"`       // from feats and species traits
+	ClassTable   map[string]any     `json:"class_table,omitempty"`
+	ChoicePoints []ChoicePoint      `json:"choice_points"`
+	Issues       []Issue            `json:"issues"`
 	// NotComputed lists what the sheet can't work out yet (until the catalog has the data)
 	NotComputed []string `json:"not_computed"`
+}
+
+// GivenBonus is a bonus this character gives another creature (Bardic Inspiration): what that creature adds, at
+// this character's level. The table's effect named Feature, with this character as its source, carries it.
+type GivenBonus struct {
+	Feature string   `json:"feature"`
+	Die     string   `json:"die"`
+	On      []string `json:"on"`
+	Apply   string   `json:"apply,omitempty"`
+	Limit   string   `json:"limit,omitempty"`
+	Text    string   `json:"text,omitempty"`
 }
 
 // Abilities in sheet order.
@@ -245,9 +258,11 @@ func Compute(s Snapshot) Sheet {
 	c.features()
 	c.proficiencies()
 	c.spellcasting()
-	c.attacks()
-	c.choicePoints()
+	// before the attacks: an Always on cantrip a feat grants (True Strike) attacks with the feat's ability
 	c.grantedSpells()
+	c.attacks()
+	c.givenBonuses()
+	c.choicePoints()
 	c.unappliedModifiers()
 	c.issues()
 	sh.Issues = append(sh.Issues, s.RuleIssues...)
@@ -359,6 +374,10 @@ func (c *computer) rollModifiers(st *Stat, on ...string) {
 // throws: the Charisma modifier, minimum +1).
 func (c *computer) rollBonuses(st *Stat, on ...string) {
 	for _, e := range c.effects(false, "roll_bonus") {
+		// a die is rolled with the roll (sheetroll), and another creature's bonus isn't this one's
+		if e.Die != "" || e.Holder == "others" {
+			continue
+		}
 		if slices.ContainsFunc(e.On, func(o string) bool { return slices.Contains(on, o) }) {
 			n, note := c.amount(e.Effect, c.level)
 			st.add(e.src.label, "add", n, note)
@@ -393,5 +412,27 @@ func (c *computer) addRoll(st *Stat, mod, source string) {
 		st.Advantage = append(st.Advantage, source)
 	case "disadvantage":
 		st.Disadvantage = append(st.Disadvantage, source)
+	}
+}
+
+// givenBonuses: roll_bonus atoms for others (holder others), their die from the atom or the class table.
+func (c *computer) givenBonuses() {
+	for _, e := range c.effects(false, "roll_bonus") {
+		if e.Holder != "others" {
+			continue
+		}
+		die := e.Die
+		if die == "" && e.Table != "" {
+			die = c.tableText(e.Table)
+		}
+		if die == "" {
+			continue
+		}
+		_, feature, found := strings.Cut(e.src.label, ": ")
+		if !found {
+			feature = e.src.label
+		}
+		c.sheet.Gives = append(c.sheet.Gives, GivenBonus{Feature: feature, Die: die, On: e.On, Apply: e.Apply,
+			Limit: e.Limit, Text: e.Text})
 	}
 }

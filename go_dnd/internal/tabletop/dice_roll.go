@@ -1,20 +1,22 @@
 package tabletop
 
 import (
-	"errors"
-	"fmt"
+	"context"
+	"encoding/json"
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
+	"github.com/humoroushorse/go_dnd/internal/access"
 	"github.com/humoroushorse/go_dnd/internal/campaignlog"
 	"github.com/humoroushorse/go_dnd/internal/dice"
 	"github.com/humoroushorse/go_dnd/internal/httpx"
+	db "github.com/humoroushorse/go_dnd/internal/repository/tabletop"
 )
 
-// The rolls the campaign log shows as cards (docs/vtt/lld-dnd.md, "Campaign log"): the dice panel's and /r's, and
-// the game's own. Each carries its terms, labelled with where they came from, so every card draws the same way.
-
+// The table's rolls in the campaign log: the dice panel's and /r's, the game's own (initiative, recharges), and the
+// sheet's (roll.sheet, through campaignlog.RollFromSheet).
 // Kinds of the game's own rolls (rollPayload.Roll).
 const (
 	RollInitiative  = "initiative"
@@ -23,36 +25,8 @@ const (
 	manualRollTitle = "Manual roll"
 )
 
-// rollPayload is a roll entry's payload.
-type rollPayload struct {
-	// "dice": the dice panel's or /r
-	Source string `json:"source,omitempty"`
-	// the game's: initiative, last_charge, recharge
-	Roll string `json:"roll,omitempty"`
-	// what it's for: "Stealth", "Fireball damage", "Initiative"
-	Purpose    string          `json:"purpose"`
-	Expression string          `json:"expression"`
-	Mode       string          `json:"mode,omitempty"`
-	Terms      dice.Expression `json:"terms"`
-	Total      int             `json:"total"`
-	Item       string          `json:"item,omitempty"`
-	// a recharge: how many charges came back (at most what was used)
-	Regained *int `json:"regained,omitempty"`
-}
-
-// rollBody is a roll as text, for screen readers and as the card's fallback: "Stealth: rolled 1d20 (14) + 3 DEX = 17".
-func rollBody(purpose string, rolled dice.Expression, total int) string {
-	return fmt.Sprintf("%s: rolled %s = %d", purpose, rolled.Breakdown(), total)
-}
-
-// diceError is a mistake in typed dice as the API answers it.
-func diceError(err error) error {
-	var mistake *dice.Error
-	if errors.As(err, &mistake) {
-		return httpx.Unprocessable("expression: %s", mistake.Message)
-	}
-	return err
-}
+// a roll entry's payload and text are campaignlog.RollPayload and RollBody; diceError is its DiceError
+var diceError = campaignlog.DiceError
 
 // rollDice is dice.roll: the dice panel's roll or a /r line ("1d20 + @DEX adv # Stealth"). The server rolls; the
 // entry has no scene, so it reaches its audience wherever they are, behind the curtain too. @STR to @CHA and @PB come
@@ -115,8 +89,8 @@ func (c *command) rollDice() ([]Event, error) {
 		title = manualRollTitle
 	}
 	return nil, c.writeLog(campaignlog.Draft{Kind: campaignlog.KindRolls, EncounterID: fightID, Audience: audience,
-		CharacterID: characterID, Speaker: speaker, Body: rollBody(title, rolled, total),
-		Payload: rollPayload{Source: "dice", Purpose: purpose, Expression: rolled.String(), Mode: mode, Terms: rolled,
+		CharacterID: characterID, Speaker: speaker, Body: campaignlog.RollBody(title, rolled, total),
+		Payload: campaignlog.RollPayload{Source: "dice", Purpose: purpose, Expression: rolled.String(), Mode: mode, Terms: rolled,
 			Total: total}})
 }
 
@@ -156,4 +130,101 @@ func (c *command) resolveRefs(e dice.Expression, characterID *uuid.UUID) (dice.E
 		return n, ok
 	})
 	return resolved, diceError(err)
+}
+
+// rollSheet is roll.sheet: a roll from a character's sheet, built on the server so the bonuses are the sheet's and
+// what's on the character (its effects, conditions, exhaustion). From an attack's card (parent_entry_id) it's that
+// attack's damage, critical after a natural 20. Like dice.roll, the entry reaches its audience wherever they are,
+// and belongs to the fight on the command's scene. An effect the roll used up (a Bardic Inspiration die) goes.
+func (c *command) rollSheet() ([]Event, error) {
+	var in campaignlog.SheetRoll
+	for field, value := range map[string]*string{"kind": &in.Request.Kind, "attack": &in.Request.Attack,
+		"ability": &in.Request.Ability, "skill": &in.Request.Skill, "grip": &in.Request.Grip,
+		"damage_type": &in.Request.DamageType} {
+		if _, err := c.f.decode(field, value, false); err != nil {
+			return nil, err
+		}
+	}
+	for field, value := range map[string]*[]string{"use": &in.Request.Use, "skip": &in.Request.Skip} {
+		if _, err := c.f.decode(field, value, false); err != nil {
+			return nil, err
+		}
+	}
+	in.Mode = dice.Normal
+	if _, err := c.f.decode("mode", &in.Mode, false); err != nil {
+		return nil, err
+	}
+	if err := oneOf("mode", in.Mode, dice.Normal, dice.Advantage, dice.Disadvantage); err != nil {
+		return nil, err
+	}
+	if _, err := c.f.decode("character_id", &in.CharacterID, true); err != nil {
+		return nil, err
+	}
+	if _, err := c.f.decode("parent_entry_id", &in.ParentEntryID, true); err != nil {
+		return nil, err
+	}
+	fightID, err := c.fightNow()
+	if err != nil {
+		return nil, err
+	}
+	in.CampaignID, in.UserID, in.DM, in.EncounterID = c.scene.CampaignID, c.userID, c.viewer.DM(), fightID
+	result, err := campaignlog.RollFromSheet(c.ctx, c.q.Conn(), c.rolls, rollDie, in)
+	if err != nil {
+		return nil, err
+	}
+	if lt := c.logBook(); lt != nil {
+		lt.entries = append(lt.entries, result.Entry)
+		if result.Updated != nil {
+			lt.updated = append(lt.updated, *result.Updated)
+		}
+	}
+	return spendEffects(c.ctx, c.q, c.who, c.st, c.scene, result.CharacterID, result.Spent, c.userID, c.stats)
+}
+
+// spendEffects removes effects a sheet roll used up from the character, as effect.remove does.
+func spendEffects(ctx context.Context, q *db.Queries, who access.Campaign, st db.LockTableStateRow,
+	scene db.DndVttScene, characterID uuid.UUID, ids []uuid.UUID, by uuid.UUID, stats StatsFunc) ([]Event, error) {
+	var events []Event
+	for _, id := range ids {
+		f := fields{}
+		for key, value := range map[string]uuid.UUID{"character_id": characterID, "effect_id": id} {
+			raw, err := json.Marshal(value)
+			if err != nil {
+				return nil, err
+			}
+			f[key] = raw
+		}
+		c, err := newCommand(ctx, q, who, st, scene, by, nil, f, stats)
+		if err != nil {
+			return nil, err
+		}
+		e, err := c.removeEffect()
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, e)
+	}
+	return events, nil
+}
+
+// SpendEffects is spendEffects for a sheet roll made outside the table (the sheet page's), in the roll's
+// transaction; the returned function sends the events once it commits (campaignlog.EffectSpender).
+func (t *Table) SpendEffects(ctx context.Context, tx pgx.Tx, who access.Campaign, characterID uuid.UUID,
+	ids []uuid.UUID, by uuid.UUID) (func(context.Context), error) {
+	q := db.New(tx)
+	st, err := lock(ctx, q, who.ID, by)
+	if err != nil {
+		return nil, err
+	}
+	scene := db.DndVttScene{CampaignID: who.ID}
+	if at := current(st); at != nil {
+		if scene, err = liveScene(ctx, q, who.ID, *at); err != nil {
+			return nil, err
+		}
+	}
+	events, err := spendEffects(ctx, q, who, st, scene, characterID, ids, by, t.stats)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context) { t.Publish(ctx, events) }, nil
 }

@@ -51,13 +51,14 @@ WHERE campaign_id = @campaign_id::uuid
   AND (@older_than_days::integer = 0 OR created_at < now() - make_interval(days => @older_than_days::integer));
 
 -- name: RecentWrites :one
--- How many messages and dice panel rolls someone wrote in the campaign in the last 10 seconds (the rate limit).
+-- How many messages, dice panel rolls and sheet rolls someone wrote in the campaign in the last 10 seconds (the
+-- rate limit).
 SELECT count(*)::integer AS writes
 FROM dnd.campaign_log
 WHERE created_by = @user_id::uuid
   AND created_at > now() - interval '10 seconds'
   AND campaign_id = @campaign_id::uuid
-  AND (kind = 'chat' OR payload ->> 'source' = 'dice');
+  AND (kind = 'chat' OR payload ->> 'source' IN ('dice', 'sheet'));
 
 -- name: Speaker :one
 -- Who someone is in the campaign's log: their name, and the live characters they own in it (a player with one
@@ -141,3 +142,18 @@ SELECT c.name
 FROM dnd."character" c
 JOIN dnd.campaign_character cc ON cc.character_id = c.id AND cc.campaign_id = @campaign_id::uuid
 WHERE c.id = @id::uuid AND c.owner_id = @user_id::uuid AND c.deleted_at IS NULL;
+
+-- name: CampaignCharacterName :one
+-- A live character of the campaign's, whoever owns it: what a DM may roll for.
+SELECT c.name
+FROM dnd."character" c
+JOIN dnd.campaign_character cc ON cc.character_id = c.id AND cc.campaign_id = @campaign_id::uuid
+WHERE c.id = @id::uuid AND c.deleted_at IS NULL;
+
+-- name: SetLogDamageEntry :one
+-- An attack roll gets its damage roll, once: no row when it has one already (two clicks at once).
+UPDATE dnd.campaign_log
+SET payload = jsonb_set(payload, '{damage_entry_id}', to_jsonb(@damage_entry_id::uuid)),
+    updated_at = now(), updated_by = @user_id::uuid
+WHERE id = @id::uuid AND campaign_id = @campaign_id::uuid AND payload ->> 'damage_entry_id' IS NULL
+RETURNING *;

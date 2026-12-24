@@ -275,6 +275,10 @@ components:
           type: array
           nullable: true
           items: {type: object, additionalProperties: true}
+        effects:
+          type: array
+          description: "The ETL's effect atoms: what the spell does to a creature's numbers (Bless: roll_bonus 1d4 on attack and saving_throw)."
+          items: {type: object, additionalProperties: true}
         vtt: {$ref: '#/components/schemas/Vtt'}
     SpellPatch:
       type: object
@@ -317,6 +321,10 @@ components:
         stat_blocks:
           type: array
           nullable: true
+          items: {type: object, additionalProperties: true}
+        effects:
+          type: array
+          description: "The ETL's effect atoms: what the spell does to a creature's numbers (Bless: roll_bonus 1d4 on attack and saving_throw)."
           items: {type: object, additionalProperties: true}
         vtt: {$ref: '#/components/schemas/Vtt'}
         activation_cost: {type: string, nullable: true, description: Generated from vtt.}

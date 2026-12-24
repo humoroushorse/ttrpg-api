@@ -30,6 +30,14 @@ type Snapshot struct {
 	// the optional rule: a class with a spellbook (Wizard) learns its spells into it at each level
 	// and prepares from it
 	SpellbookRule bool `json:"spellbook_rule,omitempty"`
+	// its Always on switches that are on, with their atoms (True Strike's attack_variant)
+	AlwaysOn []AlwaysOnSpell `json:"always_on,omitempty"`
+}
+
+// AlwaysOnSpell is an at-will spell switched on for the character.
+type AlwaysOnSpell struct {
+	Name    string   `json:"name"`
+	Effects []Effect `json:"effects"`
 }
 
 // Class is the character's class (single class until multiclassing).
@@ -188,21 +196,30 @@ type PreparedSpell struct {
 // Effect is one of the ETL's effect atoms (ttrpg-data-dnd/playwright-data/docs/
 // effects-and-prerequisites-schema.md). Only the fields the sheet reads are here.
 type Effect struct {
-	Type        string        `json:"type"` // ac_set, hp_bonus, skill_proficiency, grant_spell, ...
-	Text        string        `json:"text,omitempty"`
-	Ability     string        `json:"ability,omitempty"`
-	Amount      *int          `json:"amount,omitempty"`
-	Max         *int          `json:"max,omitempty"`
-	Value       *int          `json:"value,omitempty"`
-	Skill       string        `json:"skill,omitempty"`
-	Tool        string        `json:"tool,omitempty"`
-	Language    string        `json:"language,omitempty"`
-	Spell       string        `json:"spell,omitempty"` // spell slug
-	Uses        string        `json:"uses,omitempty"`  // "1/long rest"
-	DamageType  string        `json:"damage_type,omitempty"`
-	Condition   string        `json:"condition,omitempty"`
-	Mod         string        `json:"mod,omitempty"` // advantage | disadvantage
-	On          []string      `json:"on,omitempty"`  // ability_check:stealth, saving_throw:int, initiative; armored, unarmored, no_shield, no_heavy_armor
+	Type       string `json:"type"` // ac_set, hp_bonus, skill_proficiency, grant_spell, ...
+	Text       string `json:"text,omitempty"`
+	Ability    string `json:"ability,omitempty"`
+	Amount     *int   `json:"amount,omitempty"`
+	Max        *int   `json:"max,omitempty"`
+	Value      *int   `json:"value,omitempty"`
+	Skill      string `json:"skill,omitempty"`
+	Tool       string `json:"tool,omitempty"`
+	Language   string `json:"language,omitempty"`
+	Spell      string `json:"spell,omitempty"` // spell slug
+	Uses       string `json:"uses,omitempty"`  // "1/long rest"
+	DamageType string `json:"damage_type,omitempty"`
+	Condition  string `json:"condition,omitempty"`
+	Mod        string `json:"mod,omitempty"` // advantage | disadvantage
+	// roll_bonus: a die instead of an amount ("1d4"; "-1d4" for Bane), whether it's added by itself (always) or
+	// offered before the roll (offered), how often (once: the effect ends after it; once_per_turn), and whose rolls
+	// it's for (others: the creature given it, as Bardic Inspiration's die, not the one with the feature)
+	Die    string `json:"die,omitempty"`
+	Apply  string `json:"apply,omitempty"`
+	Limit  string `json:"limit,omitempty"`
+	Holder string `json:"holder,omitempty"`
+	// it depends on what the sheet can't see (Frightened: the source in sight): on by default, anyone may skip it
+	Situational bool          `json:"situational,omitempty"`
+	On          []string      `json:"on,omitempty"` // ability_check:stealth, saving_throw:int, initiative; armored, unarmored, no_shield, no_heavy_armor
 	AddDex      *bool         `json:"add_dex,omitempty"`
 	DexCap      *int          `json:"dex_cap,omitempty"`
 	Kind        string        `json:"kind,omitempty"` // sense / speed kind, armor / weapon category
@@ -214,6 +231,15 @@ type Effect struct {
 	Option      string        `json:"option,omitempty"` // only with this named option picked
 	Choice      *EffectChoice `json:"choice,omitempty"`
 	SpellFilter *SpellFilter  `json:"spell_filter,omitempty"`
+	// attack_variant (True Strike, Shillelagh): the weapons it changes by name (none: every weapon), the spellcasting
+	// ability instead of Str or Dex, the damage types it may deal besides the weapon's, the weapon's die and extra
+	// damage (of DamageType) by character level, and Action "action" when the attack is the spell's action
+	Weapons         []string          `json:"weapons,omitempty"`
+	UseSpellcasting bool              `json:"use_spellcasting,omitempty"`
+	DamageTypes     []string          `json:"damage_types,omitempty"`
+	DamageDie       map[string]string `json:"damage_die,omitempty"`
+	ExtraDamage     map[string]string `json:"extra_damage,omitempty"`
+	Action          string            `json:"action,omitempty"`
 }
 
 // EffectChoice is the pick an effect asks for: count of from, or of anything when Any.

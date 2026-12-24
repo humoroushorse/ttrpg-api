@@ -630,7 +630,13 @@
           ]
         },
         "damage": "5 Bludgeoning",
-        "properties": []
+        "properties": [],
+        "damage_roll": {
+          "flat": 1,
+          "bonus": 4,
+          "ability": "str",
+          "type": "bludgeoning"
+        }
       }
     ],
     "spellcasting": null,

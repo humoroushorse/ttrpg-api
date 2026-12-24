@@ -85,6 +85,8 @@ var Table = (&table.Table{
 		{Name: "difficulty_class_saving_throw", Type: table.Text, Nullable: true, Coerce: dcAsText},
 		{Name: "difficulty_class_type", Type: table.Text, Nullable: true, Grid: grid.Set},
 		{Name: "stat_blocks", Type: table.JSON, Shape: "array", Nullable: true, Default: []any{}},
+		// the ETL's effect atoms (Bless: roll_bonus 1d4 on attack and saving_throw)
+		{Name: "effects", Type: table.JSON, Shape: "array", Default: []any{}},
 		{Name: "is_homebrew", Type: table.Bool, Grid: grid.Boolean},
 		catalog.VersionKey,
 		{Name: "vtt", Type: table.JSON, Shape: "object", Required: true, Check: checkVTT},

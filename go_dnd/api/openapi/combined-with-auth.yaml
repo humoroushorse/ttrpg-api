@@ -67,14 +67,26 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TokenResponse'
+        '400':
+          description: Username or password missing (invalid_request)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
-          description: Invalid credentials
+          description: Wrong username or password, or a disabled account (invalid_credentials)
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '500':
-          description: Internal server error
+          description: Keycloak refused the request for another reason, our setup (login_failed)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Keycloak couldn't be reached, timed out (10 s) or failed (auth_unavailable)
           content:
             application/json:
               schema:
@@ -196,13 +208,33 @@ paths:
               schema:
                 $ref: '#/components/schemas/UserInfo'
         '400':
-          description: Invalid request or user already exists
+          description: 'The details weren''t accepted: a field missing or the body unreadable (invalid_request),
+            a password
+
+            under 8 characters or against the realm''s password policy (weak_password), or another refusal
+
+            (invalid_user). The message is fixed text; Keycloak''s own goes to the log only.
+
+            '
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The username is taken (username_taken), the email is (email_taken), or Keycloak didn't say
+            which (user_exists)
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '500':
-          description: Internal server error
+          description: Keycloak refused the request for another reason (registration_failed)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Keycloak couldn't be reached, timed out (10 s), failed, or refused the admin token (auth_unavailable)
           content:
             application/json:
               schema:
@@ -339,6 +371,118 @@ paths:
         '403':
           $ref: '#/components/responses/Error'
         '404':
+          $ref: '#/components/responses/Error'
+  /api/v1/campaigns/{entity_id}/log/rolls:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    post:
+      tags:
+      - Campaigns
+      operationId: rollCampaignLog
+      summary: Roll from a character's sheet into the log (the character's owner, or the campaign's DMs)
+      description: 'The server builds the roll from the sheet, each term labelled with where it came from: an attack
+        (its to-hit), its damage, a save, an ability check, a skill check. The entry is a rolls entry with payload
+        source sheet, kind, sheet (what it came from), and for an attack damage (what its card''s Roll damage rolls).
+        With parent_entry_id (an attack roll''s entry), its damage: that attack''s, its dice doubled after a natural
+        20, once; the attack''s entry gets damage_entry_id (log.updated). The table sends roll.sheet instead, so
+        the roll belongs to the fight. Counts toward the log''s ten messages and rolls per 10 seconds.'
+      parameters:
+      - $ref: '#/components/parameters/OpId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CampaignLogSheetRoll'
+      responses:
+        '200':
+          description: The roll's entry (the one already written, for an Op-Id sent again)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignLogEntry'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /api/v1/campaigns/{entity_id}/log/rolls/preview:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    post:
+      tags:
+      - Campaigns
+      operationId: previewCampaignLogRoll
+      summary: What a sheet roll would add, nothing rolled or written (the character's owner, or the campaign's
+        DMs)
+      description: 'For a table without the app''s dice: the labelled terms the roll would have (its sheet bonuses
+        and its situation''s), its mode and why, and the offered bonuses it could use. The same body as POST .../log/rolls,
+        without parent_entry_id.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CampaignLogSheetRoll'
+      responses:
+        '200':
+          description: The roll as it would be built
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - purpose
+                - kind
+                - terms
+                - mode
+                properties:
+                  purpose:
+                    type: string
+                  kind:
+                    type: string
+                  terms:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                    description: The dice terms
+                    labelled: null
+                    unrolled.: null
+                  mode:
+                    type: string
+                    enum:
+                    - normal
+                    - advantage
+                    - disadvantage
+                  mode_reasons:
+                    type: array
+                    items:
+                      type: string
+                  skipped:
+                    type: array
+                    items:
+                      type: string
+                  optional:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                    description: Offered bonuses that would apply if used.
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
           $ref: '#/components/responses/Error'
   /api/v1/campaigns/{entity_id}/log/clear:
     parameters:
@@ -3358,6 +3502,44 @@ paths:
           $ref: '#/components/responses/Error'
         '422':
           $ref: '#/components/responses/Error'
+  /api/v1/characters/{entity_id}/always-on/{spell_id}:
+    parameters:
+    - *id001
+    - $ref: '#/components/parameters/SpellId'
+    put:
+      tags:
+      - Characters
+      operationId: switchOnCharacterSpell
+      summary: Switch one of the character's Always on cantrips on (Guidance on every check, True Strike on its
+        attacks)
+      description: The character's own, in or out of a campaign, until switched off; its owner, its editors and
+        its campaign's DMs. A 422 for a spell that isn't one of its cantrips with an atom Always on is for (roll_bonus,
+        attack_variant). Not a change to its build, so no version and no history.
+      responses:
+        '204':
+          description: Switched on
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+      - Characters
+      operationId: switchOffCharacterSpell
+      summary: Switch an Always on cantrip off (off already is fine)
+      responses:
+        '204':
+          description: Switched off
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
   /api/v1/characters/{entity_id}/modifiers:
     parameters:
     - *id001
@@ -4109,6 +4291,32 @@ paths:
               schema:
                 $ref: '#/components/schemas/IncomingTransferList'
         '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /api/v1/campaigns/{entity_id}/characters/{character_id}/roll-situation:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    - $ref: '#/components/parameters/CharacterId'
+    get:
+      tags:
+      - Campaigns
+      operationId: getRollSituation
+      summary: What changes the character's sheet rolls right now (whoever may see its sheet)
+      description: Its effects' bonuses (Bless 1d4 on attacks and saves; a Bardic Inspiration die, offered) and
+        its Always on switches' (Guidance), its conditions' advantage and disadvantage, and its exhaustion, as the
+        roll builds them, with its Always on switches. Each has the key a roll's use and skip name, whether it hurts,
+        and whether the caller may skip it. An effect only the DMs see is in a DM's only.
+      responses:
+        '200':
+          description: The situation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RollSituation'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
@@ -5999,6 +6207,78 @@ components:
         more:
           type: boolean
           description: There are more entries past this page.
+    CampaignLogSheetRoll:
+      type: object
+      required:
+      - kind
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum:
+          - attack
+          - damage
+          - save
+          - check
+          - skill
+        character_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: Whose sheet. Required unless parent_entry_id says (the attack's character).
+        attack:
+          type: string
+          description: 'attack, damage: the attack''s name as the sheet lists it (Longsword, Unarmed Strike).'
+        ability:
+          type: string
+          enum:
+          - str
+          - dex
+          - con
+          - int
+          - wis
+          - cha
+          description: save, check.
+        skill:
+          type: string
+          description: 'skill: the skill''s code (stealth, sleight_of_hand).'
+        grip:
+          type: string
+          enum:
+          - one_handed
+          - two_handed
+          description: 'damage: a versatile weapon''s two-handed die; one_handed by default.'
+        damage_type:
+          type: string
+          description: 'damage: one of the types the attack card offers (True Strike: radiant); the weapon''s by
+            default.'
+        mode:
+          type: string
+          enum:
+          - normal
+          - advantage
+          - disadvantage
+          default: normal
+          description: The d20's; damage ignores it.
+        parent_entry_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: An attack roll's entry, for its damage (kind damage). Who rolled the attack, or a DM.
+        use:
+          type: array
+          items:
+            type: string
+          description: 'Offered bonuses and modes to use, by key: effect:<effect id> (a Bardic Inspiration die,
+            Guidance with no skill picked), condition:<code> (Frightened while its source is in sight). A key that
+            doesn''t apply is a 422.'
+        skip:
+          type: array
+          items:
+            type: string
+          description: Bonuses and modes to leave off this roll, by the same keys, and exhaustion. A player skips
+            only what helps (Bless); what hurts (Bane, Poisoned, exhaustion) only a DM. The entry's payload says
+            what was skipped.
     CampaignLogMessage:
       type: object
       required:
@@ -7676,6 +7956,127 @@ components:
       additionalProperties: true
       description: Only the fields to change (any of SubclassFields).
       type: object
+    RollSituation:
+      type: object
+      required:
+      - bonuses
+      - modes
+      - exhaustion
+      - edition
+      - exhaustion_skippable
+      - always_on
+      properties:
+        bonuses:
+          type: array
+          items:
+            type: object
+            required:
+            - key
+            - label
+            - 'on'
+            - apply
+            - harmful
+            - skippable
+            properties:
+              key:
+                type: string
+                description: effect:<effect id>
+              label:
+                type: string
+              die:
+                type: string
+                description: 1d4; -1d4 takes away
+              amount:
+                type: integer
+              'on':
+                type: array
+                items:
+                  type: string
+                description: attack, damage, saving_throw[:ability], ability_check[:ability or skill]
+              apply:
+                type: string
+                enum:
+                - always
+                - offered
+              once:
+                type: boolean
+                description: The effect ends after the roll that uses it.
+              effect_id:
+                type: string
+                format: uuid
+              kept:
+                type: boolean
+                description: From an Always on switch (key always:<spell id>), not an effect.
+              harmful:
+                type: boolean
+              skippable:
+                type: boolean
+                description: The caller may leave it off a roll.
+        modes:
+          type: array
+          items:
+            type: object
+            required:
+            - key
+            - label
+            - mode
+            - 'on'
+            - harmful
+            - skippable
+            properties:
+              key:
+                type: string
+                description: condition:<code>
+              label:
+                type: string
+              mode:
+                type: string
+                enum:
+                - advantage
+                - disadvantage
+              'on':
+                type: array
+                items:
+                  type: string
+              offered:
+                type: boolean
+              situational:
+                type: boolean
+                description: It depends on what the sheet can't see (Frightened); anyone may skip it.
+              harmful:
+                type: boolean
+              skippable:
+                type: boolean
+        exhaustion:
+          type: integer
+          minimum: 0
+          maximum: 6
+        edition:
+          type: integer
+          enum:
+          - 2014
+          - 2024
+        exhaustion_skippable:
+          type: boolean
+          description: Only a DM may leave exhaustion off a roll.
+        always_on:
+          type: array
+          description: The character's Always on switches, its cantrips that change rolls or attacks (Guidance,
+            True Strike), each on or not (PUT and DELETE /characters/{id}/always-on/{spell_id}).
+          items:
+            type: object
+            required:
+            - spell_id
+            - name
+            - 'on'
+            properties:
+              spell_id:
+                type: string
+                format: uuid
+              name:
+                type: string
+              'on':
+                type: boolean
     CharacterCreate:
       type: object
       required:
@@ -8601,6 +9002,14 @@ components:
                   type: string
               mastery:
                 type: string
+              variant:
+                type: string
+                description: The Always on spells changing it (True Strike); its name says so too ("Longsword (True
+                  Strike)").
+              note:
+                type: string
+                description: What the variant means for the turn ("True Strike is your action, one attack, not Extra
+                  Attack").
         spellcasting:
           type: object
           nullable: true
@@ -9400,6 +9809,13 @@ components:
           items:
             type: object
             additionalProperties: true
+        effects:
+          type: array
+          description: 'The ETL''s effect atoms: what the spell does to a creature''s numbers (Bless: roll_bonus
+            1d4 on attack and saving_throw).'
+          items:
+            type: object
+            additionalProperties: true
         vtt:
           $ref: '#/components/schemas/Vtt'
     SpellPatch:
@@ -9482,6 +9898,13 @@ components:
         stat_blocks:
           type: array
           nullable: true
+          items:
+            type: object
+            additionalProperties: true
+        effects:
+          type: array
+          description: 'The ETL''s effect atoms: what the spell does to a creature''s numbers (Bless: roll_bonus
+            1d4 on attack and saving_throw).'
           items:
             type: object
             additionalProperties: true
@@ -10122,6 +10545,14 @@ components:
         source_character_id:
           type: string
           format: uuid
+        spell_id:
+          type: string
+          format: uuid
+          description: 'A spell effect''s catalog spell: its effect atoms change the bearer''s rolls. Left out,
+            the effect only shows.'
+        choice:
+          type: string
+          description: 'What the spell''s rules had the caster pick (Guidance 2024: the skill).'
         duration:
           type: object
           properties:
@@ -11575,17 +12006,20 @@ components:
         token_id). A DM''s own move past it is made, with warnings in the answer. move.undo: the caller''s last
         move goes back with the movement it spent (this turn''s in a fight, the last 15 minutes'' outside one).
         dice.roll (expression, mode, audience): the dice panel''s roll, outside the game''s own rolls, as a Rolls
-        entry in the campaign log (payload source dice); it needs no scene_id and works behind the curtain. initiative.roll''s
-        rolled: the d20s a player rolled at the table, when the campaign''s play.dice is players (one, or two with
-        advantage or disadvantage); left out, the server rolls. The campaign''s clock (DMs; no scene_id): clock.set
-        (day, minute, exact: what''s left out stays), clock.next (on to the start of the next part of the day).
-        A DM''s rest moves an exact clock on 1 hour (short) or 8 (long). Passing an item''s recharge time recharges
-        it (items.recharged), or with play.dice players leaves it waiting. Items: action.take with action item uses
-        one up (a potion, a scroll) or spends item_charges (default 1); spending the last rolls a d20 (last_charge_roll:
-        the player''s, with play.dice players). spell.cast with item_id casts from it, spending item_charges instead
-        of a slot (slot none, under cast_without_slot). item.undo (undo_id: the answer''s item.undo_id, or items.recharged''s;
-        the one who did it or a DM, once, within the hour, unless the item changed since). item.recharge (character_id,
-        character_item_id, rolled: each die): a waiting recharge rolled.'
+        entry in the campaign log (payload source dice); it needs no scene_id and works behind the curtain. roll.sheet
+        (kind, character_id, attack, ability, skill, grip, mode, parent_entry_id): a roll the server builds from
+        the character''s sheet, as POST /campaigns/{id}/log/rolls does, belonging to the fight on the command''s
+        scene; it works behind the curtain too. initiative.roll''s rolled: the d20s a player rolled at the table,
+        when the campaign''s play.dice is players (one, or two with advantage or disadvantage); left out, the server
+        rolls. The campaign''s clock (DMs; no scene_id): clock.set (day, minute, exact: what''s left out stays),
+        clock.next (on to the start of the next part of the day). A DM''s rest moves an exact clock on 1 hour (short)
+        or 8 (long). Passing an item''s recharge time recharges it (items.recharged), or with play.dice players
+        leaves it waiting. Items: action.take with action item uses one up (a potion, a scroll) or spends item_charges
+        (default 1); spending the last rolls a d20 (last_charge_roll: the player''s, with play.dice players). spell.cast
+        with item_id casts from it, spending item_charges instead of a slot (slot none, under cast_without_slot).
+        item.undo (undo_id: the answer''s item.undo_id, or items.recharged''s; the one who did it or a DM, once,
+        within the hour, unless the item changed since). item.recharge (character_id, character_item_id, rolled:
+        each die): a waiting recharge rolled.'
       properties:
         type:
           type: string
@@ -11637,6 +12071,7 @@ components:
           - move.refuse
           - move.undo
           - dice.roll
+          - roll.sheet
           - clock.set
           - clock.next
           - item.undo
@@ -11660,6 +12095,59 @@ components:
           enum:
           - character
           - marker
+          - attack
+          - damage
+          - save
+          - check
+          - skill
+          description: 'token.add: character or marker. roll.sheet: what to roll from the sheet.'
+        attack:
+          type: string
+          description: 'roll.sheet (attack, damage): the attack''s name as the sheet lists it.'
+        ability:
+          type: string
+          enum:
+          - str
+          - dex
+          - con
+          - int
+          - wis
+          - cha
+          description: roll.sheet (save, check).
+        skill:
+          type: string
+          description: 'roll.sheet (skill): the skill''s code (stealth, sleight_of_hand).'
+        grip:
+          type: string
+          enum:
+          - one_handed
+          - two_handed
+          description: 'roll.sheet (damage): a versatile weapon''s two-handed die; one_handed by default.'
+        damage_type:
+          type: string
+          description: 'roll.sheet (damage): one of the types the attack card offers (True Strike: radiant); the
+            weapon''s by default.'
+        parent_entry_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: 'roll.sheet (damage): the attack roll''s log entry whose damage this is (who rolled it, or
+            a DM; once). Its dice are doubled after a natural 20.'
+        use:
+          type: array
+          items:
+            type: string
+          description: 'roll.sheet: offered bonuses and modes to use, by key (as POST /campaigns/{id}/log/rolls).'
+        skip:
+          type: array
+          items:
+            type: string
+          description: 'roll.sheet: bonuses and modes to leave off, by key (a player skips only what helps).'
+        choice:
+          type: string
+          maxLength: 40
+          description: 'effect.add with spell_id: what the spell''s rules ask the caster to pick (Guidance 2024:
+            a skill code).'
         character_id:
           type: string
           format: uuid
@@ -11820,8 +12308,8 @@ components:
           - normal
           - advantage
           - disadvantage
-          description: 'initiative.roll, combatant.add, dice.roll (a single d20 only): one d20 (default), or two
-            keeping the higher or the lower.'
+          description: 'initiative.roll, combatant.add, dice.roll (a single d20 only), roll.sheet (not damage):
+            one d20 (default), or two keeping the higher or the lower.'
         initiative_bonus:
           type: integer
           minimum: -50
@@ -12026,7 +12514,8 @@ components:
           format: uuid
           nullable: true
           description: 'area.add of a spell area: the catalog spell (its name when spell_name is left out); summon.place:
-            the spell summoning it.'
+            the spell summoning it; effect.add of a spell effect: its catalog spell, whose effect atoms change the
+            bearer''s rolls (Bless).'
         option:
           type: integer
           minimum: 0

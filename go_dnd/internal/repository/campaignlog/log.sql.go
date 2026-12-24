@@ -73,6 +73,26 @@ func (q *Queries) AddLogEntry(ctx context.Context, arg AddLogEntryParams) (DndCa
 	return i, err
 }
 
+const campaignCharacterName = `-- name: CampaignCharacterName :one
+SELECT c.name
+FROM dnd."character" c
+JOIN dnd.campaign_character cc ON cc.character_id = c.id AND cc.campaign_id = $1::uuid
+WHERE c.id = $2::uuid AND c.deleted_at IS NULL
+`
+
+type CampaignCharacterNameParams struct {
+	CampaignID uuid.UUID `json:"campaign_id"`
+	ID         uuid.UUID `json:"id"`
+}
+
+// A live character of the campaign's, whoever owns it: what a DM may roll for.
+func (q *Queries) CampaignCharacterName(ctx context.Context, arg CampaignCharacterNameParams) (string, error) {
+	row := q.db.QueryRow(ctx, campaignCharacterName, arg.CampaignID, arg.ID)
+	var name string
+	err := row.Scan(&name)
+	return name, err
+}
+
 const characterSpeaker = `-- name: CharacterSpeaker :one
 SELECT name, owner_id FROM dnd."character" WHERE id = $1::uuid
 `
@@ -461,7 +481,7 @@ FROM dnd.campaign_log
 WHERE created_by = $1::uuid
   AND created_at > now() - interval '10 seconds'
   AND campaign_id = $2::uuid
-  AND (kind = 'chat' OR payload ->> 'source' = 'dice')
+  AND (kind = 'chat' OR payload ->> 'source' IN ('dice', 'sheet'))
 `
 
 type RecentWritesParams struct {
@@ -469,7 +489,8 @@ type RecentWritesParams struct {
 	CampaignID uuid.UUID `json:"campaign_id"`
 }
 
-// How many messages and dice panel rolls someone wrote in the campaign in the last 10 seconds (the rate limit).
+// How many messages, dice panel rolls and sheet rolls someone wrote in the campaign in the last 10 seconds (the
+// rate limit).
 func (q *Queries) RecentWrites(ctx context.Context, arg RecentWritesParams) (int32, error) {
 	row := q.db.QueryRow(ctx, recentWrites, arg.UserID, arg.CampaignID)
 	var writes int32
@@ -491,6 +512,51 @@ func (q *Queries) RollShare(ctx context.Context, arg RollShareParams) (string, e
 	var roll_share string
 	err := row.Scan(&roll_share)
 	return roll_share, err
+}
+
+const setLogDamageEntry = `-- name: SetLogDamageEntry :one
+UPDATE dnd.campaign_log
+SET payload = jsonb_set(payload, '{damage_entry_id}', to_jsonb($1::uuid)),
+    updated_at = now(), updated_by = $2::uuid
+WHERE id = $3::uuid AND campaign_id = $4::uuid AND payload ->> 'damage_entry_id' IS NULL
+RETURNING id, campaign_id, kind, encounter_id, audience, recipients, character_id, speaker, body, payload, edited_at, op_id, created_at, created_by, updated_at, updated_by
+`
+
+type SetLogDamageEntryParams struct {
+	DamageEntryID uuid.UUID `json:"damage_entry_id"`
+	UserID        uuid.UUID `json:"user_id"`
+	ID            uuid.UUID `json:"id"`
+	CampaignID    uuid.UUID `json:"campaign_id"`
+}
+
+// An attack roll gets its damage roll, once: no row when it has one already (two clicks at once).
+func (q *Queries) SetLogDamageEntry(ctx context.Context, arg SetLogDamageEntryParams) (DndCampaignLog, error) {
+	row := q.db.QueryRow(ctx, setLogDamageEntry,
+		arg.DamageEntryID,
+		arg.UserID,
+		arg.ID,
+		arg.CampaignID,
+	)
+	var i DndCampaignLog
+	err := row.Scan(
+		&i.ID,
+		&i.CampaignID,
+		&i.Kind,
+		&i.EncounterID,
+		&i.Audience,
+		&i.Recipients,
+		&i.CharacterID,
+		&i.Speaker,
+		&i.Body,
+		&i.Payload,
+		&i.EditedAt,
+		&i.OpID,
+		&i.CreatedAt,
+		&i.CreatedBy,
+		&i.UpdatedAt,
+		&i.UpdatedBy,
+	)
+	return i, err
 }
 
 const setRollShare = `-- name: SetRollShare :execrows

@@ -25,6 +25,8 @@ type Table struct {
 	stats StatsFunc
 	// what a character can cast, for its action lists (SetCharacterSpells)
 	spells SpellsFunc
+	// a character's rolls from its sheet (SetSheetRolls)
+	rolls campaignlog.BuildFunc
 	// the campaign log: entries the table's writes made go out through it, and its streams join the feed
 	// (SetCampaignLog)
 	campaignLog *campaignlog.Publisher
@@ -37,6 +39,9 @@ func (t *Table) SetCharacterStats(fn StatsFunc) { t.stats = fn }
 
 // SetCharacterSpells hands the table the characters package's spell lists for a character. Call it at startup.
 func (t *Table) SetCharacterSpells(fn SpellsFunc) { t.spells = fn }
+
+// SetSheetRolls hands the table the characters package's roll builder (roll.sheet). Call it at startup.
+func (t *Table) SetSheetRolls(fn campaignlog.BuildFunc) { t.rolls = fn }
 
 // SetCampaignLog hands the table the campaign feed and the log's publisher. Call it at startup.
 func (t *Table) SetCampaignLog(feed *campaignfeed.Feed, publisher *campaignlog.Publisher) {
@@ -52,6 +57,9 @@ func (t *Table) publishLog(ctx context.Context, campaignID, by uuid.UUID, book *
 		t.campaignLog.Cleared(ctx, campaignID, by)
 	}
 	t.campaignLog.Added(ctx, book.entries...)
+	for _, e := range book.updated {
+		t.campaignLog.Updated(ctx, e)
+	}
 }
 
 // NewTable returns a Table that publishes through hub.

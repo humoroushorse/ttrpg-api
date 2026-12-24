@@ -13,6 +13,7 @@ import (
 type Querier interface {
 	// The 2024 rules glossary's actions (Attack, Dash, ...), for the action lists' descriptions.
 	ActionGlossary(ctx context.Context) ([]ActionGlossaryRow, error)
+	AddAlwaysOn(ctx context.Context, arg AddAlwaysOnParams) (int64, error)
 	AddEditor(ctx context.Context, arg AddEditorParams) (int64, error)
 	AddItemQuantity(ctx context.Context, arg AddItemQuantityParams) error
 	AddPreparedSpell(ctx context.Context, arg AddPreparedSpellParams) (int64, error)
@@ -34,6 +35,9 @@ type Querier interface {
 	// A live campaign's rules.
 	CampaignRules(ctx context.Context, id uuid.UUID) ([]byte, error)
 	CancelTransfer(ctx context.Context, characterID uuid.UUID) (int64, error)
+	// A character's cantrips with effect atoms, by id or by slug or name in an edition (a feat's or trait's), for Always
+	// apply (Guidance's roll_bonus).
+	CantripEffects(ctx context.Context, arg CantripEffectsParams) ([]CantripEffectsRow, error)
 	// A character's item with its name and text, for a move.
 	CarriedItem(ctx context.Context, arg CarriedItemParams) (CarriedItemRow, error)
 	CatalogItemLive(ctx context.Context, id uuid.UUID) (bool, error)
@@ -49,6 +53,8 @@ type Querier interface {
 	// Every catalog entry the character uses (classes, choices, prepared spells), as the content rules
 	// see it, for checking against a rule set.
 	CharacterPicks(ctx context.Context, arg CharacterPicksParams) ([]CharacterPicksRow, error)
+	// What's on a character in its campaign as it rolls: its effects and exhaustion (sheet rolls).
+	CharacterPlayEffects(ctx context.Context, arg CharacterPlayEffectsParams) (CharacterPlayEffectsRow, error)
 	// The limited uses a character has used in its campaign. No row: none used.
 	CharacterUsesUsed(ctx context.Context, arg CharacterUsesUsedParams) ([]byte, error)
 	// What was granted by this choice: other choices (which block removing it) and items (which stay).
@@ -61,6 +67,8 @@ type Querier interface {
 	// A spell's level, and when the class's spells change (long_rest, level_up; "" when the catalog doesn't say).
 	ClassSpellPreparation(ctx context.Context, arg ClassSpellPreparationParams) (ClassSpellPreparationRow, error)
 	ClearEditors(ctx context.Context, characterID uuid.UUID) error
+	// The rules' conditions of an edition with their effect atoms (Poisoned: disadvantage on attacks and checks).
+	ConditionEffects(ctx context.Context, year int32) ([]ConditionEffectsRow, error)
 	// Other choices of this kind (one species, one background, one subclass per character).
 	CountChoicesOfKind(ctx context.Context, arg CountChoicesOfKindParams) (int64, error)
 	CreateCharacter(ctx context.Context, arg CreateCharacterParams) (uuid.UUID, error)
@@ -102,6 +110,8 @@ type Querier interface {
 	ItemsForActions(ctx context.Context, characterID uuid.UUID) ([]ItemsForActionsRow, error)
 	ItemsForSheet(ctx context.Context, characterID uuid.UUID) ([]ItemsForSheetRow, error)
 	LinkCampaign(ctx context.Context, arg LinkCampaignParams) error
+	// The at-will spells switched on for a character, with their effect atoms (Guidance's roll_bonus).
+	ListAlwaysOn(ctx context.Context, characterID uuid.UUID) ([]ListAlwaysOnRow, error)
 	// Reads and writes run after internal/access allows them: the handler asks with CharacterAccess or
 	// CampaignAccess first, in the same transaction. Deleting a character also checks the owner here.
 	// The user's live characters by name: their own, and the ones they may edit. A limit of 0 returns every one.
@@ -133,6 +143,7 @@ type Querier interface {
 	OtherClass(ctx context.Context, arg OtherClassParams) (uuid.UUID, error)
 	// The quest items the campaign's characters carry, with who has each.
 	PartyQuestItems(ctx context.Context, campaignID uuid.UUID) ([]PartyQuestItemsRow, error)
+	RemoveAlwaysOn(ctx context.Context, arg RemoveAlwaysOnParams) (int64, error)
 	RemoveEditor(ctx context.Context, arg RemoveEditorParams) (int64, error)
 	RemovePreparedSpell(ctx context.Context, arg RemovePreparedSpellParams) (int64, error)
 	SetAbilityRolls(ctx context.Context, arg SetAbilityRollsParams) error
@@ -148,6 +159,8 @@ type Querier interface {
 	SetLevelHPRoll(ctx context.Context, arg SetLevelHPRollParams) (uuid.UUID, error)
 	SetOwner(ctx context.Context, arg SetOwnerParams) error
 	SpeciesForSheet(ctx context.Context, id uuid.UUID) (SpeciesForSheetRow, error)
+	// The effect atoms of the spells a character's effects come from (Bless's roll_bonus).
+	SpellEffects(ctx context.Context, ids []uuid.UUID) ([]SpellEffectsRow, error)
 	SpellOnClassList(ctx context.Context, arg SpellOnClassListParams) (bool, error)
 	// Each live spell's level, school, ritual tag and the classes whose lists have it.
 	SpellOptions(ctx context.Context) ([]SpellOptionsRow, error)

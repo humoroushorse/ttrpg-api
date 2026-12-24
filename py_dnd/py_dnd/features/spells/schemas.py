@@ -176,6 +176,11 @@ class SpellFields(MixinVttSpell):
         title="Stat Blocks",
         description="[TODO implement] The stat blocks of any creatures created/summoned/etc by this spell.",
     )
+    effects: list[dict[str, Any]] = Field(
+        default_factory=list,
+        title="Effects",
+        description="typed modifiers (the ETL's effect atoms): Bless's roll_bonus 1d4 on attack and saving_throw",
+    )
     is_unearthed_arcana: bool = Field(default=False, title="Is Unearthed Arcana")
     is_homebrew: bool = Field(default=False, title="Is Homebrew")
     version_key: str = Field(
@@ -270,6 +275,7 @@ class SpellPatchInput(BaseModel):
     difficulty_class_saving_throw: str | None = None
     difficulty_class_type: str | None = None
     stat_blocks: list[dict[str, Any]] | None = None
+    effects: list[dict[str, Any]] | None = None
     is_unearthed_arcana: bool | None = None
     is_homebrew: bool | None = None
     version_key: str | None = None

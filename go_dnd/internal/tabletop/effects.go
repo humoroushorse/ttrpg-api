@@ -58,11 +58,16 @@ type Effect struct {
 	// held up by its source's concentration
 	Concentration     bool       `json:"concentration,omitempty"`
 	SourceCharacterID *uuid.UUID `json:"source_character_id,omitempty"`
-	Duration          *Duration  `json:"duration,omitempty"`
-	Deadline          *Deadline  `json:"deadline,omitempty"`
-	Visibility        string     `json:"visibility"`
-	AddedBy           uuid.UUID  `json:"added_by"`
-	AddedAt           string     `json:"added_at"`
+	// a spell effect's catalog spell, whose effect atoms (Bless's roll_bonus) change the bearer's rolls; one added by
+	// name only shows, and changes nothing
+	SpellID *uuid.UUID `json:"spell_id,omitempty"`
+	// what the spell's atom has the caster pick: Guidance 2024's skill (stealth)
+	Choice     string    `json:"choice,omitempty"`
+	Duration   *Duration `json:"duration,omitempty"`
+	Deadline   *Deadline `json:"deadline,omitempty"`
+	Visibility string    `json:"visibility"`
+	AddedBy    uuid.UUID `json:"added_by"`
+	AddedAt    string    `json:"added_at"`
 }
 
 // Duration is how long an effect lasts, as the spell or the DM says.
@@ -166,6 +171,20 @@ func (f fields) readEffect(dm bool, by uuid.UUID, known map[uuid.UUID]bool) (Eff
 	}
 	if _, err := f.decode("source_character_id", &e.SourceCharacterID, true); err != nil {
 		return e, err
+	}
+	if _, err := f.decode("spell_id", &e.SpellID, true); err != nil {
+		return e, err
+	}
+	if e.SpellID != nil && e.Kind != EffectSpell {
+		return e, httpx.Unprocessable("spell_id: only a spell effect has one")
+	}
+	if choice, present, err := f.text("choice", 40, false, false); err != nil {
+		return e, err
+	} else if present {
+		if e.SpellID == nil {
+			return e, httpx.Unprocessable("choice: what a spell's rules ask to pick, so it needs spell_id")
+		}
+		e.Choice = *choice
 	}
 	if e.SourceCharacterID != nil && !known[*e.SourceCharacterID] {
 		return e, httpx.Unprocessable("source_character_id: not a character in this campaign")

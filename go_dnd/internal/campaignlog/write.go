@@ -111,8 +111,8 @@ func SpeakerAs(ctx context.Context, tx db.DBTX, campaignID, userID, characterID 
 	return name, err
 }
 
-// CheckRate is a 429 when the person wrote writesPerWindow messages and dice panel rolls in the campaign in the last
-// rateWindow. A dice panel roll's payload has source "dice".
+// CheckRate is a 429 when the person wrote writesPerWindow messages and rolls (the dice panel's, the sheet's) in the
+// campaign in the last rateWindow. Their payloads have source "dice" or "sheet".
 func CheckRate(ctx context.Context, tx db.DBTX, campaignID, userID uuid.UUID) error {
 	writes, err := db.New(tx).RecentWrites(ctx, db.RecentWritesParams{CampaignID: campaignID, UserID: userID})
 	if err != nil {

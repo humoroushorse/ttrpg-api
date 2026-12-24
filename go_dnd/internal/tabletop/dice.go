@@ -15,12 +15,16 @@ import (
 // entries are.
 const (
 	DiceRoll = "dice.roll"
+	// a roll from a character's sheet: an attack, its damage, a save, a check, a skill (campaignlog.RollFromSheet)
+	SheetRoll = "roll.sheet"
 	// the campaign's play settings changed (campaign.settings.play): everyone, so prompts follow
 	PlayUpdated = "play.updated"
 )
 
 var diceCommandFields = map[string][]string{
 	DiceRoll: {"expression", "mode", "audience", "purpose", "character_id"},
+	SheetRoll: {"kind", "character_id", "attack", "ability", "skill", "grip", "damage_type", "mode", "parent_entry_id",
+		"use", "skip"},
 }
 
 // Who a roll or a measure is for, as the API names it, and as events and rows store it.

@@ -143,6 +143,12 @@ func main() {
 	// the table shows sheet numbers (AC, maximum hit points); the characters package computes them
 	table.SetCharacterStats(characterRoutes.TableStats)
 	table.SetCharacterSpells(characterRoutes.TableSpells)
+	// rolls from a sheet (attacks, damage, saves, checks, skills), at the table and on the sheet page
+	table.SetSheetRolls(characterRoutes.BuildRoll)
+	logRoutes := campaignlog.NewRoutes(masterPool, replicaPool, userIDs, campaignLog)
+	logRoutes.SetSheetRolls(characterRoutes.BuildRoll)
+	// a sheet roll that uses up an effect (a Bardic Inspiration die) removes it as the table does
+	logRoutes.SetEffectSpender(table)
 	srv := &server{
 		SourceRoutes:    sources.NewRoutes(masterPool, replicaPool, userIDs),
 		SpellRoutes:     spells.NewRoutes(catalogHandler),
@@ -151,7 +157,7 @@ func main() {
 		CampaignRoutes:  campaigns.NewRoutes(masterPool, replicaPool, userIDs, table),
 		CharacterRoutes: characterRoutes,
 		TableRoutes:     tabletop.NewRoutes(masterPool, replicaPool, userIDs, table, cfg.Tabletop),
-		LogRoutes:       campaignlog.NewRoutes(masterPool, replicaPool, userIDs, campaignLog),
+		LogRoutes:       logRoutes,
 		users:           handlers.NewUserHandler(svcUsers.NewService(userRepo)),
 		master:          masterPool,
 	}

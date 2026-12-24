@@ -54,14 +54,26 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TokenResponse'
+        '400':
+          description: Username or password missing (invalid_request)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
-          description: Invalid credentials
+          description: Wrong username or password, or a disabled account (invalid_credentials)
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '500':
-          description: Internal server error
+          description: Keycloak refused the request for another reason, our setup (login_failed)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Keycloak couldn't be reached, timed out (10 s) or failed (auth_unavailable)
           content:
             application/json:
               schema:
@@ -183,18 +195,32 @@ paths:
               schema:
                 $ref: '#/components/schemas/UserInfo'
         '400':
-          description: Invalid request or user already exists
+          description: |
+            The details weren't accepted: a field missing or the body unreadable (invalid_request), a password
+            under 8 characters or against the realm's password policy (weak_password), or another refusal
+            (invalid_user). The message is fixed text; Keycloak's own goes to the log only.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The username is taken (username_taken), the email is (email_taken), or Keycloak didn't say which (user_exists)
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '500':
-          description: Internal server error
+          description: Keycloak refused the request for another reason (registration_failed)
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-
+        '503':
+          description: Keycloak couldn't be reached, timed out (10 s), failed, or refused the admin token (auth_unavailable)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 components:
   securitySchemes:
     bearerAuth:

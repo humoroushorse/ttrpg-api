@@ -627,3 +627,42 @@ WHERE cc.campaign_id = @campaign_id
 -- The 2024 rules glossary's actions (Attack, Dash, ...), for the action lists' descriptions.
 SELECT name, description FROM dnd.glossary_entry
 WHERE category = 'action' AND dnd_version_year = 2024 AND deleted_at IS NULL;
+
+-- name: CharacterPlayEffects :one
+-- What's on a character in its campaign as it rolls: its effects and exhaustion (sheet rolls).
+SELECT effects, exhaustion
+FROM dnd.campaign_character_state
+WHERE campaign_id = @campaign_id::uuid AND character_id = @character_id::uuid;
+
+-- name: SpellEffects :many
+-- The effect atoms of the spells a character's effects come from (Bless's roll_bonus).
+SELECT id, name, effects FROM dnd.spell WHERE id = ANY (@ids::uuid[]) AND deleted_at IS NULL;
+
+-- name: CantripEffects :many
+-- A character's cantrips with effect atoms, by id or by slug or name in an edition (a feat's or trait's), for Always
+-- apply (Guidance's roll_bonus).
+SELECT id, name, effects FROM dnd.spell
+WHERE deleted_at IS NULL AND level = 0 AND effects <> '[]'::jsonb
+  AND (id = ANY (@ids::uuid[])
+       OR (dnd_version_year = @year::integer AND (slug = ANY (@slugs::text[]) OR lower(name) = ANY (@names::text[]))))
+ORDER BY name, id;
+
+-- name: ListAlwaysOn :many
+-- The at-will spells switched on for a character, with their effect atoms (Guidance's roll_bonus).
+SELECT a.spell_id, s.name, s.effects
+FROM dnd.character_always_on a
+JOIN dnd.spell s ON s.id = a.spell_id
+WHERE a.character_id = @character_id
+ORDER BY s.name, a.spell_id;
+
+-- name: AddAlwaysOn :execrows
+INSERT INTO dnd.character_always_on (character_id, spell_id, created_by, updated_by)
+VALUES (@character_id, @spell_id, @user_id, @user_id)
+ON CONFLICT DO NOTHING;
+
+-- name: RemoveAlwaysOn :execrows
+DELETE FROM dnd.character_always_on WHERE character_id = @character_id AND spell_id = @spell_id;
+
+-- name: ConditionEffects :many
+-- The rules' conditions of an edition with their effect atoms (Poisoned: disadvantage on attacks and checks).
+SELECT slug, name, effects FROM dnd.condition WHERE dnd_version_year = @year::integer AND deleted_at IS NULL;
