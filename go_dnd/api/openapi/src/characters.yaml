@@ -427,6 +427,34 @@ paths:
           $ref: '#/components/responses/Error'
         '422':
           $ref: '#/components/responses/Error'
+  /api/v1/characters/{entity_id}/always-on/{spell_id}:
+    parameters:
+    - *id001
+    - $ref: '#/components/parameters/SpellId'
+    put:
+      tags:
+      - Characters
+      operationId: switchOnCharacterSpell
+      summary: Switch one of the character's Always on cantrips on (Guidance on every check, True Strike on its attacks)
+      description: The character's own, in or out of a campaign, until switched off; its owner, its editors and its
+        campaign's DMs. A 422 for a spell that isn't one of its cantrips with an atom Always on is for (roll_bonus,
+        attack_variant). Not a change to its build, so no version and no history.
+      responses:
+        '204': {description: Switched on}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+    delete:
+      tags:
+      - Characters
+      operationId: switchOffCharacterSpell
+      summary: Switch an Always on cantrip off (off already is fine)
+      responses:
+        '204': {description: Switched off}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
   /api/v1/characters/{entity_id}/modifiers:
     parameters:
     - *id001
@@ -1117,6 +1145,28 @@ paths:
               schema: {$ref: '#/components/schemas/IncomingTransferList'}
         '401': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
+  /api/v1/campaigns/{entity_id}/characters/{character_id}/roll-situation:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    - $ref: '#/components/parameters/CharacterId'
+    get:
+      tags: [Campaigns]
+      operationId: getRollSituation
+      summary: What changes the character's sheet rolls right now (whoever may see its sheet)
+      description: >-
+        Its effects' bonuses (Bless 1d4 on attacks and saves; a Bardic Inspiration die, offered) and its Always on
+        switches' (Guidance), its conditions' advantage and disadvantage, and its exhaustion, as the roll builds them,
+        with its Always on switches. Each has the key a roll's use and skip name, whether it hurts, and whether the
+        caller may skip it. An effect only the DMs see is in a DM's only.
+      responses:
+        '200':
+          description: The situation
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RollSituation'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
   /api/v1/campaigns/{entity_id}/characters/{character_id}/gifts:
     parameters:
     - $ref: '#/components/parameters/EntityId'
@@ -1205,6 +1255,55 @@ components:
         type: string
         format: uuid
   schemas:
+    RollSituation:
+      type: object
+      required: [bonuses, modes, exhaustion, edition, exhaustion_skippable, always_on]
+      properties:
+        bonuses:
+          type: array
+          items:
+            type: object
+            required: [key, label, 'on', apply, harmful, skippable]
+            properties:
+              key: {type: string, description: "effect:<effect id>"}
+              label: {type: string}
+              die: {type: string, description: "1d4; -1d4 takes away"}
+              amount: {type: integer}
+              'on': {type: array, items: {type: string}, description: "attack, damage, saving_throw[:ability], ability_check[:ability or skill]"}
+              apply: {type: string, enum: [always, offered]}
+              once: {type: boolean, description: The effect ends after the roll that uses it.}
+              effect_id: {type: string, format: uuid}
+              kept: {type: boolean, description: "From an Always on switch (key always:<spell id>), not an effect."}
+              harmful: {type: boolean}
+              skippable: {type: boolean, description: The caller may leave it off a roll.}
+        modes:
+          type: array
+          items:
+            type: object
+            required: [key, label, mode, 'on', harmful, skippable]
+            properties:
+              key: {type: string, description: "condition:<code>"}
+              label: {type: string}
+              mode: {type: string, enum: [advantage, disadvantage]}
+              'on': {type: array, items: {type: string}}
+              offered: {type: boolean}
+              situational: {type: boolean, description: "It depends on what the sheet can't see (Frightened); anyone may skip it."}
+              harmful: {type: boolean}
+              skippable: {type: boolean}
+        exhaustion: {type: integer, minimum: 0, maximum: 6}
+        edition: {type: integer, enum: [2014, 2024]}
+        exhaustion_skippable: {type: boolean, description: Only a DM may leave exhaustion off a roll.}
+        always_on:
+          type: array
+          description: The character's Always on switches, its cantrips that change rolls or attacks (Guidance, True
+            Strike), each on or not (PUT and DELETE /characters/{id}/always-on/{spell_id}).
+          items:
+            type: object
+            required: [spell_id, name, 'on']
+            properties:
+              spell_id: {type: string, format: uuid}
+              name: {type: string}
+              'on': {type: boolean}
     CharacterCreate:
       type: object
       required:
@@ -2106,6 +2205,12 @@ components:
                   type: string
               mastery:
                 type: string
+              variant:
+                type: string
+                description: The Always on spells changing it (True Strike); its name says so too ("Longsword (True Strike)").
+              note:
+                type: string
+                description: What the variant means for the turn ("True Strike is your action, one attack, not Extra Attack").
         spellcasting:
           type: object
           nullable: true

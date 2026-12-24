@@ -14,6 +14,7 @@ import (
 
 	api "github.com/humoroushorse/go_dnd/api/generated"
 	"github.com/humoroushorse/go_dnd/internal/access"
+	"github.com/humoroushorse/go_dnd/internal/campaignlog"
 	"github.com/humoroushorse/go_dnd/internal/httpx"
 	db "github.com/humoroushorse/go_dnd/internal/repository/tabletop"
 )
@@ -141,6 +142,7 @@ func (h *TableRoutes) PostVttCommand(w http.ResponseWriter, r *http.Request, id 
 		}
 		c.allowNonSRD = h.cfg.AllowNonSRD
 		c.spells = h.table.spells
+		c.rolls = h.table.rolls
 		var events []Event
 		one := func(e Event, err error) ([]Event, error) { return []Event{e}, err }
 		switch typ {
@@ -188,6 +190,8 @@ func (h *TableRoutes) PostVttCommand(w http.ResponseWriter, r *http.Request, id 
 			events, err = c.rest()
 		case DiceRoll:
 			events, err = c.rollDice()
+		case SheetRoll:
+			events, err = c.rollSheet()
 		case ClockSet:
 			events, err = c.setWorldClock()
 		case ClockNext:
@@ -285,6 +289,8 @@ type command struct {
 	viewer    *Viewer
 	table     TableSettings
 	stats     StatsFunc
+	// a character's rolls from its sheet (roll.sheet)
+	rolls campaignlog.BuildFunc
 	// a character's spells and the rest of its lists, for its limited uses (use.set, rest)
 	spells SpellsFunc
 	// the table's state, locked: going through a link moves players, and makes a command for the far scene

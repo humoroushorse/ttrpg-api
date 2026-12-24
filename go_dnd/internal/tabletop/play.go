@@ -34,7 +34,8 @@ var playCommandFields = map[string][]string{
 		"exhaustion", "death_successes", "death_failures"},
 	HealthUndo: {"character_id", "token_id"},
 	EffectAdd: {"character_id", "token_id", "effect_kind", "condition", "name", "polarity", "key", "concentration",
-		"source_character_id", "duration_amount", "duration_unit", "visibility", "ends_at", "ends_on_combatant_id"},
+		"source_character_id", "spell_id", "choice", "duration_amount", "duration_unit", "visibility", "ends_at",
+		"ends_on_combatant_id"},
 	EffectRemove:      {"character_id", "token_id", "effect_id"},
 	ConcentrationDrop: {"character_id"},
 }
@@ -293,6 +294,13 @@ func (c *command) addEffect() ([]Event, error) {
 	e, err := c.f.readEffect(c.viewer.DM(), c.userID, c.viewer.Known)
 	if err != nil {
 		return nil, err
+	}
+	if e.SpellID != nil {
+		if _, err := c.q.CatalogSpellName(c.ctx, *e.SpellID); errors.Is(err, pgx.ErrNoRows) {
+			return nil, httpx.Unprocessable("spell_id: no such spell")
+		} else if err != nil {
+			return nil, err
+		}
 	}
 	if err := c.effectDeadline(&e); err != nil {
 		return nil, err

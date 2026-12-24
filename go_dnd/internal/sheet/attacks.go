@@ -20,6 +20,43 @@ type Attack struct {
 	Range      string   `json:"range,omitempty"`       // "20/60"
 	Properties []string `json:"properties"`
 	Mastery    string   `json:"mastery,omitempty"`
+	// an Always on spell changing it: "True Strike"; Note says what that means for the turn
+	Variant string `json:"variant,omitempty"`
+	Note    string `json:"note,omitempty"`
+	// the damage as dice, for rolling it (Damage is the same, as text)
+	DamageRoll DamageRoll `json:"damage_roll"`
+}
+
+// DamageRoll is an attack's damage to roll: the die (or a fixed amount), the ability modifier added, the type,
+// and a versatile weapon's two-handed die.
+type DamageRoll struct {
+	Dice      string `json:"dice,omitempty"` // "1d8"; empty for a fixed amount
+	Flat      int    `json:"flat,omitempty"` // a fixed amount (an unarmed strike's 1, a blowgun's 1)
+	Bonus     int    `json:"bonus"`
+	Ability   string `json:"ability"`
+	Type      string `json:"type"` // slashing
+	Versatile string `json:"versatile,omitempty"`
+	// the types the roller may pick instead of Type (True Strike: radiant), and dice added (its extra radiant)
+	Types []string      `json:"types,omitempty"`
+	Extra []ExtraDamage `json:"extra,omitempty"`
+}
+
+// ExtraDamage is dice an attack adds to its damage, of their own type (True Strike's 1d6 radiant).
+type ExtraDamage struct {
+	Dice   string `json:"dice"`
+	Type   string `json:"type"`
+	Source string `json:"source"`
+}
+
+// damageRoll reads a die or a fixed amount ("1d8", "1") with its type.
+func damageRoll(die, damageType, ability string, mod int) DamageRoll {
+	out := DamageRoll{Bonus: mod, Ability: ability, Type: strings.ToLower(strings.TrimSpace(damageType))}
+	if strings.Contains(die, "d") {
+		out.Dice = die
+	} else {
+		_, _ = fmt.Sscan(die, &out.Flat)
+	}
+	return out
 }
 
 var (
@@ -98,8 +135,10 @@ func (c *computer) attacks() {
 	unarmed.Bonus.add("Proficiency bonus", "add", c.pb, "")
 	c.applyModifiers(&unarmed.Bonus, "attack.melee")
 	unarmed.Damage = fmt.Sprintf("%d Bludgeoning", max(1+unarmedMod, 0))
+	unarmed.DamageRoll = damageRoll("1", "bludgeoning", unarmed.Ability, unarmedMod)
 	if maDie != "" {
 		unarmed.Damage, unarmed.DamageNote = maDie+signedOrEmpty(unarmedMod)+" Bludgeoning", maSource+" die"
+		unarmed.DamageRoll = damageRoll(maDie, "bludgeoning", unarmed.Ability, unarmedMod)
 	}
 	for _, it := range c.items {
 		damage, ok := it.Properties["Damage"]
@@ -132,6 +171,7 @@ func (c *computer) attacks() {
 				die, a.DamageNote = maDie, maSource+" die"
 			}
 			a.Damage = strings.TrimSpace(fmt.Sprintf("%s%s %s", die, signedOrEmpty(mod), m[2]))
+			a.DamageRoll = damageRoll(die, m[2], a.Ability, mod)
 		} else {
 			a.Damage = damage
 		}
@@ -141,11 +181,119 @@ func (c *computer) attacks() {
 			}
 			if m := versatileText.FindStringSubmatch(p); m != nil {
 				a.Versatile = m[1] + signedOrEmpty(mod)
+				a.DamageRoll.Versatile = m[1]
+			}
+		}
+		for _, spell := range c.s.AlwaysOn {
+			for _, e := range spell.Effects {
+				if e.Type == "attack_variant" && variantFits(e, it.Name) {
+					a = c.withVariant(a, spell.Name, e)
+				}
 			}
 		}
 		out = append(out, a)
 	}
 	c.sheet.Attacks = append(out, unarmed)
+}
+
+// variantFits: an attack_variant with no weapons changes every weapon; else the ones named ("Quarterstaff +1").
+func variantFits(e Effect, weapon string) bool {
+	name := strings.ToLower(weapon)
+	return len(e.Weapons) == 0 || slices.ContainsFunc(e.Weapons, func(w string) bool { return strings.Contains(name, w) })
+}
+
+// withVariant is the attack as an Always on spell changes it: the spellcasting ability for its attack and damage, the
+// spell's damage die and extra dice at the character's level, and the damage types it may deal.
+func (c *computer) withVariant(a Attack, spell string, e Effect) Attack {
+	if ability := c.castingAbility(spell); e.UseSpellcasting && ability != "" {
+		a.Ability = ability
+		a.Bonus = Stat{}
+		a.Bonus.add(abilityLabel(ability), "base", c.abilityMod(ability), spell)
+		if a.Proficient {
+			a.Bonus.add("Proficiency bonus", "add", c.pb, "")
+		}
+		c.applyModifiers(&a.Bonus, "attack."+a.Kind)
+	}
+	mod := c.abilityMod(a.Ability)
+	d := &a.DamageRoll
+	if die := byLevel(e.DamageDie, c.s.Level); die != "" {
+		d.Dice, d.Flat, d.Versatile, a.Versatile = die, 0, "", ""
+	}
+	d.Bonus, d.Ability = mod, a.Ability
+	for _, t := range e.DamageTypes {
+		if t != d.Type && !slices.Contains(d.Types, t) {
+			d.Types = append(d.Types, t)
+		}
+	}
+	if extra := byLevel(e.ExtraDamage, c.s.Level); extra != "" {
+		d.Extra = append(d.Extra, ExtraDamage{Dice: extra, Type: e.DamageType, Source: spell})
+	}
+	a.Damage = describeDamage(*d)
+	if d.Versatile != "" {
+		a.Versatile = d.Versatile + signedOrEmpty(mod)
+	}
+	if a.Variant == "" {
+		a.Name, a.Variant = fmt.Sprintf("%s (%s)", a.Name, spell), spell
+	} else {
+		a.Name, a.Variant = strings.TrimSuffix(a.Name, ")")+", "+spell+")", a.Variant+", "+spell
+	}
+	if e.Action == "action" {
+		a.Note = spell + " is your action: one attack, not Extra Attack"
+	}
+	return a
+}
+
+// castingAbility is the ability the character casts the spell with: a feat's or trait's grant of it (Magic
+// Initiate), else its class's, else its best of Int, Wis and Cha.
+func (c *computer) castingAbility(spell string) string {
+	slug := strings.ReplaceAll(strings.ToLower(spell), " ", "-")
+	for _, g := range c.sheet.Spells {
+		if (strings.EqualFold(g.Name, spell) || g.Spell == slug) && g.Ability != "" {
+			return g.Ability
+		}
+	}
+	if sc := c.sheet.Spellcasting; sc != nil && sc.Ability != "" {
+		return sc.Ability
+	}
+	best := ""
+	for _, a := range []string{"int", "wis", "cha"} {
+		if best == "" || c.abilityMod(a) > c.abilityMod(best) {
+			best = a
+		}
+	}
+	return best
+}
+
+// byLevel is the value of the highest level at or below level ({"5": "1d6", "11": "2d6"}); "" below them all.
+func byLevel(values map[string]string, level int) string {
+	out, at := "", 0
+	for key, v := range values {
+		var from int
+		if _, err := fmt.Sscan(key, &from); err == nil && from <= level && from >= at {
+			out, at = v, from
+		}
+	}
+	return out
+}
+
+// describeDamage is a damage roll as the sheet says it: "1d8+4 Slashing + 1d6 Radiant".
+func describeDamage(d DamageRoll) string {
+	die := d.Dice
+	if die == "" {
+		die = fmt.Sprint(d.Flat)
+	}
+	out := strings.TrimSpace(fmt.Sprintf("%s%s %s", die, signedOrEmpty(d.Bonus), titleWord(d.Type)))
+	for _, x := range d.Extra {
+		out += fmt.Sprintf(" + %s %s", x.Dice, titleWord(x.Type))
+	}
+	return out
+}
+
+func titleWord(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
 }
 
 // dieAverage: "1d8" -> 4.5, "2d6" -> 7, "1" -> 1.

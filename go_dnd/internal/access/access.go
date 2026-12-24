@@ -193,7 +193,9 @@ const (
 	EditBuild CharacterAction = "change the character"
 	GiveTo    CharacterAction = "give the character items, coins, boons or banes"
 	// the route then decides per row: the player's own items and boons, or a DM's gifts
-	ChangeInventory    CharacterAction = "change the character's items, boons or banes"
+	ChangeInventory CharacterAction = "change the character's items, boons or banes"
+	// the Always on switches (Guidance, True Strike): whoever plays it, its DMs too
+	SwitchAlwaysOn     CharacterAction = "switch what's always on for the character"
 	DeleteCharacter    CharacterAction = "delete the character"
 	ManageEditors      CharacterAction = "choose who can edit the character"
 	TransferCharacter  CharacterAction = "hand the character over"
@@ -213,7 +215,7 @@ func (c Character) Can(a CharacterAction) bool {
 		return c.Owner || c.Editor
 	case GiveTo:
 		return dm
-	case ChangeInventory:
+	case ChangeInventory, SwitchAlwaysOn:
 		return c.Owner || c.Editor || dm
 	case DeleteCharacter, ManageEditors, TransferCharacter, JoinCampaign:
 		return c.Owner
@@ -248,7 +250,7 @@ func (c Character) Require(a CharacterAction) error {
 		return httpx.Forbidden("only the character's owner and the people they choose can %s", a)
 	case GiveTo:
 		return httpx.Forbidden("only its campaign's DMs can %s", a)
-	case ChangeInventory:
+	case ChangeInventory, SwitchAlwaysOn:
 		return httpx.Forbidden("only the character's owner, its editors and its campaign's DMs can %s", a)
 	case RemoveFromCampaign:
 		return httpx.Forbidden("only the character's owner or its campaign's DMs can %s", a)

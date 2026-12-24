@@ -11,6 +11,7 @@ from py_dnd.features.campaigns.models import (  # noqa: F401
 )
 from py_dnd.features.characters.models import (  # noqa: F401
     Character,
+    CharacterAlwaysOn,
     CharacterChange,
     CharacterChoice,
     CharacterItem,

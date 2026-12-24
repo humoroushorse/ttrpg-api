@@ -220,6 +220,15 @@ type DndCharacter struct {
 	DeletedBy        *uuid.UUID         `json:"deleted_by"`
 }
 
+type DndCharacterAlwaysOn struct {
+	CharacterID uuid.UUID          `json:"character_id"`
+	SpellID     uuid.UUID          `json:"spell_id"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	CreatedBy   *uuid.UUID         `json:"created_by"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+}
+
 type DndCharacterChange struct {
 	ID          uuid.UUID          `json:"id"`
 	CharacterID uuid.UUID          `json:"character_id"`
@@ -606,6 +615,7 @@ type DndSpell struct {
 	DeletedBy                          *uuid.UUID         `json:"deleted_by"`
 	VersionKey                         string             `json:"version_key"`
 	AreaShapes                         []string           `json:"area_shapes"`
+	Effects                            []byte             `json:"effects"`
 }
 
 type DndSpellClass struct {

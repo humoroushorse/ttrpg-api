@@ -649,7 +649,14 @@
         "properties": [
           "Versatile (1d8)"
         ],
-        "mastery": "Topple"
+        "mastery": "Topple",
+        "damage_roll": {
+          "dice": "1d6",
+          "bonus": 2,
+          "ability": "dex",
+          "type": "bludgeoning",
+          "versatile": "1d8"
+        }
       },
       {
         "name": "Unarmed Strike",
@@ -673,7 +680,13 @@
         },
         "damage": "1d6+2 Bludgeoning",
         "damage_note": "Monk: Martial Arts die",
-        "properties": []
+        "properties": [],
+        "damage_roll": {
+          "dice": "1d6",
+          "bonus": 2,
+          "ability": "dex",
+          "type": "bludgeoning"
+        }
       }
     ],
     "spellcasting": null,
@@ -1470,7 +1483,14 @@
         "properties": [
           "Versatile (1d8)"
         ],
-        "mastery": "Topple"
+        "mastery": "Topple",
+        "damage_roll": {
+          "dice": "1d6",
+          "bonus": 2,
+          "ability": "dex",
+          "type": "bludgeoning",
+          "versatile": "1d8"
+        }
       },
       {
         "name": "Unarmed Strike",
@@ -1494,7 +1514,13 @@
         },
         "damage": "1d6+2 Bludgeoning",
         "damage_note": "Monk: Martial Arts die",
-        "properties": []
+        "properties": [],
+        "damage_roll": {
+          "dice": "1d6",
+          "bonus": 2,
+          "ability": "dex",
+          "type": "bludgeoning"
+        }
       }
     ],
     "spellcasting": null,
@@ -2377,7 +2403,14 @@
         "properties": [
           "Versatile (1d8)"
         ],
-        "mastery": "Topple"
+        "mastery": "Topple",
+        "damage_roll": {
+          "dice": "1d8",
+          "bonus": 3,
+          "ability": "dex",
+          "type": "bludgeoning",
+          "versatile": "1d8"
+        }
       },
       {
         "name": "Unarmed Strike",
@@ -2401,7 +2434,13 @@
         },
         "damage": "1d8+3 Bludgeoning",
         "damage_note": "Monk: Martial Arts die",
-        "properties": []
+        "properties": [],
+        "damage_roll": {
+          "dice": "1d8",
+          "bonus": 3,
+          "ability": "dex",
+          "type": "bludgeoning"
+        }
       }
     ],
     "spellcasting": null,

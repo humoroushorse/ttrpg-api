@@ -597,7 +597,13 @@
           ]
         },
         "damage": "0 Bludgeoning",
-        "properties": []
+        "properties": [],
+        "damage_roll": {
+          "flat": 1,
+          "bonus": -1,
+          "ability": "str",
+          "type": "bludgeoning"
+        }
       }
     ],
     "spellcasting": null,
@@ -1280,7 +1286,13 @@
           ]
         },
         "damage": "0 Bludgeoning",
-        "properties": []
+        "properties": [],
+        "damage_roll": {
+          "flat": 1,
+          "bonus": -1,
+          "ability": "str",
+          "type": "bludgeoning"
+        }
       }
     ],
     "spellcasting": null,
@@ -2023,7 +2035,13 @@
           ]
         },
         "damage": "0 Bludgeoning",
-        "properties": []
+        "properties": [],
+        "damage_roll": {
+          "flat": 1,
+          "bonus": -1,
+          "ability": "str",
+          "type": "bludgeoning"
+        }
       }
     ],
     "spellcasting": null,

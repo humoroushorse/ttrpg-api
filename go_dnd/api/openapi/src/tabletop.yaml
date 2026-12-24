@@ -864,6 +864,8 @@ components:
         key: {type: boolean, description: Shown first on the token.}
         concentration: {type: boolean, description: 'Held up by its source''s concentration.'}
         source_character_id: {type: string, format: uuid}
+        spell_id: {type: string, format: uuid, description: "A spell effect's catalog spell: its effect atoms change the bearer's rolls. Left out, the effect only shows."}
+        choice: {type: string, description: "What the spell's rules had the caster pick (Guidance 2024: the skill)."}
         duration:
           type: object
           properties:
@@ -1514,7 +1516,10 @@ components:
         user_id, token_id). A DM's own move past it is made, with warnings in the answer. move.undo: the caller's last
         move goes back with the movement it spent (this turn's in a fight, the last 15 minutes' outside one).
         dice.roll (expression, mode, audience): the dice panel's roll, outside the game's own rolls, as a Rolls entry
-        in the campaign log (payload source dice); it needs no scene_id and works behind the curtain. initiative.roll's rolled: the d20s a player rolled at the table, when
+        in the campaign log (payload source dice); it needs no scene_id and works behind the curtain. roll.sheet (kind,
+        character_id, attack, ability, skill, grip, mode, parent_entry_id): a roll the server builds from the
+        character's sheet, as POST /campaigns/{id}/log/rolls does, belonging to the fight on the command's scene; it
+        works behind the curtain too. initiative.roll's rolled: the d20s a player rolled at the table, when
         the campaign's play.dice is players (one, or two with advantage or disadvantage); left out, the server rolls.
         The campaign's clock (DMs; no scene_id): clock.set (day, minute, exact: what's left out stays), clock.next (on
         to the start of the next part of the day). A DM's rest moves an exact clock on 1 hour (short) or 8 (long).
@@ -1532,7 +1537,7 @@ components:
             effect.add, effect.remove, concentration.drop, encounter.start, encounter.end, combatant.add,
             combatant.remove, initiative.roll, initiative.sort, combatant.update, turn.next, turn.previous,
             spell.cast, spell.place, spell.cancel, spell.end, slots.update, use.set, rest, action.take, stand.up,
-            move.request, move.refuse, move.undo, dice.roll, clock.set, clock.next, item.undo, item.recharge]
+            move.request, move.refuse, move.undo, dice.roll, roll.sheet, clock.set, clock.next, item.undo, item.recharge]
         command_id: {type: string, format: uuid, description: Your id for it, so a retry isn't applied twice.}
         scene_id:
           type: string
@@ -1542,7 +1547,30 @@ components:
             concentration.drop, slots.update, use.set, spell.cast without an area, with character_id; spell.cancel,
             spell.end; rest), which defaults to the caller's scene: behind the curtain they don't know it.
         token_id: {type: string, format: uuid}
-        kind: {type: string, enum: [character, marker]}
+        kind:
+          type: string
+          enum: [character, marker, attack, damage, save, check, skill]
+          description: "token.add: character or marker. roll.sheet: what to roll from the sheet."
+        attack: {type: string, description: "roll.sheet (attack, damage): the attack's name as the sheet lists it."}
+        ability: {type: string, enum: [str, dex, con, int, wis, cha], description: "roll.sheet (save, check)."}
+        skill: {type: string, description: "roll.sheet (skill): the skill's code (stealth, sleight_of_hand)."}
+        grip:
+          type: string
+          enum: [one_handed, two_handed]
+          description: "roll.sheet (damage): a versatile weapon's two-handed die; one_handed by default."
+        damage_type:
+          type: string
+          description: "roll.sheet (damage): one of the types the attack card offers (True Strike: radiant); the weapon's by default."
+        parent_entry_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: >-
+            roll.sheet (damage): the attack roll's log entry whose damage this is (who rolled it, or a DM; once).
+            Its dice are doubled after a natural 20.
+        use: {type: array, items: {type: string}, description: "roll.sheet: offered bonuses and modes to use, by key (as POST /campaigns/{id}/log/rolls)."}
+        skip: {type: array, items: {type: string}, description: "roll.sheet: bonuses and modes to leave off, by key (a player skips only what helps)."}
+        choice: {type: string, maxLength: 40, description: "effect.add with spell_id: what the spell's rules ask the caster to pick (Guidance 2024: a skill code)."}
         character_id: {type: string, format: uuid}
         controller_character_id: {type: string, format: uuid, nullable: true}
         name: {type: string, nullable: true, maxLength: 200}
@@ -1586,7 +1614,7 @@ components:
         mode:
           type: string
           enum: [normal, advantage, disadvantage]
-          description: "initiative.roll, combatant.add, dice.roll (a single d20 only): one d20 (default), or two keeping the higher or the lower."
+          description: "initiative.roll, combatant.add, dice.roll (a single d20 only), roll.sheet (not damage): one d20 (default), or two keeping the higher or the lower."
         initiative_bonus: {type: integer, minimum: -50, maximum: 50, description: "A marker's (DMs)."}
         combatant_id: {type: string, format: uuid}
         combatant_ids:
@@ -1675,7 +1703,7 @@ components:
             area.add of a spell area: who cast it. Players draw one for a character they play when the table's
             spell_areas is players, and edit or remove their own.
         spell_name: {type: string, maxLength: 200, description: "A spell area's spell (area.add, area.update); area.add takes spell_id instead."}
-        spell_id: {type: string, format: uuid, nullable: true, description: "area.add of a spell area: the catalog spell (its name when spell_name is left out); summon.place: the spell summoning it."}
+        spell_id: {type: string, format: uuid, nullable: true, description: "area.add of a spell area: the catalog spell (its name when spell_name is left out); summon.place: the spell summoning it; effect.add of a spell effect: its catalog spell, whose effect atoms change the bearer's rolls (Bless)."}
         option: {type: integer, minimum: 0, description: "summon.place with spell_id: which of the spell's summon options (GET .../spells/{spell_id}/summons), default the first."}
         caster_token_id:
           type: string

@@ -124,12 +124,14 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 
 	tokenResp, err := h.keycloakService.Login(ctx, realm, clientID, username, password)
 	if err != nil {
+		answer := loginFailure(err)
 		h.logger.Error("login failed",
 			slog.String("username", username),
 			slog.String("realm", realm),
+			slog.Int("status", answer.status),
 			slog.String("error", err.Error()),
 		)
-		h.respondError(w, http.StatusUnauthorized, "invalid_credentials", "Invalid username or password")
+		h.respondError(w, answer.status, answer.code, answer.message)
 		return
 	}
 
@@ -257,12 +259,14 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 
 	userID, err := h.keycloakService.CreateUser(ctx, realm, req.Username, req.Email, req.Password, req.FirstName, req.LastName)
 	if err != nil {
+		answer := registerFailure(err)
 		h.logger.Error("user registration failed",
 			slog.String("username", req.Username),
 			slog.String("realm", realm),
+			slog.Int("status", answer.status),
 			slog.String("error", err.Error()),
 		)
-		h.respondError(w, http.StatusBadRequest, "registration_failed", "Failed to create user: "+err.Error())
+		h.respondError(w, answer.status, answer.code, answer.message)
 		return
 	}
 

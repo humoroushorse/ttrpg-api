@@ -683,7 +683,13 @@
           ]
         },
         "damage": "4 Bludgeoning",
-        "properties": []
+        "properties": [],
+        "damage_roll": {
+          "flat": 1,
+          "bonus": 3,
+          "ability": "str",
+          "type": "bludgeoning"
+        }
       }
     ],
     "spellcasting": null,
@@ -1541,7 +1547,13 @@
           ]
         },
         "damage": "4 Bludgeoning",
-        "properties": []
+        "properties": [],
+        "damage_roll": {
+          "flat": 1,
+          "bonus": 3,
+          "ability": "str",
+          "type": "bludgeoning"
+        }
       }
     ],
     "spellcasting": null,
@@ -2477,7 +2489,13 @@
           ]
         },
         "damage": "5 Bludgeoning",
-        "properties": []
+        "properties": [],
+        "damage_roll": {
+          "flat": 1,
+          "bonus": 4,
+          "ability": "str",
+          "type": "bludgeoning"
+        }
       }
     ],
     "spellcasting": null,

@@ -19,6 +19,8 @@ type Querier interface {
 	// inside its own transaction.
 	// A live campaign, and the caller's role in it (null when they aren't a member).
 	CampaignAccess(ctx context.Context, arg CampaignAccessParams) (CampaignAccessRow, error)
+	// A live character of the campaign's, whoever owns it: what a DM may roll for.
+	CampaignCharacterName(ctx context.Context, arg CampaignCharacterNameParams) (string, error)
 	// A live character: its owner, whether the caller may edit it, and the caller's role in its campaign.
 	CharacterAccess(ctx context.Context, arg CharacterAccessParams) (CharacterAccessRow, error)
 	// A character as the log names it, and whose it is (whose rolls they are).
@@ -42,9 +44,12 @@ type Querier interface {
 	MemberIDs(ctx context.Context, campaignID uuid.UUID) ([]uuid.UUID, error)
 	// A live character of the campaign's that the user owns: what they may speak as.
 	OwnedCampaignCharacter(ctx context.Context, arg OwnedCampaignCharacterParams) (string, error)
-	// How many messages and dice panel rolls someone wrote in the campaign in the last 10 seconds (the rate limit).
+	// How many messages, dice panel rolls and sheet rolls someone wrote in the campaign in the last 10 seconds (the
+	// rate limit).
 	RecentWrites(ctx context.Context, arg RecentWritesParams) (int32, error)
 	RollShare(ctx context.Context, arg RollShareParams) (string, error)
+	// An attack roll gets its damage roll, once: no row when it has one already (two clicks at once).
+	SetLogDamageEntry(ctx context.Context, arg SetLogDamageEntryParams) (DndCampaignLog, error)
 	SetRollShare(ctx context.Context, arg SetRollShareParams) (int64, error)
 	// Who someone is in the campaign's log: their name, and the live characters they own in it (a player with one
 	// speaks as it; with one, the smallest id and name are its own).

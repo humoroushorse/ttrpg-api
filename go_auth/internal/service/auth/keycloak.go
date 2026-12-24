@@ -8,9 +8,14 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/humoroushorse/go_auth/pkg/config"
 )
+
+// requestTimeout bounds each call to Keycloak, so a Keycloak that hangs answers 503 instead of holding
+// the sign-in open until the browser gives up.
+const requestTimeout = 10 * time.Second
 
 // KeycloakService handles Keycloak authentication operations
 type KeycloakService struct {
@@ -22,7 +27,7 @@ type KeycloakService struct {
 func NewKeycloakService(cfg *config.KeycloakConfig) *KeycloakService {
 	return &KeycloakService{
 		config:     cfg,
-		httpClient: &http.Client{},
+		httpClient: &http.Client{Timeout: requestTimeout},
 	}
 }
 
@@ -70,17 +75,17 @@ func (s *KeycloakService) Login(ctx context.Context, realm, clientID, username, 
 
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to send request: %w", err)
+		return nil, unreachable("authentication failed", err)
 	}
 	defer resp.Body.Close()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read response: %w", err)
+		return nil, unreachable("authentication failed", err)
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("authentication failed: %s (status: %d)", string(body), resp.StatusCode)
+		return nil, failed(tokenError(resp.StatusCode, body), "authentication failed", resp.StatusCode, body)
 	}
 
 	var tokenResp TokenResponse
@@ -236,13 +241,13 @@ func (s *KeycloakService) CreateUser(ctx context.Context, realm, username, email
 
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("failed to send request: %w", err)
+		return "", unreachable("failed to create user", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusCreated {
 		body, _ := io.ReadAll(resp.Body)
-		return "", fmt.Errorf("failed to create user: %s (status: %d)", string(body), resp.StatusCode)
+		return "", failed(createUserError(resp.StatusCode, body), "failed to create user", resp.StatusCode, body)
 	}
 
 	location := resp.Header.Get("Location")
@@ -277,17 +282,18 @@ func (s *KeycloakService) getAdminToken(ctx context.Context) (string, error) {
 
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("failed to send request: %w", err)
+		return "", unreachable("failed to get admin token", err)
 	}
 	defer resp.Body.Close()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return "", fmt.Errorf("failed to read response: %w", err)
+		return "", unreachable("failed to get admin token", err)
 	}
 
+	// any refusal: registering can't work until it's fixed, so the person is told to try later
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("failed to get admin token: %s (status: %d)", string(body), resp.StatusCode)
+		return "", failed(ErrUnavailable, "failed to get admin token", resp.StatusCode, body)
 	}
 
 	var tokenResp TokenResponse

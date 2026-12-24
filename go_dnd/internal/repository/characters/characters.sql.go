@@ -43,6 +43,26 @@ func (q *Queries) ActionGlossary(ctx context.Context) ([]ActionGlossaryRow, erro
 	return items, nil
 }
 
+const addAlwaysOn = `-- name: AddAlwaysOn :execrows
+INSERT INTO dnd.character_always_on (character_id, spell_id, created_by, updated_by)
+VALUES ($1, $2, $3, $3)
+ON CONFLICT DO NOTHING
+`
+
+type AddAlwaysOnParams struct {
+	CharacterID uuid.UUID  `json:"character_id"`
+	SpellID     uuid.UUID  `json:"spell_id"`
+	UserID      *uuid.UUID `json:"user_id"`
+}
+
+func (q *Queries) AddAlwaysOn(ctx context.Context, arg AddAlwaysOnParams) (int64, error) {
+	result, err := q.db.Exec(ctx, addAlwaysOn, arg.CharacterID, arg.SpellID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const addEditor = `-- name: AddEditor :execrows
 INSERT INTO dnd.character_editor (character_id, user_id, created_by, updated_by)
 VALUES ($1, $2, $3, $3)
@@ -290,6 +310,54 @@ func (q *Queries) CancelTransfer(ctx context.Context, characterID uuid.UUID) (in
 	return result.RowsAffected(), nil
 }
 
+const cantripEffects = `-- name: CantripEffects :many
+SELECT id, name, effects FROM dnd.spell
+WHERE deleted_at IS NULL AND level = 0 AND effects <> '[]'::jsonb
+  AND (id = ANY ($1::uuid[])
+       OR (dnd_version_year = $2::integer AND (slug = ANY ($3::text[]) OR lower(name) = ANY ($4::text[]))))
+ORDER BY name, id
+`
+
+type CantripEffectsParams struct {
+	Ids   []uuid.UUID `json:"ids"`
+	Year  int32       `json:"year"`
+	Slugs []string    `json:"slugs"`
+	Names []string    `json:"names"`
+}
+
+type CantripEffectsRow struct {
+	ID      uuid.UUID `json:"id"`
+	Name    string    `json:"name"`
+	Effects []byte    `json:"effects"`
+}
+
+// A character's cantrips with effect atoms, by id or by slug or name in an edition (a feat's or trait's), for Always
+// apply (Guidance's roll_bonus).
+func (q *Queries) CantripEffects(ctx context.Context, arg CantripEffectsParams) ([]CantripEffectsRow, error) {
+	rows, err := q.db.Query(ctx, cantripEffects,
+		arg.Ids,
+		arg.Year,
+		arg.Slugs,
+		arg.Names,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CantripEffectsRow{}
+	for rows.Next() {
+		var i CantripEffectsRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Effects); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const carriedItem = `-- name: CarriedItem :one
 SELECT ci.id, ci.character_id, ci.item_id, ci.custom_name, ci.custom_description, ci.quantity, ci.equipped, ci.attuned, ci.level_received, ci.note, ci.granted_by_id, ci.created_at, ci.created_by, ci.updated_at, ci.updated_by, ci.given_by, ci.given_campaign_id, ci.charges_used, ci.pinned, ci.quest, ci.holder_hidden, ci.recharge_pending, COALESCE(ci.custom_name, it.name, '')::varchar AS name,
        COALESCE(ci.custom_description, it.description, '')::varchar AS description
@@ -496,6 +564,30 @@ func (q *Queries) CharacterPicks(ctx context.Context, arg CharacterPicksParams) 
 	return items, nil
 }
 
+const characterPlayEffects = `-- name: CharacterPlayEffects :one
+SELECT effects, exhaustion
+FROM dnd.campaign_character_state
+WHERE campaign_id = $1::uuid AND character_id = $2::uuid
+`
+
+type CharacterPlayEffectsParams struct {
+	CampaignID  uuid.UUID `json:"campaign_id"`
+	CharacterID uuid.UUID `json:"character_id"`
+}
+
+type CharacterPlayEffectsRow struct {
+	Effects    []byte `json:"effects"`
+	Exhaustion int16  `json:"exhaustion"`
+}
+
+// What's on a character in its campaign as it rolls: its effects and exhaustion (sheet rolls).
+func (q *Queries) CharacterPlayEffects(ctx context.Context, arg CharacterPlayEffectsParams) (CharacterPlayEffectsRow, error) {
+	row := q.db.QueryRow(ctx, characterPlayEffects, arg.CampaignID, arg.CharacterID)
+	var i CharacterPlayEffectsRow
+	err := row.Scan(&i.Effects, &i.Exhaustion)
+	return i, err
+}
+
 const characterUsesUsed = `-- name: CharacterUsesUsed :one
 SELECT uses_used FROM dnd.campaign_character_state
 WHERE campaign_id = $1::uuid AND character_id = $2::uuid
@@ -672,6 +764,37 @@ DELETE FROM dnd.character_editor WHERE character_id = $1
 func (q *Queries) ClearEditors(ctx context.Context, characterID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, clearEditors, characterID)
 	return err
+}
+
+const conditionEffects = `-- name: ConditionEffects :many
+SELECT slug, name, effects FROM dnd.condition WHERE dnd_version_year = $1::integer AND deleted_at IS NULL
+`
+
+type ConditionEffectsRow struct {
+	Slug    string `json:"slug"`
+	Name    string `json:"name"`
+	Effects []byte `json:"effects"`
+}
+
+// The rules' conditions of an edition with their effect atoms (Poisoned: disadvantage on attacks and checks).
+func (q *Queries) ConditionEffects(ctx context.Context, year int32) ([]ConditionEffectsRow, error) {
+	rows, err := q.db.Query(ctx, conditionEffects, year)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ConditionEffectsRow{}
+	for rows.Next() {
+		var i ConditionEffectsRow
+		if err := rows.Scan(&i.Slug, &i.Name, &i.Effects); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const countChoicesOfKind = `-- name: CountChoicesOfKind :one
@@ -1684,6 +1807,41 @@ func (q *Queries) LinkCampaign(ctx context.Context, arg LinkCampaignParams) erro
 	return err
 }
 
+const listAlwaysOn = `-- name: ListAlwaysOn :many
+SELECT a.spell_id, s.name, s.effects
+FROM dnd.character_always_on a
+JOIN dnd.spell s ON s.id = a.spell_id
+WHERE a.character_id = $1
+ORDER BY s.name, a.spell_id
+`
+
+type ListAlwaysOnRow struct {
+	SpellID uuid.UUID `json:"spell_id"`
+	Name    string    `json:"name"`
+	Effects []byte    `json:"effects"`
+}
+
+// The at-will spells switched on for a character, with their effect atoms (Guidance's roll_bonus).
+func (q *Queries) ListAlwaysOn(ctx context.Context, characterID uuid.UUID) ([]ListAlwaysOnRow, error) {
+	rows, err := q.db.Query(ctx, listAlwaysOn, characterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAlwaysOnRow{}
+	for rows.Next() {
+		var i ListAlwaysOnRow
+		if err := rows.Scan(&i.SpellID, &i.Name, &i.Effects); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCharacters = `-- name: ListCharacters :many
 
 SELECT c.id, c.owner_id, c.name, c.current_level, c.rules, c.ability_method, c.base_scores, c.ability_rolls, c.ability_roll_count, c.currency, c.details, c.version, c.created_at, c.created_by, c.updated_at, c.updated_by, c.deleted_at, c.deleted_by, cc.campaign_id::uuid AS campaign_id, count(*) OVER () AS total
@@ -2354,6 +2512,23 @@ func (q *Queries) PartyQuestItems(ctx context.Context, campaignID uuid.UUID) ([]
 	return items, nil
 }
 
+const removeAlwaysOn = `-- name: RemoveAlwaysOn :execrows
+DELETE FROM dnd.character_always_on WHERE character_id = $1 AND spell_id = $2
+`
+
+type RemoveAlwaysOnParams struct {
+	CharacterID uuid.UUID `json:"character_id"`
+	SpellID     uuid.UUID `json:"spell_id"`
+}
+
+func (q *Queries) RemoveAlwaysOn(ctx context.Context, arg RemoveAlwaysOnParams) (int64, error) {
+	result, err := q.db.Exec(ctx, removeAlwaysOn, arg.CharacterID, arg.SpellID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const removeEditor = `-- name: RemoveEditor :execrows
 DELETE FROM dnd.character_editor WHERE character_id = $1 AND user_id = $2
 `
@@ -2639,6 +2814,37 @@ func (q *Queries) SpeciesForSheet(ctx context.Context, id uuid.UUID) (SpeciesFor
 		&i.Traits,
 	)
 	return i, err
+}
+
+const spellEffects = `-- name: SpellEffects :many
+SELECT id, name, effects FROM dnd.spell WHERE id = ANY ($1::uuid[]) AND deleted_at IS NULL
+`
+
+type SpellEffectsRow struct {
+	ID      uuid.UUID `json:"id"`
+	Name    string    `json:"name"`
+	Effects []byte    `json:"effects"`
+}
+
+// The effect atoms of the spells a character's effects come from (Bless's roll_bonus).
+func (q *Queries) SpellEffects(ctx context.Context, ids []uuid.UUID) ([]SpellEffectsRow, error) {
+	rows, err := q.db.Query(ctx, spellEffects, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SpellEffectsRow{}
+	for rows.Next() {
+		var i SpellEffectsRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Effects); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const spellOnClassList = `-- name: SpellOnClassList :one

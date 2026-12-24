@@ -259,6 +259,17 @@ func LoadSnapshot(ctx context.Context, q *db.Queries, id uuid.UUID) (sheet.Snaps
 		}
 		snap.RuleIssues = append(snap.RuleIssues, issue)
 	}
+	alwaysOn, err := q.ListAlwaysOn(ctx, id)
+	if err != nil {
+		return sheet.Snapshot{}, err
+	}
+	for _, r := range alwaysOn {
+		spell := sheet.AlwaysOnSpell{Name: r.Name}
+		if err := json.Unmarshal(r.Effects, &spell.Effects); err != nil {
+			return sheet.Snapshot{}, err
+		}
+		snap.AlwaysOn = append(snap.AlwaysOn, spell)
+	}
 	return snap, nil
 }
 

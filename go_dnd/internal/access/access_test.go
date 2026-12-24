@@ -142,6 +142,7 @@ func TestCharacterPermissions(t *testing.T) {
 			EditBuild:          {"character owner", "editor"},
 			GiveTo:             {"campaign owner", "dm"},
 			ChangeInventory:    {"character owner", "editor", "campaign owner", "dm"},
+			SwitchAlwaysOn:     {"character owner", "editor", "campaign owner", "dm"},
 			DeleteCharacter:    {"character owner"},
 			ManageEditors:      {"character owner"},
 			TransferCharacter:  {"character owner"},

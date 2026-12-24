@@ -103,7 +103,7 @@ func characterCommand(typ string, f fields) bool {
 		return f.has("character_ids")
 	case ItemRechargeRoll:
 		return f.has("character_id")
-	case DiceRoll, ClockSet, ClockNext, ItemUndo:
+	case DiceRoll, SheetRoll, ClockSet, ClockNext, ItemUndo:
 		// not a character's, but no scene's either
 		return true
 	}

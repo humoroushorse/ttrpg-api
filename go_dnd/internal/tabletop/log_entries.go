@@ -23,6 +23,8 @@ import (
 type logTx struct {
 	pgx.Tx
 	entries []campaignlog.Entry
+	// entries the write changed (an attack roll given its damage roll)
+	updated []campaignlog.Entry
 	// a fight's entries went: every open log reads again
 	cleared bool
 }
@@ -103,8 +105,8 @@ func (c *command) logInitiative(f *fight, cb *db.DndVttCombatant, tok TokenRecor
 	total := int(*cb.Initiative)
 	id := f.encounter.ID
 	return c.writeLog(campaignlog.Draft{Kind: campaignlog.KindRolls, EncounterID: &id, Audience: audience,
-		CharacterID: tok.CharacterID, Speaker: logName(tok, true), Body: rollBody("Initiative", terms, total),
-		Payload: rollPayload{Roll: RollInitiative, Purpose: "Initiative", Expression: terms.String(), Mode: mode,
+		CharacterID: tok.CharacterID, Speaker: logName(tok, true), Body: campaignlog.RollBody("Initiative", terms, total),
+		Payload: campaignlog.RollPayload{Roll: RollInitiative, Purpose: "Initiative", Expression: terms.String(), Mode: mode,
 			Terms: terms, Total: total}})
 }
 
@@ -239,13 +241,13 @@ func (c *command) logItemUse(characterID uuid.UUID, result *ItemUseResult) error
 	roll := *result.LastChargeRoll
 	terms := dice.Expression{d20Term(roll, RollNormal, [2]int32{})}
 	purpose := result.Name + ": last charge"
-	body = rollBody(purpose, terms, roll)
+	body = campaignlog.RollBody(purpose, terms, roll)
 	if roll == 1 && result.LastCharge != "" {
 		body += ". " + result.LastCharge
 	}
 	return c.writeLog(campaignlog.Draft{Kind: campaignlog.KindRolls, EncounterID: fightID, Audience: audience,
 		CharacterID: &characterID, Speaker: name, Body: body,
-		Payload: rollPayload{Roll: RollLastCharge, Purpose: purpose, Expression: terms.String(), Terms: terms,
+		Payload: campaignlog.RollPayload{Roll: RollLastCharge, Purpose: purpose, Expression: terms.String(), Terms: terms,
 			Total: roll, Item: result.Name}})
 }
 
@@ -298,9 +300,9 @@ func (c *command) logRecharges(characterID uuid.UUID, items []rechargedItem) err
 				}
 			}
 			purpose := it.Name + " recharge"
-			d.Body = fmt.Sprintf("%s. %s back: %d of %d", rollBody(purpose, terms, total),
+			d.Body = fmt.Sprintf("%s. %s back: %d of %d", campaignlog.RollBody(purpose, terms, total),
 				howMany(*it.Regained, "charge"), it.ChargesLeft, it.ChargesMax)
-			d.Payload = rollPayload{Roll: RollRecharge, Purpose: purpose, Expression: terms.String(), Terms: terms,
+			d.Payload = campaignlog.RollPayload{Roll: RollRecharge, Purpose: purpose, Expression: terms.String(), Terms: terms,
 				Total: total, Item: it.Name, Regained: it.Regained}
 		}
 		if err := c.writeLog(d); err != nil {

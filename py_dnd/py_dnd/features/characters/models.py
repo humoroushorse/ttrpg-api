@@ -191,6 +191,16 @@ class CharacterPreparedSpell(MixinBookeeping, DndSchemaBase):
     class_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("dnd.dnd_class.id"), primary_key=True)
 
 
+class CharacterAlwaysOn(MixinBookeeping, DndSchemaBase):
+    """An at-will spell switched on for the character (Guidance, True Strike): on every roll it fits until off."""
+
+    __tablename__ = "character_always_on"
+    __table_args__ = ({"schema": "dnd"},)
+
+    character_id: Mapped[uuid.UUID] = mapped_column(ForeignKey(CHARACTER_FK, ondelete="CASCADE"), primary_key=True)
+    spell_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("dnd.spell.id"), primary_key=True)
+
+
 class CharacterModifier(MixinBookeeping, DndSchemaBase):
     """A custom bonus or penalty: a boon, a curse, a spell cast on the character.
 

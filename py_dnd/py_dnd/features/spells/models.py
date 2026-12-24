@@ -7,6 +7,7 @@ from sqlalchemy import CheckConstraint, Computed, ForeignKey, UniqueConstraint, 
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from py_dnd.database.base_class import DndSchemaBase
+from py_dnd.features.catalog.models import EMPTY_JSON_LIST
 from py_dnd.features.sources.models import Source
 from py_dnd.shared.models import MixinBookeeping, MixinSoftDelete, soft_delete_index
 
@@ -102,6 +103,8 @@ class Spell(MixinVttSpell, MixinBookeeping, MixinSoftDelete, DndSchemaBase):
     difficulty_class_saving_throw: Mapped[str | None] = mapped_column(default=None, nullable=True)
     difficulty_class_type: Mapped[str | None] = mapped_column(default=None, nullable=True)
     stat_blocks: Mapped[list[dict[str, Any]] | None] = mapped_column(default=None)
+    # the ETL's effect atoms: what the spell does to a creature's numbers (Bless: roll_bonus 1d4 on attacks and saves)
+    effects: Mapped[list[dict[str, Any]]] = mapped_column(server_default=EMPTY_JSON_LIST, nullable=False)
     is_homebrew: Mapped[bool] = mapped_column(server_default="false", nullable=False)
     # versions of one spell share it (bigbys-hand, bigby-s-hand); see version_key_of
     version_key: Mapped[str] = mapped_column(nullable=False, index=True)
