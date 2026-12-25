@@ -155,38 +155,47 @@ func (c *command) updateSlots() (Event, error) {
 	if err != nil {
 		return Event{}, err
 	}
-	after := t.state
-	var used []int16
-	present, err := c.f.decode("slots_used", &used, false)
+	after, err := c.f.slotsChange(t.state)
 	if err != nil {
 		return Event{}, err
 	}
+	return c.save(t, after)
+}
+
+// slotsChange is before with slots.update's slots_used and pact_slots_used.
+func (f fields) slotsChange(before PlayState) (PlayState, error) {
+	after := before
+	var used []int16
+	present, err := f.decode("slots_used", &used, false)
+	if err != nil {
+		return before, err
+	}
 	if present {
 		if len(used) > 9 {
-			return Event{}, httpx.Unprocessable("slots_used: levels 1 to 9, at most 9")
+			return before, httpx.Unprocessable("slots_used: levels 1 to 9, at most 9")
 		}
 		for i, n := range used {
 			if n < 0 || n > maxSlotsUsed {
-				return Event{}, httpx.Unprocessable("slots_used[%d] must be 0 to %d", i, maxSlotsUsed)
+				return before, httpx.Unprocessable("slots_used[%d] must be 0 to %d", i, maxSlotsUsed)
 			}
 		}
 		after.SlotsUsed = used
 	}
 	var pact int16
-	pactPresent, err := c.f.decode("pact_slots_used", &pact, false)
+	pactPresent, err := f.decode("pact_slots_used", &pact, false)
 	if err != nil {
-		return Event{}, err
+		return before, err
 	}
 	if pactPresent {
 		if pact < 0 || pact > maxSlotsUsed {
-			return Event{}, httpx.Unprocessable("pact_slots_used must be 0 to %d", maxSlotsUsed)
+			return before, httpx.Unprocessable("pact_slots_used must be 0 to %d", maxSlotsUsed)
 		}
 		after.PactSlotsUsed = pact
 	}
 	if !present && !pactPresent {
-		return Event{}, httpx.Unprocessable("nothing to change: slots_used or pact_slots_used")
+		return before, httpx.Unprocessable("nothing to change: slots_used or pact_slots_used")
 	}
-	return c.save(t, after)
+	return after, nil
 }
 
 // rest is rest (short or long) for the characters named: their slots and limited uses back, a long rest every one, a

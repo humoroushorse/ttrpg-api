@@ -70,3 +70,27 @@ func TestByLevel(t *testing.T) {
 		t.Errorf("below every level: %q", got)
 	}
 }
+
+// An attack variant fits by whole words of the catalog's name: a renamed quarterstaff is one, a greatclub isn't a club.
+func TestVariantFits(t *testing.T) {
+	shillelagh := Effect{Type: "attack_variant", Weapons: []string{"club", "quarterstaff"}}
+	for _, c := range []struct {
+		weapon string
+		fits   bool
+	}{
+		{"Quarterstaff", true},
+		{"Club +1", true},
+		{"Greatclub", false},
+		{"Light Hammer", false},
+	} {
+		if got := variantFits(shillelagh, c.weapon); got != c.fits {
+			t.Errorf("%s: fits %v, want %v", c.weapon, got, c.fits)
+		}
+	}
+	if !variantFits(Effect{Type: "attack_variant", Weapons: []string{"light crossbow"}}, "Light Crossbow") {
+		t.Error("a two-word weapon doesn't fit its own name")
+	}
+	if !variantFits(Effect{Type: "attack_variant"}, "Greatclub") {
+		t.Error("a variant with no weapons fits every weapon")
+	}
+}

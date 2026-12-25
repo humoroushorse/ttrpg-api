@@ -5,14 +5,14 @@ import (
 	"strings"
 
 	"github.com/humoroushorse/go_dnd/internal/campaignfeed"
-	"github.com/humoroushorse/go_dnd/internal/campaignlog"
+	"github.com/humoroushorse/go_dnd/internal/playlog"
 )
 
 // logFightEnded: a fight's entries go, and one summary takes their place: its rounds, the game time they took, who
 // went down and how many spells were cast. Hidden markers that went down are named to the DMs only, in a second
 // entry. A fight that never started its first round leaves no summary.
 func (c *command) logFightEnded(f *fight) error {
-	spells, removed, err := campaignlog.EndEncounter(c.ctx, c.q.Conn(), f.encounter.ID)
+	spells, removed, err := playlog.EndEncounter(c.ctx, c.q.Conn(), f.encounter.ID)
 	if err != nil {
 		return err
 	}
@@ -48,14 +48,14 @@ func (c *command) logFightEnded(f *fight) error {
 	}
 	summary := map[string]any{"summary": "combat", "rounds": rounds, "seconds": rounds * 6, "down": down,
 		"spells": spells}
-	if err := c.writeLog(campaignlog.Draft{Kind: campaignlog.KindCombat, Speaker: speaker, Body: body,
+	if err := c.writeLog(playlog.Draft{Kind: playlog.KindCombat, Speaker: speaker, Body: body,
 		Payload: summary}); err != nil {
 		return err
 	}
 	if len(hidden) == 0 {
 		return nil
 	}
-	return c.writeLog(campaignlog.Draft{Kind: campaignlog.KindCombat, Audience: campaignfeed.AudienceDMs,
+	return c.writeLog(playlog.Draft{Kind: playlog.KindCombat, Audience: campaignfeed.AudienceDMs,
 		Speaker: speaker, Body: "Also down, hidden from players: " + strings.Join(hidden, ", ") + ".",
 		Payload: map[string]any{"summary": "combat", "down": hidden}})
 }

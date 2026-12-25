@@ -137,8 +137,9 @@ func (h *CharacterRoutes) ReadCharacterActions(w http.ResponseWriter, r *http.Re
 		}
 		out := sheetActions{CharacterID: id}
 		var used map[string]int16
-		if who.CampaignID != nil && (who.Can(access.EditBuild) || who.Campaign.Role == access.DM) {
-			raw, err := q.CharacterUsesUsed(ctx, db.CharacterUsesUsedParams{CampaignID: *who.CampaignID, CharacterID: id})
+		// the uses are the character's, in a campaign or not
+		if who.Can(access.EditBuild) || who.Campaign.Role == access.DM {
+			raw, err := q.CharacterUsesUsed(ctx, id)
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return sheetActions{}, err
 			}

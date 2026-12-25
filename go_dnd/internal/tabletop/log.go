@@ -12,7 +12,7 @@ import (
 
 	"github.com/humoroushorse/go_dnd/internal/access"
 	"github.com/humoroushorse/go_dnd/internal/campaignfeed"
-	"github.com/humoroushorse/go_dnd/internal/campaignlog"
+	"github.com/humoroushorse/go_dnd/internal/playlog"
 	db "github.com/humoroushorse/go_dnd/internal/repository/tabletop"
 )
 
@@ -26,10 +26,10 @@ type Table struct {
 	// what a character can cast, for its action lists (SetCharacterSpells)
 	spells SpellsFunc
 	// a character's rolls from its sheet (SetSheetRolls)
-	rolls campaignlog.BuildFunc
+	rolls playlog.BuildFunc
 	// the campaign log: entries the table's writes made go out through it, and its streams join the feed
 	// (SetCampaignLog)
-	campaignLog *campaignlog.Publisher
+	campaignLog *playlog.Publisher
 	feed        *campaignfeed.Feed
 }
 
@@ -41,10 +41,10 @@ func (t *Table) SetCharacterStats(fn StatsFunc) { t.stats = fn }
 func (t *Table) SetCharacterSpells(fn SpellsFunc) { t.spells = fn }
 
 // SetSheetRolls hands the table the characters package's roll builder (roll.sheet). Call it at startup.
-func (t *Table) SetSheetRolls(fn campaignlog.BuildFunc) { t.rolls = fn }
+func (t *Table) SetSheetRolls(fn playlog.BuildFunc) { t.rolls = fn }
 
 // SetCampaignLog hands the table the campaign feed and the log's publisher. Call it at startup.
-func (t *Table) SetCampaignLog(feed *campaignfeed.Feed, publisher *campaignlog.Publisher) {
+func (t *Table) SetCampaignLog(feed *campaignfeed.Feed, publisher *playlog.Publisher) {
 	t.feed, t.campaignLog = feed, publisher
 }
 
@@ -154,6 +154,13 @@ func charactersLeaving(ctx context.Context, q *db.Queries, campaignID, by uuid.U
 	controllers bool) ([]Event, error) {
 	if len(characterIDs) == 0 {
 		return nil, nil
+	}
+	if controllers {
+		// leaving, not deleted: their active spells go with them, without the table's part of them
+		if err := q.DetachLeavingSpells(ctx, db.DetachLeavingSpellsParams{CampaignID: campaignID, Ids: characterIDs,
+			By: by}); err != nil {
+			return nil, err
+		}
 	}
 	tokens, err := q.TokensOfCharacters(ctx, db.TokensOfCharactersParams{CampaignID: campaignID, Ids: characterIDs})
 	if err != nil {

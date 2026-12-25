@@ -3,7 +3,7 @@
 //   sqlc v1.30.0
 // source: access.sql
 
-package campaignlog
+package playlog
 
 import (
 	"context"

@@ -1,4 +1,4 @@
-package campaignlog
+package playlog
 
 import (
 	"context"
@@ -7,7 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	db "github.com/humoroushorse/go_dnd/internal/repository/campaignlog"
+	db "github.com/humoroushorse/go_dnd/internal/repository/playlog"
 	"github.com/humoroushorse/go_dnd/pkg/config"
 )
 

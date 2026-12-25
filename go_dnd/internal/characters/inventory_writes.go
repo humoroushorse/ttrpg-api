@@ -14,9 +14,9 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/humoroushorse/go_dnd/internal/campaignfeed"
-	"github.com/humoroushorse/go_dnd/internal/campaignlog"
 	"github.com/humoroushorse/go_dnd/internal/httpx"
 	"github.com/humoroushorse/go_dnd/internal/middleware"
+	"github.com/humoroushorse/go_dnd/internal/playlog"
 	db "github.com/humoroushorse/go_dnd/internal/repository/characters"
 )
 
@@ -106,7 +106,7 @@ func (h *CharacterRoutes) inventoryWrite(w http.ResponseWriter, r *http.Request,
 			Kind: c.kind, CharacterIDs: c.characterIDs, Message: c.message, By: userID, OpID: opID, At: time.Now().UTC(),
 			TraceID: middleware.GetTraceIDFromContext(ctx)})
 		if logged {
-			campaignlog.NewPublisher(h.feed).Added(ctx, entry)
+			playlog.NewPublisher(h.feed).Added(ctx, entry)
 		}
 		return inventory, nil
 	}()
@@ -119,15 +119,15 @@ func (h *CharacterRoutes) inventoryWrite(w http.ResponseWriter, r *http.Request,
 
 // inventoryLogEntry is the change as a campaign log entry, to everyone; none when its message is kept from players (a
 // quest item whose holder the DMs hide).
-func inventoryLogEntry(ctx context.Context, tx pgx.Tx, p party, c inventoryChange) (campaignlog.Entry, bool, error) {
+func inventoryLogEntry(ctx context.Context, tx pgx.Tx, p party, c inventoryChange) (playlog.Entry, bool, error) {
 	if c.message == "" {
-		return campaignlog.Entry{}, false, nil
+		return playlog.Entry{}, false, nil
 	}
-	speaker, characterID, err := campaignlog.SpeakerFor(ctx, tx, p.campaignID, p.userID, p.dm())
+	speaker, characterID, err := playlog.SpeakerFor(ctx, tx, p.campaignID, p.userID, p.dm())
 	if err != nil {
-		return campaignlog.Entry{}, false, err
+		return playlog.Entry{}, false, err
 	}
-	entry, err := campaignlog.Write(ctx, tx, campaignlog.Draft{CampaignID: p.campaignID, Kind: campaignlog.KindItems,
+	entry, err := playlog.Write(ctx, tx, playlog.Draft{CampaignID: p.campaignID, Kind: playlog.KindItems,
 		CharacterID: characterID, UserID: &p.userID, Speaker: speaker, Body: c.message,
 		Payload: map[string]any{"inventory": c.kind, "character_ids": c.characterIDs}})
 	return entry, err == nil, err

@@ -15,7 +15,7 @@ import (
 // entries are.
 const (
 	DiceRoll = "dice.roll"
-	// a roll from a character's sheet: an attack, its damage, a save, a check, a skill (campaignlog.RollFromSheet)
+	// a roll from a character's sheet: an attack, its damage, a save, a check, a skill (playlog.RollFromSheet)
 	SheetRoll = "roll.sheet"
 	// the campaign's play settings changed (campaign.settings.play): everyone, so prompts follow
 	PlayUpdated = "play.updated"

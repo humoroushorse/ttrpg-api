@@ -67,7 +67,7 @@ func (c *command) target() (target, error) {
 		if !c.viewer.Known[*characterID] {
 			return target{}, httpx.Unprocessable("character_id: not a character in this campaign")
 		}
-		state, err := loadPlayState(c.ctx, c.q, c.scene.CampaignID, *characterID)
+		state, err := loadPlayState(c.ctx, c.q, *characterID)
 		return target{characterID: characterID, state: state}, err
 	}
 	t, err := c.token()
@@ -121,7 +121,7 @@ func (c *command) store(t target, after PlayState, undoable bool) (Event, error)
 		previous, prior = nil, &before
 	}
 	if t.characterID != nil {
-		if err := saveCharacterPlay(c.ctx, c.q, c.scene.CampaignID, *t.characterID, c.userID, after); err != nil {
+		if err := saveCharacterPlay(c.ctx, c.q, *t.characterID, c.userID, after); err != nil {
 			return Event{}, err
 		}
 		return appendEvent(c.ctx, c.q, c.scene.CampaignID, c.userID, c.commandID, draft{typ: CharacterUpdated,
@@ -157,30 +157,9 @@ func (c *command) updateHealth() (Event, error) {
 	if err := c.requireFull(t); err != nil {
 		return Event{}, err
 	}
-	var ch change
-	for _, n := range []struct {
-		key string
-		dst **int32
-	}{{"damage", &ch.damage}, {"heal", &ch.heal}, {"hp_temp", &ch.temp}} {
-		if _, err := c.f.decode(n.key, n.dst, false); err != nil {
-			return Event{}, err
-		}
-	}
-	present, err := c.f.decode("hp_current", &ch.current, true)
+	ch, err := c.f.healthChange(t.marker != nil)
 	if err != nil {
 		return Event{}, err
-	}
-	ch.setCurrent = present
-	for _, n := range []struct {
-		key string
-		dst **int16
-	}{{"exhaustion", &ch.exhaustion}, {"death_successes", &ch.successes}, {"death_failures", &ch.failures}} {
-		if _, err := c.f.decode(n.key, n.dst, false); err != nil {
-			return Event{}, err
-		}
-		if *n.dst != nil && t.marker != nil {
-			return Event{}, httpx.Unprocessable("%s: a character's, not a marker's", n.key)
-		}
 	}
 	state := t.state
 	var maxHP int32
@@ -237,6 +216,37 @@ func (c *command) updateHealth() (Event, error) {
 		return Event{}, err
 	}
 	return c.save(t, after)
+}
+
+// healthChange reads health.update's damage, healing, hit points and temporary hit points; exhaustion and death saves
+// are a character's, not a marker's.
+func (f fields) healthChange(marker bool) (change, error) {
+	var ch change
+	for _, n := range []struct {
+		key string
+		dst **int32
+	}{{"damage", &ch.damage}, {"heal", &ch.heal}, {"hp_temp", &ch.temp}} {
+		if _, err := f.decode(n.key, n.dst, false); err != nil {
+			return ch, err
+		}
+	}
+	present, err := f.decode("hp_current", &ch.current, true)
+	if err != nil {
+		return ch, err
+	}
+	ch.setCurrent = present
+	for _, n := range []struct {
+		key string
+		dst **int16
+	}{{"exhaustion", &ch.exhaustion}, {"death_successes", &ch.successes}, {"death_failures", &ch.failures}} {
+		if _, err := f.decode(n.key, n.dst, false); err != nil {
+			return ch, err
+		}
+		if *n.dst != nil && marker {
+			return ch, httpx.Unprocessable("%s: a character's, not a marker's", n.key)
+		}
+	}
+	return ch, nil
 }
 
 func (c *command) sheetStats(characterID uuid.UUID) (CharacterStats, error) {
@@ -379,7 +389,7 @@ func (c *command) addEffect() ([]Event, error) {
 
 func (c *command) reload(t target) (target, error) {
 	if t.characterID != nil {
-		state, err := loadPlayState(c.ctx, c.q, c.scene.CampaignID, *t.characterID)
+		state, err := loadPlayState(c.ctx, c.q, *t.characterID)
 		t.state = state
 		return t, err
 	}

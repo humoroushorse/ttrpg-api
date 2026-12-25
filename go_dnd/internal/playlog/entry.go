@@ -1,8 +1,8 @@
-// Package campaignlog is the campaign's log (docs/vtt/lld-dnd.md, "Campaign log"): chat, whispers and what happens in
-// play, in dnd.campaign_log, each entry to its audience. Other packages write entries inside their own transactions
+// Package playlog is the play log (docs/vtt/lld-dnd.md, "Campaign log"): a campaign's chat, whispers and what
+// happens in play, in dnd.play_log, each entry to its audience; and a character with no campaign's own (its rolls). Other packages write entries inside their own transactions
 // (Write) and send them after the commit (Publisher); the routes here read the log, send messages, edit, delete and
 // clear. Entries go out on the campaign feed, and every stream checks who may see each (campaignfeed.Event.Sees).
-package campaignlog
+package playlog
 
 import (
 	"encoding/json"
@@ -13,7 +13,7 @@ import (
 
 	"github.com/humoroushorse/go_dnd/internal/campaignfeed"
 	"github.com/humoroushorse/go_dnd/internal/httpx"
-	db "github.com/humoroushorse/go_dnd/internal/repository/campaignlog"
+	db "github.com/humoroushorse/go_dnd/internal/repository/playlog"
 )
 
 // Kinds: the log's filters.
@@ -49,13 +49,14 @@ func ShareAudience(share string) string {
 	return campaignfeed.AudienceAll
 }
 
-// the most a message holds, in characters (ck_campaign_log_body)
+// the most a message holds, in characters (ck_play_log_body)
 const maxBody = 2000
 
 // Entry is an entry as the API returns it (CampaignLogEntry).
 type Entry struct {
-	ID          uuid.UUID       `json:"id"`
-	CampaignID  uuid.UUID       `json:"campaign_id"`
+	ID uuid.UUID `json:"id"`
+	// nil: a character's own log
+	CampaignID  *uuid.UUID      `json:"campaign_id"`
 	Kind        string          `json:"kind"`
 	EncounterID *uuid.UUID      `json:"encounter_id"`
 	Audience    string          `json:"audience"`
@@ -69,7 +70,7 @@ type Entry struct {
 	CreatedAt   string          `json:"created_at"`
 }
 
-func entryView(row db.DndCampaignLog) Entry {
+func entryView(row db.DndPlayLog) Entry {
 	out := Entry{ID: row.ID, CampaignID: row.CampaignID, Kind: row.Kind, EncounterID: row.EncounterID,
 		Audience: row.Audience, Recipients: row.Recipients, CharacterID: row.CharacterID, UserID: row.CreatedBy,
 		Speaker: row.Speaker, Body: row.Body, Payload: row.Payload, CreatedAt: httpx.Timestamp(row.CreatedAt.Time)}

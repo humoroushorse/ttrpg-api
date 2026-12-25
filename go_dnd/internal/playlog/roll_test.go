@@ -1,4 +1,4 @@
-package campaignlog
+package playlog
 
 import (
 	"encoding/json"

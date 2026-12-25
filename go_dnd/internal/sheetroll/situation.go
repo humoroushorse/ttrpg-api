@@ -86,6 +86,8 @@ func targets(s sheet.Sheet, r Request) []string {
 		return []string{"ability_check", "ability_check:" + r.Ability}
 	case KindSkill:
 		return []string{"ability_check", "ability_check:" + sheet.SkillAbility[r.Skill], "ability_check:" + r.Skill}
+	case KindInitiative:
+		return []string{"initiative", "ability_check", "ability_check:dex"}
 	}
 	return nil
 }
@@ -167,9 +169,10 @@ func bonusTerm(b Bonus, critical bool) (dice.Term, error) {
 func (sit Situation) mode(st sheet.Stat, to []string, r Request, used map[string]bool, skipped *[]string) (string, []string) {
 	var advantage, disadvantage []string
 	add := func(mode, why string) {
-		if mode == dice.Advantage {
+		switch mode {
+		case dice.Advantage:
 			advantage = append(advantage, why)
-		} else if mode == dice.Disadvantage {
+		case dice.Disadvantage:
 			disadvantage = append(disadvantage, why)
 		}
 	}
@@ -191,12 +194,10 @@ func (sit Situation) mode(st sheet.Stat, to []string, r Request, used map[string
 		}
 		add(m.Mode, m.Label)
 	}
-	if sit.Edition == 2014 && sit.Exhaustion > 0 && slices.Contains(r.Skip, "exhaustion") && r.DM {
-		*skipped = append(*skipped, "Exhaustion")
-	} else if sit.Edition == 2014 && sit.Exhaustion > 0 {
-		// 2014: disadvantage on ability checks from level 1, on attacks and saves from level 3
-		check := slices.Contains(to, "ability_check")
-		if check || sit.Exhaustion >= 3 && (slices.Contains(to, "attack") || slices.Contains(to, "saving_throw")) {
+	if sit.exhaustion2014(to) {
+		if slices.Contains(r.Skip, "exhaustion") && r.DM {
+			*skipped = append(*skipped, "Exhaustion")
+		} else {
 			add(dice.Disadvantage, "Exhaustion")
 		}
 	}
@@ -210,4 +211,14 @@ func (sit Situation) mode(st sheet.Stat, to []string, r Request, used map[string
 		return dice.Disadvantage, []string{"Disadvantage: " + strings.Join(disadvantage, ", ")}
 	}
 	return dice.Normal, nil
+}
+
+// exhaustion2014: 2014 exhaustion gives this roll disadvantage (ability checks from level 1, attacks and saves from
+// level 3).
+func (sit Situation) exhaustion2014(to []string) bool {
+	if sit.Edition != 2014 || sit.Exhaustion == 0 {
+		return false
+	}
+	return slices.Contains(to, "ability_check") ||
+		sit.Exhaustion >= 3 && (slices.Contains(to, "attack") || slices.Contains(to, "saving_throw"))
 }

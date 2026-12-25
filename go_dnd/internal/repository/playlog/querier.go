@@ -2,7 +2,7 @@
 // versions:
 //   sqlc v1.30.0
 
-package campaignlog
+package playlog
 
 import (
 	"context"
@@ -11,9 +11,11 @@ import (
 )
 
 type Querier interface {
-	// The campaign's log (internal/campaignlog). Who sees an entry, as in campaignlog.visible: everyone (all), the DMs
+	// A character's own log (no campaign): the rolls made from its sheet, seen by its owner and editors.
+	AddCharacterLogEntry(ctx context.Context, arg AddCharacterLogEntryParams) (DndPlayLog, error)
+	// The play log (internal/campaignlog): a campaign's, or a character with no campaign's own (campaign_id null). Who sees an entry, as in campaignlog.visible: everyone (all), the DMs
 	// (dms), whoever wrote it (self, self_dms, users), the DMs too (self_dms), and a whisper's recipients (users).
-	AddLogEntry(ctx context.Context, arg AddLogEntryParams) (DndCampaignLog, error)
+	AddLogEntry(ctx context.Context, arg AddLogEntryParams) (DndPlayLog, error)
 	// Who the caller is to a campaign or a character, for internal/access to decide what they may do.
 	// sqlc generates these into the campaigns and characters packages (sqlc.yaml), so each handler asks
 	// inside its own transaction.
@@ -23,6 +25,11 @@ type Querier interface {
 	CampaignCharacterName(ctx context.Context, arg CampaignCharacterNameParams) (string, error)
 	// A live character: its owner, whether the caller may edit it, and the caller's role in its campaign.
 	CharacterAccess(ctx context.Context, arg CharacterAccessParams) (CharacterAccessRow, error)
+	CharacterLogEntry(ctx context.Context, arg CharacterLogEntryParams) (DndPlayLog, error)
+	CharacterLogEntryByOp(ctx context.Context, arg CharacterLogEntryByOpParams) (DndPlayLog, error)
+	CharacterLogPage(ctx context.Context, arg CharacterLogPageParams) ([]DndPlayLog, error)
+	// How many rolls someone wrote to characters' own logs in the last 10 seconds (the rate limit).
+	CharacterRecentWrites(ctx context.Context, userID uuid.UUID) (int32, error)
 	// A character as the log names it, and whose it is (whose rolls they are).
 	CharacterSpeaker(ctx context.Context, id uuid.UUID) (CharacterSpeakerRow, error)
 	// A DM's clear: the kinds asked for (none: every kind), outside fights only when asked, older than some days when
@@ -32,15 +39,15 @@ type Querier interface {
 	DeleteEncounterLog(ctx context.Context, encounterID uuid.UUID) (int64, error)
 	DeleteLogEntry(ctx context.Context, arg DeleteLogEntryParams) (int64, error)
 	// The dice panel's rolls the viewer may see, newest first.
-	DiceRollEntries(ctx context.Context, arg DiceRollEntriesParams) ([]DndCampaignLog, error)
-	EditLogEntry(ctx context.Context, arg EditLogEntryParams) (DndCampaignLog, error)
+	DiceRollEntries(ctx context.Context, arg DiceRollEntriesParams) ([]DndPlayLog, error)
+	EditLogEntry(ctx context.Context, arg EditLogEntryParams) (DndPlayLog, error)
 	EncounterSpellsCast(ctx context.Context, encounterID uuid.UUID) (int32, error)
-	LogEntry(ctx context.Context, arg LogEntryParams) (DndCampaignLog, error)
+	LogEntry(ctx context.Context, arg LogEntryParams) (DndPlayLog, error)
 	// A message already written for this operation id (a send retried).
-	LogEntryByOp(ctx context.Context, arg LogEntryByOpParams) (DndCampaignLog, error)
+	LogEntryByOp(ctx context.Context, arg LogEntryByOpParams) (DndPlayLog, error)
 	// The entries the viewer may see, newest first: before an entry (older ones, scrolling up) or after one (what came
 	// while a stream was away), of the kinds asked for (none: every kind), and outside fights only when asked.
-	LogPage(ctx context.Context, arg LogPageParams) ([]DndCampaignLog, error)
+	LogPage(ctx context.Context, arg LogPageParams) ([]DndPlayLog, error)
 	MemberIDs(ctx context.Context, campaignID uuid.UUID) ([]uuid.UUID, error)
 	// A live character of the campaign's that the user owns: what they may speak as.
 	OwnedCampaignCharacter(ctx context.Context, arg OwnedCampaignCharacterParams) (string, error)
@@ -48,13 +55,15 @@ type Querier interface {
 	// rate limit).
 	RecentWrites(ctx context.Context, arg RecentWritesParams) (int32, error)
 	RollShare(ctx context.Context, arg RollShareParams) (string, error)
+	// An attack roll in a character's own log gets its damage roll, once.
+	SetCharacterLogDamageEntry(ctx context.Context, arg SetCharacterLogDamageEntryParams) (DndPlayLog, error)
 	// An attack roll gets its damage roll, once: no row when it has one already (two clicks at once).
-	SetLogDamageEntry(ctx context.Context, arg SetLogDamageEntryParams) (DndCampaignLog, error)
+	SetLogDamageEntry(ctx context.Context, arg SetLogDamageEntryParams) (DndPlayLog, error)
 	SetRollShare(ctx context.Context, arg SetRollShareParams) (int64, error)
 	// Who someone is in the campaign's log: their name, and the live characters they own in it (a player with one
 	// speaks as it; with one, the smallest id and name are its own).
 	Speaker(ctx context.Context, arg SpeakerParams) (SpeakerRow, error)
-	// Each campaign keeps its newest entries outside fights; a fight's go when it ends.
+	// Each campaign, and each character's own log, keeps its newest entries outside fights; a fight's go when it ends.
 	TrimLongLogs(ctx context.Context, keepEntries int32) (int64, error)
 	TrimOldLog(ctx context.Context, keepDays int32) (int64, error)
 	TrimPrivateLog(ctx context.Context, keepDays int32) (int64, error)

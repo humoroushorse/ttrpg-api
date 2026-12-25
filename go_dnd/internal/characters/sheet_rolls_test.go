@@ -1,6 +1,9 @@
 package characters
 
 import (
+	"context"
+	"errors"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -9,6 +12,49 @@ import (
 	"github.com/humoroushorse/go_dnd/internal/sheetroll"
 	"github.com/humoroushorse/go_dnd/internal/tabletop"
 )
+
+// What effects add to rolls: one Bless from two casters, a condition's mode, a Bardic Inspiration die from its bard,
+// and nothing from a giver whose sheet won't load.
+func TestEffectsSituation(t *testing.T) {
+	characterID, bard, lostBard, bless := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	spells := map[uuid.UUID][]sheet.Effect{bless: {{Type: "roll_bonus", Die: "1d4", On: []string{"attack", "saving_throw"}}}}
+	conditions := map[string][]sheet.Effect{"poisoned": {{Type: "roll_modifier", Mod: "disadvantage",
+		On: []string{"attack", "ability_check"}}}}
+	givenBy := func(_ context.Context, id uuid.UUID) ([]sheet.GivenBonus, error) {
+		if id == lostBard {
+			return nil, errors.New("no such character")
+		}
+		return []sheet.GivenBonus{{Feature: "Bardic Inspiration", Die: "1d6", On: []string{"ability_check"},
+			Limit: "once"}}, nil
+	}
+	effect := func(name string, change func(*tabletop.Effect)) tabletop.Effect {
+		e := tabletop.Effect{ID: uuid.New(), Name: name}
+		change(&e)
+		return e
+	}
+	effects := []tabletop.Effect{
+		effect("Bless", func(e *tabletop.Effect) { e.SpellID = &bless }),
+		effect("Bless", func(e *tabletop.Effect) { e.SpellID = &bless }),
+		effect("Poisoned", func(e *tabletop.Effect) { e.Kind, e.Condition = tabletop.EffectCondition, "poisoned" }),
+		effect("Bardic Inspiration", func(e *tabletop.Effect) { e.SourceCharacterID = &bard }),
+		effect("Bardic Inspiration", func(e *tabletop.Effect) { e.SourceCharacterID = &lostBard }),
+	}
+	bonuses, modes := effectsSituation(context.Background(), characterID, effects, spells, conditions, givenBy)
+	var labels []string
+	for _, b := range bonuses {
+		labels = append(labels, b.Label+" "+b.Die+" "+b.Apply)
+	}
+	want := []string{"Bless 1d4 always", "Bardic Inspiration 1d6 offered"}
+	if !slices.Equal(labels, want) {
+		t.Errorf("bonuses %v, want %v", labels, want)
+	}
+	if !bonuses[1].Once || bonuses[1].EffectID == nil || *bonuses[1].EffectID != effects[3].ID {
+		t.Errorf("the bard's die is spent with its own effect: %+v", bonuses[1])
+	}
+	if len(modes) != 1 || modes[0].Key != "condition:poisoned" || modes[0].Mode != "disadvantage" {
+		t.Errorf("modes %+v, want Poisoned's disadvantage", modes)
+	}
+}
 
 // Guidance 2024: a skill picked applies to that skill's checks; none picked, it's offered on any check. Always on, it
 // adds to every check and is never spent.

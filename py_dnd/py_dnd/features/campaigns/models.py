@@ -13,7 +13,6 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
-    ForeignKeyConstraint,
     Index,
     SmallInteger,
     UniqueConstraint,
@@ -108,7 +107,8 @@ class CampaignCharacter(MixinBookeeping, DndSchemaBase):
 
     __tablename__ = "campaign_character"
     __table_args__ = (
-        Index("ix_dnd_campaign_character_character_id", "character_id"),
+        # one campaign at a time
+        UniqueConstraint("character_id"),
         {"schema": "dnd"},
     )
 
@@ -120,9 +120,6 @@ class CampaignCharacter(MixinBookeeping, DndSchemaBase):
     approved_exceptions: Mapped[list[dict[str, Any]]] = mapped_column(
         server_default=text("'[]'::jsonb"), nullable=False
     )
-
-
-CAMPAIGN_CHARACTER_FK = ["dnd.campaign_character.campaign_id", "dnd.campaign_character.character_id"]
 
 
 class CampaignItem(MixinBookeeping, DndSchemaBase):
@@ -183,19 +180,14 @@ class CampaignChange(DndSchemaBase):
     op_id: Mapped[uuid.UUID | None] = mapped_column(unique=True, nullable=True)
 
 
-class CampaignCharacterState(MixinBookeeping, DndSchemaBase):
-    """A character's state in play in a campaign: hit points, effects, exhaustion, death saves, concentration, spell
-    slots and limited uses used. No row: never changed (full hit points, nothing used). Leaving the campaign ends it.
+class CharacterState(MixinBookeeping, DndSchemaBase):
+    """A character's state in play: hit points, effects, exhaustion, death saves, concentration, spell slots and
+    limited uses used. The character's, in a campaign or not; joining or leaving one keeps it. No row: never changed
+    (full hit points, nothing used).
     """
 
-    __tablename__ = "campaign_character_state"
+    __tablename__ = "character_state"
     __table_args__ = (
-        ForeignKeyConstraint(
-            ["campaign_id", "character_id"],
-            CAMPAIGN_CHARACTER_FK,
-            name="fk_campaign_character_state_campaign_id_campaign_character",
-            ondelete="CASCADE",
-        ),
         CheckConstraint("hp_current >= 0 AND hp_max >= 1 AND hp_temp >= 0 AND armor_class >= 0", name="hp"),
         CheckConstraint("jsonb_typeof(effects) = 'array'", name="effects"),
         CheckConstraint("exhaustion BETWEEN 0 AND 6", name="exhaustion"),
@@ -204,7 +196,7 @@ class CampaignCharacterState(MixinBookeeping, DndSchemaBase):
         CheckConstraint("jsonb_typeof(uses_used) = 'object'", name="uses"),
         # what a caster's concentration holds up, what a turn ends (effects @> ...)
         Index(
-            "ix_dnd_campaign_character_state_effects",
+            "ix_dnd_character_state_effects",
             "effects",
             postgresql_using="gin",
             postgresql_ops={"effects": "jsonb_path_ops"},
@@ -213,8 +205,9 @@ class CampaignCharacterState(MixinBookeeping, DndSchemaBase):
         {"schema": "dnd"},
     )
 
-    campaign_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
-    character_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    character_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("dnd.character.id", ondelete="CASCADE"), primary_key=True
+    )
     # null: full; hp_max and armor_class are the sheet's, kept from the last read of it
     hp_current: Mapped[int | None] = mapped_column(nullable=True)
     hp_max: Mapped[int | None] = mapped_column(nullable=True)
@@ -238,30 +231,29 @@ class CampaignCharacterState(MixinBookeeping, DndSchemaBase):
 
 
 class ActiveSpell(MixinBookeeping, DndSchemaBase):
-    """A spell a character cast that's still going. Where its area goes on the map and its clock in a fight are the
-    table's (go_dnd's dnd_vtt.active_spell_table).
+    """A spell a character cast that's still going, in a campaign or not. Where its area goes on the map and its clock
+    in a fight are the table's (go_dnd's dnd_vtt.active_spell_table), for one cast in a campaign.
     """
 
     __tablename__ = "active_spell"
     __table_args__ = (
-        ForeignKeyConstraint(
-            ["campaign_id", "character_id"],
-            CAMPAIGN_CHARACTER_FK,
-            name="fk_active_spell_campaign_id_campaign_character",
-            ondelete="CASCADE",
-        ),
+        # the table's part of it (dnd_vtt) points at both
         UniqueConstraint("campaign_id", "id", name="uq_active_spell_campaign_id_id"),
         CheckConstraint("level BETWEEN 0 AND 9", name="level"),
         CheckConstraint("slot IN ('slot', 'pact', 'none')", name="slot"),
         CheckConstraint("char_length(spell_name) BETWEEN 1 AND 200", name="spell_name"),
         Index("ix_dnd_active_spell_campaign_id_character_id", "campaign_id", "character_id"),
+        Index("ix_dnd_active_spell_character_id", "character_id"),
         {"schema": "dnd"},
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=text("uuidv7()"))
-    campaign_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    # the campaign it was cast in; null without one
+    campaign_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("dnd.campaign.id", ondelete="SET NULL"), nullable=True
+    )
     # the caster
-    character_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    character_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("dnd.character.id", ondelete="CASCADE"), nullable=False)
     # the catalog spell; its name stays if the spell is deleted
     spell_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("dnd.spell.id", ondelete="SET NULL"), nullable=True)
     spell_name: Mapped[str] = mapped_column(nullable=False)
@@ -297,15 +289,17 @@ class CampaignClock(MixinBookeeping, DndSchemaBase):
     exact: Mapped[bool] = mapped_column(server_default="false", nullable=False)
 
 
-class CampaignLog(MixinBookeeping, DndSchemaBase):
-    """The campaign's log: chat, whispers and what happens in play, each entry to its audience.
+class PlayLog(MixinBookeeping, DndSchemaBase):
+    """The play log: a campaign's chat, whispers and what happens in play, each entry to its audience; or a character
+    with no campaign's own (campaign_id null), for its owner and editors.
 
     Kinds: rolls, spells, items, rests and the clock besides chat. An entry made in a fight carries its encounter (a
     dnd_vtt row, so no foreign key) and goes when the fight ends. go_dnd's daily job trims private entries and old ones.
     """
 
-    __tablename__ = "campaign_log"
+    __tablename__ = "play_log"
     __table_args__ = (
+        CheckConstraint("campaign_id IS NOT NULL OR character_id IS NOT NULL", name="campaign_or_character"),
         CheckConstraint("kind IN ('chat', 'rolls', 'spells', 'items', 'rest_time', 'combat')", name="kind"),
         CheckConstraint("audience IN ('all', 'dms', 'self', 'self_dms', 'users')", name="audience"),
         CheckConstraint("(audience = 'users') = (cardinality(recipients) > 0)", name="recipients"),
@@ -313,23 +307,28 @@ class CampaignLog(MixinBookeeping, DndSchemaBase):
         CheckConstraint("char_length(body) <= 2000", name="body"),
         CheckConstraint("jsonb_typeof(payload) = 'object'", name="payload"),
         # a page of the log, newest first (ids are uuidv7, so in time order)
-        Index("ix_dnd_campaign_log_campaign_id_id", "campaign_id", "id"),
+        Index("ix_dnd_play_log_campaign_id_id", "campaign_id", "id"),
         # a fight's entries, deleted when it ends
-        Index("ix_dnd_campaign_log_encounter_id", "encounter_id", postgresql_where=text("encounter_id IS NOT NULL")),
+        Index("ix_dnd_play_log_encounter_id", "encounter_id", postgresql_where=text("encounter_id IS NOT NULL")),
         # the daily trims: old entries, and private ones sooner
-        Index("ix_dnd_campaign_log_created_at", "created_at"),
+        Index("ix_dnd_play_log_created_at", "created_at"),
         Index(
-            "ix_dnd_campaign_log_private_created_at",
+            "ix_dnd_play_log_private_created_at",
             "created_at",
             postgresql_where=text("audience IN ('self', 'self_dms', 'users')"),
         ),
         # how much someone wrote in the last seconds (the rate limit)
-        Index("ix_dnd_campaign_log_created_by_created_at", "created_by", "created_at"),
+        Index("ix_dnd_play_log_created_by_created_at", "created_by", "created_at"),
+        # a character's own log, newest first
+        Index("ix_dnd_play_log_character_id_id", "character_id", "id", postgresql_where=text("campaign_id IS NULL")),
         {"schema": "dnd"},
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=text("uuidv7()"))
-    campaign_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("dnd.campaign.id", ondelete="CASCADE"), nullable=False)
+    # null: a character's own log (character_id)
+    campaign_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("dnd.campaign.id", ondelete="CASCADE"), nullable=True
+    )
     # chat, rolls, spells (and abilities), items, rest_time (rests and the clock), combat (a fight's summary): the
     # log's filters
     kind: Mapped[str] = mapped_column(nullable=False)

@@ -113,7 +113,7 @@ func TestRefusals(t *testing.T) {
 		{Kind: KindDamage, Attack: "Longsword", Grip: "sideways"},
 		{Kind: KindSave, Ability: "luck"},
 		{Kind: KindSkill, Skill: "cooking"},
-		{Kind: "initiative"},
+		{Kind: "juggling"},
 	} {
 		if _, err := Build(testSheet(), r, Situation{}); err == nil {
 			t.Errorf("%+v: no error", r)

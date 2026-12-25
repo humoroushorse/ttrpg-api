@@ -103,6 +103,31 @@ func TestModesCombine(t *testing.T) {
 	}
 }
 
+// A DM's skip of 2014 exhaustion is named only on a roll exhaustion would have changed.
+func TestExhaustion2014SkipNamedOnlyWhereItApplies(t *testing.T) {
+	sit := Situation{Exhaustion: 1, Edition: 2014}
+	r := Request{Kind: KindAttack, Attack: "Longsword", Skip: []string{"exhaustion"}, DM: true}
+	if b := build(t, r, sit); len(b.Skipped) != 0 {
+		t.Errorf("attack at level 1: skipped %v, want nothing (exhaustion 1 is checks only)", b.Skipped)
+	}
+	r = Request{Kind: KindCheck, Ability: "wis", Skip: []string{"exhaustion"}, DM: true}
+	if b := build(t, r, sit); !slices.Equal(b.Skipped, []string{"Exhaustion"}) || b.Mode != dice.Normal {
+		t.Errorf("check: skipped %v mode %s, want Exhaustion skipped and a normal roll", b.Skipped, b.Mode)
+	}
+}
+
+// Initiative is a Dexterity check: what's on ability checks counts (Poisoned, 2024 exhaustion).
+func TestInitiativeIsADexterityCheck(t *testing.T) {
+	r := Request{Kind: KindInitiative}
+	b := build(t, r, Situation{Modes: []ModeSource{poisoned}, Exhaustion: 1, Edition: 2024})
+	if b.Purpose != "Initiative" || b.Mode != dice.Disadvantage {
+		t.Errorf("%q %s, want Initiative with disadvantage", b.Purpose, b.Mode)
+	}
+	if got := b.Expression[len(b.Expression)-1]; got.Label != "Exhaustion" {
+		t.Errorf("last term %+v, want Exhaustion's -2", got)
+	}
+}
+
 func TestExhaustion2024TakesTwoPerLevel(t *testing.T) {
 	b := build(t, Request{Kind: KindSave, Ability: "wis"}, Situation{Exhaustion: 2, Edition: 2024})
 	if got := b.Expression.String(); got != "1d20 - 1[Wis modifier] + 2[Proficiency bonus] - 4[Exhaustion]" {

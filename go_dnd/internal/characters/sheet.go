@@ -203,6 +203,9 @@ func LoadSnapshot(ctx context.Context, q *db.Queries, id uuid.UUID) (sheet.Snaps
 		case it.ItemName != nil:
 			si.Name = *it.ItemName
 		}
+		if it.ItemName != nil {
+			si.CatalogName = *it.ItemName
+		}
 		if it.Category != nil {
 			si.Category = *it.Category
 		}

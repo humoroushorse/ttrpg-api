@@ -1167,6 +1167,25 @@ paths:
         '401': {$ref: '#/components/responses/Error'}
         '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
+  /api/v1/characters/{entity_id}/roll-situation:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    get:
+      tags: [Characters]
+      operationId: getCharacterRollSituation
+      summary: What changes the character's sheet rolls right now, in a campaign or not (whoever may see its sheet)
+      description: >-
+        As GET /campaigns/{id}/characters/{character_id}/roll-situation, for the character's campaign; with no
+        campaign, its own effects, conditions, exhaustion and Always on switches.
+      responses:
+        '200':
+          description: The situation
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RollSituation'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
   /api/v1/campaigns/{entity_id}/characters/{character_id}/gifts:
     parameters:
     - $ref: '#/components/parameters/EntityId'

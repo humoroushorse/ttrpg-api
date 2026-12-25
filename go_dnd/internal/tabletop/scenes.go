@@ -12,6 +12,7 @@ import (
 	api "github.com/humoroushorse/go_dnd/api/generated"
 	"github.com/humoroushorse/go_dnd/internal/access"
 	"github.com/humoroushorse/go_dnd/internal/httpx"
+	"github.com/humoroushorse/go_dnd/internal/playlog"
 	db "github.com/humoroushorse/go_dnd/internal/repository/tabletop"
 )
 
@@ -369,6 +370,10 @@ type seqResult struct {
 	Warnings []string `json:"warnings,omitempty"`
 	// what using an item did
 	Item *ItemUseResult `json:"item,omitempty"`
+	// a character with no campaign's play state after its command (POST /characters/{id}/commands)
+	State *Health `json:"state,omitempty"`
+	// the entry a character with no campaign's dice.roll wrote in its own log
+	Entry *playlog.Entry `json:"entry,omitempty"`
 }
 
 // SetVttActiveScene is PUT /vtt/campaigns/{entity_id}/active-scene: everyone goes to the scene.

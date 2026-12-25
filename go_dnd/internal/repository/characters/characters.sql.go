@@ -565,42 +565,29 @@ func (q *Queries) CharacterPicks(ctx context.Context, arg CharacterPicksParams) 
 }
 
 const characterPlayEffects = `-- name: CharacterPlayEffects :one
-SELECT effects, exhaustion
-FROM dnd.campaign_character_state
-WHERE campaign_id = $1::uuid AND character_id = $2::uuid
+SELECT effects, exhaustion FROM dnd.character_state WHERE character_id = $1::uuid
 `
-
-type CharacterPlayEffectsParams struct {
-	CampaignID  uuid.UUID `json:"campaign_id"`
-	CharacterID uuid.UUID `json:"character_id"`
-}
 
 type CharacterPlayEffectsRow struct {
 	Effects    []byte `json:"effects"`
 	Exhaustion int16  `json:"exhaustion"`
 }
 
-// What's on a character in its campaign as it rolls: its effects and exhaustion (sheet rolls).
-func (q *Queries) CharacterPlayEffects(ctx context.Context, arg CharacterPlayEffectsParams) (CharacterPlayEffectsRow, error) {
-	row := q.db.QueryRow(ctx, characterPlayEffects, arg.CampaignID, arg.CharacterID)
+// What's on a character as it rolls: its effects and exhaustion (sheet rolls).
+func (q *Queries) CharacterPlayEffects(ctx context.Context, characterID uuid.UUID) (CharacterPlayEffectsRow, error) {
+	row := q.db.QueryRow(ctx, characterPlayEffects, characterID)
 	var i CharacterPlayEffectsRow
 	err := row.Scan(&i.Effects, &i.Exhaustion)
 	return i, err
 }
 
 const characterUsesUsed = `-- name: CharacterUsesUsed :one
-SELECT uses_used FROM dnd.campaign_character_state
-WHERE campaign_id = $1::uuid AND character_id = $2::uuid
+SELECT uses_used FROM dnd.character_state WHERE character_id = $1::uuid
 `
 
-type CharacterUsesUsedParams struct {
-	CampaignID  uuid.UUID `json:"campaign_id"`
-	CharacterID uuid.UUID `json:"character_id"`
-}
-
-// The limited uses a character has used in its campaign. No row: none used.
-func (q *Queries) CharacterUsesUsed(ctx context.Context, arg CharacterUsesUsedParams) ([]byte, error) {
-	row := q.db.QueryRow(ctx, characterUsesUsed, arg.CampaignID, arg.CharacterID)
+// The limited uses a character has used. No row: none used.
+func (q *Queries) CharacterUsesUsed(ctx context.Context, characterID uuid.UUID) ([]byte, error) {
+	row := q.db.QueryRow(ctx, characterUsesUsed, characterID)
 	var uses_used []byte
 	err := row.Scan(&uses_used)
 	return uses_used, err
@@ -1810,7 +1797,7 @@ func (q *Queries) LinkCampaign(ctx context.Context, arg LinkCampaignParams) erro
 const listAlwaysOn = `-- name: ListAlwaysOn :many
 SELECT a.spell_id, s.name, s.effects
 FROM dnd.character_always_on a
-JOIN dnd.spell s ON s.id = a.spell_id
+JOIN dnd.spell s ON s.id = a.spell_id AND s.deleted_at IS NULL
 WHERE a.character_id = $1
 ORDER BY s.name, a.spell_id
 `
