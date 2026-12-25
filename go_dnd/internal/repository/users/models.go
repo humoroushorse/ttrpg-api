@@ -91,27 +91,6 @@ type DndCampaignCharacter struct {
 	UpdatedBy          pgtype.UUID        `json:"updated_by"`
 }
 
-type DndCampaignCharacterState struct {
-	CampaignID      pgtype.UUID        `json:"campaign_id"`
-	CharacterID     pgtype.UUID        `json:"character_id"`
-	HpCurrent       *int32             `json:"hp_current"`
-	HpMax           *int32             `json:"hp_max"`
-	HpTemp          int32              `json:"hp_temp"`
-	ArmorClass      *int32             `json:"armor_class"`
-	Effects         []byte             `json:"effects"`
-	Exhaustion      int16              `json:"exhaustion"`
-	DeathSuccesses  int16              `json:"death_successes"`
-	DeathFailures   int16              `json:"death_failures"`
-	ConcentratingOn *string            `json:"concentrating_on"`
-	SlotsUsed       []int16            `json:"slots_used"`
-	PactSlotsUsed   int16              `json:"pact_slots_used"`
-	UsesUsed        []byte             `json:"uses_used"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	CreatedBy       pgtype.UUID        `json:"created_by"`
-	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy       pgtype.UUID        `json:"updated_by"`
-}
-
 type DndCampaignClock struct {
 	CampaignID pgtype.UUID        `json:"campaign_id"`
 	Day        int32              `json:"day"`
@@ -154,25 +133,6 @@ type DndCampaignItem struct {
 	CreatedBy         pgtype.UUID        `json:"created_by"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
 	UpdatedBy         pgtype.UUID        `json:"updated_by"`
-}
-
-type DndCampaignLog struct {
-	ID          pgtype.UUID        `json:"id"`
-	CampaignID  pgtype.UUID        `json:"campaign_id"`
-	Kind        string             `json:"kind"`
-	EncounterID pgtype.UUID        `json:"encounter_id"`
-	Audience    string             `json:"audience"`
-	Recipients  []pgtype.UUID      `json:"recipients"`
-	CharacterID pgtype.UUID        `json:"character_id"`
-	Speaker     string             `json:"speaker"`
-	Body        string             `json:"body"`
-	Payload     []byte             `json:"payload"`
-	EditedAt    pgtype.Timestamptz `json:"edited_at"`
-	OpID        pgtype.UUID        `json:"op_id"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	CreatedBy   pgtype.UUID        `json:"created_by"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy   pgtype.UUID        `json:"updated_by"`
 }
 
 type DndCampaignMember struct {
@@ -337,6 +297,26 @@ type DndCharacterPreparedSpell struct {
 	CreatedBy   pgtype.UUID        `json:"created_by"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 	UpdatedBy   pgtype.UUID        `json:"updated_by"`
+}
+
+type DndCharacterState struct {
+	CharacterID     pgtype.UUID        `json:"character_id"`
+	HpCurrent       *int32             `json:"hp_current"`
+	HpMax           *int32             `json:"hp_max"`
+	HpTemp          int32              `json:"hp_temp"`
+	ArmorClass      *int32             `json:"armor_class"`
+	Effects         []byte             `json:"effects"`
+	Exhaustion      int16              `json:"exhaustion"`
+	DeathSuccesses  int16              `json:"death_successes"`
+	DeathFailures   int16              `json:"death_failures"`
+	ConcentratingOn *string            `json:"concentrating_on"`
+	SlotsUsed       []int16            `json:"slots_used"`
+	PactSlotsUsed   int16              `json:"pact_slots_used"`
+	UsesUsed        []byte             `json:"uses_used"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	CreatedBy       pgtype.UUID        `json:"created_by"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	UpdatedBy       pgtype.UUID        `json:"updated_by"`
 }
 
 type DndCharacterTransfer struct {
@@ -520,6 +500,25 @@ type DndMonster struct {
 	DeletedAt         pgtype.Timestamptz `json:"deleted_at"`
 	DeletedBy         pgtype.UUID        `json:"deleted_by"`
 	VersionKey        string             `json:"version_key"`
+}
+
+type DndPlayLog struct {
+	ID          pgtype.UUID        `json:"id"`
+	CampaignID  pgtype.UUID        `json:"campaign_id"`
+	Kind        string             `json:"kind"`
+	EncounterID pgtype.UUID        `json:"encounter_id"`
+	Audience    string             `json:"audience"`
+	Recipients  []pgtype.UUID      `json:"recipients"`
+	CharacterID pgtype.UUID        `json:"character_id"`
+	Speaker     string             `json:"speaker"`
+	Body        string             `json:"body"`
+	Payload     []byte             `json:"payload"`
+	EditedAt    pgtype.Timestamptz `json:"edited_at"`
+	OpID        pgtype.UUID        `json:"op_id"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	CreatedBy   pgtype.UUID        `json:"created_by"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	UpdatedBy   pgtype.UUID        `json:"updated_by"`
 }
 
 type DndSource struct {

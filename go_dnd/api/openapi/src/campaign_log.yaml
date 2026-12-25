@@ -168,6 +168,110 @@ paths:
         '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
         '422': {$ref: '#/components/responses/Error'}
+  /api/v1/characters/{entity_id}/log:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    get:
+      tags: [Characters]
+      operationId: listCharacterLog
+      summary: The log the character's sheet shows, newest first
+      description: >-
+        In a campaign, its campaign's log as the caller may see it (GET /campaigns/{id}/log). With no campaign, the
+        character's own log: the rolls made from its sheet, for whoever may see its sheet.
+      parameters:
+      - name: before
+        in: query
+        description: Entries older than this one (scrolling up).
+        schema: {type: string, format: uuid}
+      - name: after
+        in: query
+        description: Entries newer than this one.
+        schema: {type: string, format: uuid}
+      - name: kinds
+        in: query
+        description: Only these kinds, separated by commas (chat, rolls, spells, items, rest_time, combat).
+        schema: {type: string}
+      - name: limit
+        in: query
+        schema: {type: integer, default: 50, minimum: 1, maximum: 100}
+      responses:
+        '200':
+          description: The page
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CampaignLogPage'}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+  /api/v1/characters/{entity_id}/rolls:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    post:
+      tags: [Characters]
+      operationId: rollCharacter
+      summary: Roll from the character's sheet, in a campaign or not
+      description: >-
+        In a campaign, POST /campaigns/{id}/log/rolls for its campaign (the same rules and entry; character_id defaults
+        to this character), but for initiative: when a fight running in its campaign has this character's token in it
+        and its initiative isn't rolled yet, the roll is that combatant's initiative, as the fight's initiative.roll
+        (the same roll, order, encounter events and initiative card), for its owner or the campaign's DMs, and the
+        answer is that card. With no fight waiting for it (or the DM's curtain down for a player), initiative is a card
+        like any other roll. With no campaign, its owner and editors roll into its own log, the same way: built from
+        the sheet and what's on it, an attack's damage from its card (parent_entry_id) once, ten rolls per 10 seconds.
+      parameters:
+      - $ref: '#/components/parameters/OpId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CampaignLogSheetRoll'}
+      responses:
+        '200':
+          description: The roll's entry (the one already written, for an Op-Id sent again)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CampaignLogEntry'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+  /api/v1/characters/{entity_id}/rolls/preview:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    post:
+      tags: [Characters]
+      operationId: previewCharacterRoll
+      summary: What a roll from the character's sheet would add, nothing rolled or written, in a campaign or not
+      description: >-
+        In a campaign, POST /campaigns/{id}/log/rolls/preview for its campaign; with none, the same for its owner and
+        editors.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CampaignLogSheetRoll'}
+      responses:
+        '200':
+          description: The roll as it would be built
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [purpose, kind, terms, mode]
+                properties:
+                  purpose: {type: string}
+                  kind: {type: string}
+                  terms: {type: array, items: {type: object, additionalProperties: true}, description: The dice terms, labelled, unrolled.}
+                  mode: {type: string, enum: [normal, advantage, disadvantage]}
+                  mode_reasons: {type: array, items: {type: string}}
+                  skipped: {type: array, items: {type: string}}
+                  optional: {type: array, items: {type: object, additionalProperties: true}, description: Offered bonuses that would apply if used.}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
   /api/v1/campaigns/{entity_id}/log/clear:
     parameters:
     - $ref: '#/components/parameters/EntityId'
@@ -240,7 +344,7 @@ components:
         payload, edited_at, created_at]
       properties:
         id: {type: string, format: uuid}
-        campaign_id: {type: string, format: uuid}
+        campaign_id: {type: string, format: uuid, nullable: true, description: Null in a character's own log (no campaign).}
         kind:
           type: string
           enum: [chat, rolls, spells, items, rest_time, combat]
@@ -290,12 +394,17 @@ components:
       required: [kind]
       additionalProperties: false
       properties:
-        kind: {type: string, enum: [attack, damage, save, check, skill]}
+        kind:
+          type: string
+          enum: [attack, damage, save, check, skill, initiative]
+          description: "initiative: a Dexterity check, with what's on the character (Poisoned, exhaustion)."
         character_id:
           type: string
           format: uuid
           nullable: true
-          description: Whose sheet. Required unless parent_entry_id says (the attack's character).
+          description: >-
+            Whose sheet. Required unless parent_entry_id says (the attack's character); POST /characters/{id}/rolls
+            defaults it to that character.
         attack: {type: string, description: "attack, damage: the attack's name as the sheet lists it (Longsword, Unarmed Strike)."}
         ability: {type: string, enum: [str, dex, con, int, wis, cha], description: "save, check."}
         skill: {type: string, description: "skill: the skill's code (stealth, sleight_of_hand)."}

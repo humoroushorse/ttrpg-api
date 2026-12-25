@@ -15,7 +15,7 @@ type Config struct {
 	Logging  LoggingConfig  `yaml:"logging"`
 	Metrics  MetricsConfig  `yaml:"metrics"`
 	Tabletop TabletopConfig `yaml:"tabletop"`
-	// the campaign's log (internal/campaignlog): how long its entries stay
+	// the campaign's log (internal/playlog): how long its entries stay
 	CampaignLog CampaignLogConfig `yaml:"campaign_log"`
 }
 

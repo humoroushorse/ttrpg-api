@@ -1,10 +1,12 @@
 package sheet
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // Attack is a weapon attack (or the unarmed strike) with its bonus and damage.
@@ -186,7 +188,7 @@ func (c *computer) attacks() {
 		}
 		for _, spell := range c.s.AlwaysOn {
 			for _, e := range spell.Effects {
-				if e.Type == "attack_variant" && variantFits(e, it.Name) {
+				if e.Type == "attack_variant" && variantFits(e, cmp.Or(it.CatalogName, it.Name)) {
 					a = c.withVariant(a, spell.Name, e)
 				}
 			}
@@ -196,10 +198,16 @@ func (c *computer) attacks() {
 	c.sheet.Attacks = append(out, unarmed)
 }
 
-// variantFits: an attack_variant with no weapons changes every weapon; else the ones named ("Quarterstaff +1").
+// variantFits: an attack_variant with no weapons changes every weapon; else the ones named, as a whole word of the
+// catalog's name ("Quarterstaff +1" is a quarterstaff, "Greatclub" isn't a club).
 func variantFits(e Effect, weapon string) bool {
-	name := strings.ToLower(weapon)
-	return len(e.Weapons) == 0 || slices.ContainsFunc(e.Weapons, func(w string) bool { return strings.Contains(name, w) })
+	words := func(s string) string {
+		return " " + strings.Join(strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) }), " ") + " "
+	}
+	name := words(weapon)
+	return len(e.Weapons) == 0 || slices.ContainsFunc(e.Weapons, func(w string) bool {
+		return strings.Contains(name, words(w))
+	})
 }
 
 // withVariant is the attack as an Always on spell changes it: the spellcasting ability for its attack and damage, the

@@ -194,7 +194,7 @@ func (c *command) endDue(s turnStep) ([]endedEffect, []endedConcentration, []Eve
 	c.ended = &ended
 	defer func() { c.ended = nil }()
 	for _, caster := range casters {
-		state, err := loadPlayState(c.ctx, c.q, c.scene.CampaignID, caster)
+		state, err := loadPlayState(c.ctx, c.q, caster)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -382,7 +382,7 @@ func (c *command) restoreEffects(ended []endedEffect, concentration []endedConce
 		if !c.viewer.Known[conc.CharacterID] {
 			continue
 		}
-		state, err := loadPlayState(c.ctx, c.q, c.scene.CampaignID, conc.CharacterID)
+		state, err := loadPlayState(c.ctx, c.q, conc.CharacterID)
 		if err != nil {
 			return nil, err
 		}

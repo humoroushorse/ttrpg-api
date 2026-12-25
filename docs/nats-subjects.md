@@ -37,7 +37,7 @@ for that campaign, and unsubscribes when the last one closes. Nothing subscribes
     `stash.added`, `stash.updated`, `stash.removed`, `item.moved`, `item.flagged`, `coins.moved` or `coins.split`.
     A quest item whose holder the DMs hide has no `message` or `character_ids`.
 - `dnd.campaign.{campaign_id}.log.changed`: the campaign log (`dnd.campaign_log`) changed, published by the pod
-  that committed it, after the commit (`internal/campaignlog`, through `internal/campaignfeed`). A pod subscribes
+  that committed it, after the commit (`internal/playlog`, through `internal/campaignfeed`). A pod subscribes
   with the inventory's subject while it has a campaign stream open for that campaign. Nothing is kept here: a view
   that missed one reads the entries after the newest it has (`GET /campaigns/{id}/log?after=`).
   - Payload: `{type, campaign_id, by, at, trace_id, entry | entry_id, for: {audience, author_id, recipients}}`.

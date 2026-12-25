@@ -1,4 +1,4 @@
-package campaignlog
+package playlog
 
 import (
 	"context"
@@ -12,7 +12,7 @@ import (
 	"github.com/humoroushorse/go_dnd/internal/campaignfeed"
 	"github.com/humoroushorse/go_dnd/internal/httpx"
 	"github.com/humoroushorse/go_dnd/internal/middleware"
-	db "github.com/humoroushorse/go_dnd/internal/repository/campaignlog"
+	db "github.com/humoroushorse/go_dnd/internal/repository/playlog"
 )
 
 // Each person may write this many messages and dice panel rolls per rateWindow in a campaign (RecentWrites): a stuck
@@ -132,10 +132,11 @@ type Publisher struct {
 func NewPublisher(feed *campaignfeed.Feed) *Publisher { return &Publisher{feed: feed} }
 
 func (p *Publisher) send(ctx context.Context, typ string, e Entry, entry bool) {
-	if p == nil {
+	// a character's own log has no campaign feed: its sheet reads what it wrote
+	if p == nil || e.CampaignID == nil {
 		return
 	}
-	event := campaignfeed.Event{Type: typ, CampaignID: e.CampaignID, At: time.Now().UTC(),
+	event := campaignfeed.Event{Type: typ, CampaignID: *e.CampaignID, At: time.Now().UTC(),
 		TraceID: middleware.GetTraceIDFromContext(ctx), For: e.audience()}
 	if e.UserID != nil {
 		event.By = *e.UserID

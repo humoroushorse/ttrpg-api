@@ -18,7 +18,6 @@ import (
 	api "github.com/humoroushorse/go_dnd/api/generated"
 	"github.com/humoroushorse/go_dnd/internal/bus"
 	"github.com/humoroushorse/go_dnd/internal/campaignfeed"
-	"github.com/humoroushorse/go_dnd/internal/campaignlog"
 	"github.com/humoroushorse/go_dnd/internal/campaigns"
 	"github.com/humoroushorse/go_dnd/internal/catalog"
 	"github.com/humoroushorse/go_dnd/internal/characters"
@@ -27,6 +26,7 @@ import (
 	"github.com/humoroushorse/go_dnd/internal/httpx"
 	"github.com/humoroushorse/go_dnd/internal/identity"
 	"github.com/humoroushorse/go_dnd/internal/middleware"
+	"github.com/humoroushorse/go_dnd/internal/playlog"
 	repoUsers "github.com/humoroushorse/go_dnd/internal/repository/users"
 	svcUsers "github.com/humoroushorse/go_dnd/internal/service/users"
 	"github.com/humoroushorse/go_dnd/internal/sources"
@@ -53,7 +53,7 @@ type server struct {
 	*campaigns.CampaignRoutes
 	*characters.CharacterRoutes
 	*tabletop.TableRoutes
-	*campaignlog.LogRoutes
+	*playlog.LogRoutes
 	users  *handlers.UserHandler
 	master *pgxpool.Pool
 }
@@ -136,19 +136,21 @@ func main() {
 	// a campaign's own events (group inventory), apart from its table's
 	feed := campaignfeed.New(messages, logger)
 	// the campaign's log: chat and play, on the same feed, each entry to its audience
-	campaignLog := campaignlog.NewPublisher(feed)
+	campaignLog := playlog.NewPublisher(feed)
 	table.SetCampaignLog(feed, campaignLog)
-	go campaignlog.RunDailyTrim(background, masterPool, logger, cfg.CampaignLog)
+	go playlog.RunDailyTrim(background, masterPool, logger, cfg.CampaignLog)
 	characterRoutes := characters.NewRoutes(masterPool, replicaPool, userIDs, table, feed)
 	// the table shows sheet numbers (AC, maximum hit points); the characters package computes them
 	table.SetCharacterStats(characterRoutes.TableStats)
 	table.SetCharacterSpells(characterRoutes.TableSpells)
 	// rolls from a sheet (attacks, damage, saves, checks, skills), at the table and on the sheet page
 	table.SetSheetRolls(characterRoutes.BuildRoll)
-	logRoutes := campaignlog.NewRoutes(masterPool, replicaPool, userIDs, campaignLog)
+	logRoutes := playlog.NewRoutes(masterPool, replicaPool, userIDs, campaignLog)
 	logRoutes.SetSheetRolls(characterRoutes.BuildRoll)
 	// a sheet roll that uses up an effect (a Bardic Inspiration die) removes it as the table does
 	logRoutes.SetEffectSpender(table)
+	// initiative rolled from a sheet goes to the fight waiting for it, as the table's initiative.roll
+	logRoutes.SetInitiativeRoller(table)
 	srv := &server{
 		SourceRoutes:    sources.NewRoutes(masterPool, replicaPool, userIDs),
 		SpellRoutes:     spells.NewRoutes(catalogHandler),

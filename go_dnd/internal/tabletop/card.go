@@ -60,7 +60,7 @@ func (h *TableRoutes) ReadVttCharacter(w http.ResponseWriter, r *http.Request, i
 		if !viewer.Known[characterID] {
 			return characterCard{}, nil, httpx.NotFound("Character %s not found", characterID)
 		}
-		play, err := loadPlayState(ctx, q, id, characterID)
+		play, err := loadPlayState(ctx, q, characterID)
 		if err != nil {
 			return characterCard{}, nil, err
 		}
@@ -113,7 +113,7 @@ func (h *TableRoutes) keepSheetNumbers(r *http.Request, campaignID, characterID 
 	ctx := r.Context()
 	maxHP, ac := int32(max(stats.MaxHP, 1)), int32(max(stats.ArmorClass, 0))
 	return h.write(ctx, campaignID, access.ViewTable, func(q *db.Queries, _ access.Campaign, _ db.LockTableStateRow, userID uuid.UUID) ([]Event, error) {
-		before, err := loadPlayState(ctx, q, campaignID, characterID)
+		before, err := loadPlayState(ctx, q, characterID)
 		if err != nil || (sameInt(before.Max, &maxHP) && sameInt(before.ArmorClass, &ac)) {
 			return nil, err // another request kept them first
 		}
@@ -122,7 +122,7 @@ func (h *TableRoutes) keepSheetNumbers(r *http.Request, campaignID, characterID 
 		if after.Current != nil && *after.Current >= maxHP {
 			after.Current = nil
 		}
-		if err := saveCharacterPlay(ctx, q, campaignID, characterID, userID, after); err != nil {
+		if err := saveCharacterPlay(ctx, q, characterID, userID, after); err != nil {
 			return nil, err
 		}
 		// Before, not Previous: the sheet's numbers, not a change made at the table, so there's no undo

@@ -1,4 +1,4 @@
-package campaignlog
+package playlog
 
 import (
 	"context"
@@ -7,7 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	db "github.com/humoroushorse/go_dnd/internal/repository/campaignlog"
+	db "github.com/humoroushorse/go_dnd/internal/repository/playlog"
 )
 
 // What other packages read for the entries they write about play.

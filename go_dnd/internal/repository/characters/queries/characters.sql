@@ -241,9 +241,8 @@ ORDER BY ch.level, ch.created_at, ch.id;
 UPDATE dnd.character_item SET charges_used = @used::smallint, updated_at = now(), updated_by = @by::uuid
 WHERE id = @character_item_id::uuid;
 -- name: CharacterUsesUsed :one
--- The limited uses a character has used in its campaign. No row: none used.
-SELECT uses_used FROM dnd.campaign_character_state
-WHERE campaign_id = @campaign_id::uuid AND character_id = @character_id::uuid;
+-- The limited uses a character has used. No row: none used.
+SELECT uses_used FROM dnd.character_state WHERE character_id = @character_id::uuid;
 
 -- name: GetItem :one
 SELECT * FROM dnd.character_item WHERE id = @id AND character_id = @character_id;
@@ -629,10 +628,8 @@ SELECT name, description FROM dnd.glossary_entry
 WHERE category = 'action' AND dnd_version_year = 2024 AND deleted_at IS NULL;
 
 -- name: CharacterPlayEffects :one
--- What's on a character in its campaign as it rolls: its effects and exhaustion (sheet rolls).
-SELECT effects, exhaustion
-FROM dnd.campaign_character_state
-WHERE campaign_id = @campaign_id::uuid AND character_id = @character_id::uuid;
+-- What's on a character as it rolls: its effects and exhaustion (sheet rolls).
+SELECT effects, exhaustion FROM dnd.character_state WHERE character_id = @character_id::uuid;
 
 -- name: SpellEffects :many
 -- The effect atoms of the spells a character's effects come from (Bless's roll_bonus).
@@ -651,7 +648,7 @@ ORDER BY name, id;
 -- The at-will spells switched on for a character, with their effect atoms (Guidance's roll_bonus).
 SELECT a.spell_id, s.name, s.effects
 FROM dnd.character_always_on a
-JOIN dnd.spell s ON s.id = a.spell_id
+JOIN dnd.spell s ON s.id = a.spell_id AND s.deleted_at IS NULL
 WHERE a.character_id = @character_id
 ORDER BY s.name, a.spell_id;
 

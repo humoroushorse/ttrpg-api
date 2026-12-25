@@ -228,7 +228,7 @@ func characterActionsOf(ctx context.Context, q *db.Queries, campaignID, characte
 	if err != nil {
 		return characterActions{}, err
 	}
-	play, err := loadPlayState(ctx, q, campaignID, characterID)
+	play, err := loadPlayState(ctx, q, characterID)
 	if err != nil {
 		return characterActions{}, err
 	}

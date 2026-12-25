@@ -1,0 +1,34 @@
+-- Mirror of py_dnd's Alembic revision d4e8a1b6c9f3 (play log).
+-- Down: a character's own entries (no campaign) are lost.
+DROP INDEX dnd.ix_dnd_play_log_character_id_id;
+ALTER TABLE dnd.play_log DROP CONSTRAINT ck_play_log_campaign_or_character;
+DELETE FROM dnd.play_log WHERE campaign_id IS NULL;
+ALTER TABLE dnd.play_log ALTER COLUMN campaign_id SET NOT NULL;
+ALTER INDEX dnd.ix_dnd_play_log_updated_at RENAME TO ix_dnd_campaign_log_updated_at;
+ALTER INDEX dnd.ix_dnd_play_log_private_created_at RENAME TO ix_dnd_campaign_log_private_created_at;
+ALTER INDEX dnd.ix_dnd_play_log_encounter_id RENAME TO ix_dnd_campaign_log_encounter_id;
+ALTER INDEX dnd.ix_dnd_play_log_created_by_created_at RENAME TO ix_dnd_campaign_log_created_by_created_at;
+ALTER INDEX dnd.ix_dnd_play_log_created_at RENAME TO ix_dnd_campaign_log_created_at;
+ALTER INDEX dnd.ix_dnd_play_log_campaign_id_id RENAME TO ix_dnd_campaign_log_campaign_id_id;
+ALTER TABLE dnd.play_log RENAME CONSTRAINT play_log_updated_at_not_null TO campaign_log_updated_at_not_null;
+ALTER TABLE dnd.play_log RENAME CONSTRAINT play_log_speaker_not_null TO campaign_log_speaker_not_null;
+ALTER TABLE dnd.play_log RENAME CONSTRAINT play_log_recipients_not_null TO campaign_log_recipients_not_null;
+ALTER TABLE dnd.play_log RENAME CONSTRAINT play_log_payload_not_null TO campaign_log_payload_not_null;
+ALTER TABLE dnd.play_log RENAME CONSTRAINT play_log_kind_not_null TO campaign_log_kind_not_null;
+ALTER TABLE dnd.play_log RENAME CONSTRAINT play_log_id_not_null TO campaign_log_id_not_null;
+ALTER TABLE dnd.play_log RENAME CONSTRAINT play_log_created_at_not_null TO campaign_log_created_at_not_null;
+ALTER TABLE dnd.play_log RENAME CONSTRAINT play_log_body_not_null TO campaign_log_body_not_null;
+ALTER TABLE dnd.play_log RENAME CONSTRAINT play_log_audience_not_null TO campaign_log_audience_not_null;
+ALTER TABLE dnd.play_log RENAME CONSTRAINT uq_play_log_op_id TO uq_campaign_log_op_id;
+ALTER TABLE dnd.play_log RENAME CONSTRAINT pk_play_log TO pk_campaign_log;
+ALTER TABLE dnd.play_log RENAME CONSTRAINT fk_play_log_updated_by_user TO fk_campaign_log_updated_by_user;
+ALTER TABLE dnd.play_log RENAME CONSTRAINT fk_play_log_created_by_user TO fk_campaign_log_created_by_user;
+ALTER TABLE dnd.play_log RENAME CONSTRAINT fk_play_log_character_id_character TO fk_campaign_log_character_id_character;
+ALTER TABLE dnd.play_log RENAME CONSTRAINT fk_play_log_campaign_id_campaign TO fk_campaign_log_campaign_id_campaign;
+ALTER TABLE dnd.play_log RENAME CONSTRAINT ck_play_log_speaker TO ck_campaign_log_speaker;
+ALTER TABLE dnd.play_log RENAME CONSTRAINT ck_play_log_recipients TO ck_campaign_log_recipients;
+ALTER TABLE dnd.play_log RENAME CONSTRAINT ck_play_log_payload TO ck_campaign_log_payload;
+ALTER TABLE dnd.play_log RENAME CONSTRAINT ck_play_log_kind TO ck_campaign_log_kind;
+ALTER TABLE dnd.play_log RENAME CONSTRAINT ck_play_log_body TO ck_campaign_log_body;
+ALTER TABLE dnd.play_log RENAME CONSTRAINT ck_play_log_audience TO ck_campaign_log_audience;
+ALTER TABLE dnd.play_log RENAME TO campaign_log;

@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/humoroushorse/go_dnd/internal/dice"
 	"github.com/humoroushorse/go_dnd/internal/httpx"
 	db "github.com/humoroushorse/go_dnd/internal/repository/tabletop"
 )
@@ -265,20 +266,31 @@ func (c *command) roll(f *fight, cb *db.DndVttCombatant, tok TokenRecord, mode s
 // rollWith is roll with the d20s rolled at the table (rolledInitiative), or nil for the server's.
 func (c *command) rollWith(f *fight, cb *db.DndVttCombatant, tok TokenRecord, mode string, rolled []int32) error {
 	bonus := cb.InitiativeBonus
+	var terms dice.Expression
+	if bonus != 0 {
+		terms = dice.Expression{numberTerm(int(bonus), "Initiative")}
+	}
+	// the table's dice, as many as the command's mode asked for (rolledInitiative); a second d20 that only the
+	// sheet's mode adds (Poisoned) is the server's
+	next := rollD20
+	if rolled != nil {
+		given := rolled
+		next = func() int32 {
+			if len(given) == 0 {
+				return rollD20()
+			}
+			n := given[0]
+			given = given[1:]
+			return n
+		}
+	}
+	var reasons []string
 	if tok.CharacterID != nil {
-		stats, err := c.sheetStats(*tok.CharacterID)
+		fromSheet, err := c.initiativeFor(*tok.CharacterID, mode)
 		if err != nil {
 			return err
 		}
-		bonus = int32(min(max(stats.Initiative, -50), 50))
-	}
-	next := rollD20
-	if rolled != nil {
-		next = func() int32 {
-			n := rolled[0]
-			rolled = rolled[1:]
-			return n
-		}
+		bonus, terms, mode, reasons = fromSheet.bonus, fromSheet.terms, fromSheet.mode, fromSheet.reasons
 	}
 	d20 := next()
 	if mode == RollAdvantage || mode == RollDisadvantage {
@@ -293,7 +305,7 @@ func (c *command) rollWith(f *fight, cb *db.DndVttCombatant, tok TokenRecord, mo
 	}
 	total := min(max(d20+bonus, -100), 100)
 	cb.Roll, cb.Initiative, cb.InitiativeBonus = &d20, &total, bonus
-	return c.logInitiative(f, cb, tok, mode)
+	return c.logInitiative(f, cb, tok, mode, terms, reasons)
 }
 
 func (c *command) encounterEvent(typ string, payload any) (Event, error) {

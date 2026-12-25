@@ -18,11 +18,12 @@ import (
 	"github.com/humoroushorse/go_dnd/internal/sheet"
 	"github.com/humoroushorse/go_dnd/internal/sheetroll"
 	"github.com/humoroushorse/go_dnd/internal/tabletop"
+	"github.com/humoroushorse/go_dnd/pkg/logging"
 )
 
 // BuildRoll is a character's roll from its sheet at its current level and what's on it in the campaign (its
 // effects' spells, its conditions, its exhaustion, a die another character gave it), for the log's sheet rolls (the
-// table's and the sheet page's). The caller has checked who may roll it (campaignlog.RollFromSheet).
+// table's and the sheet page's). The caller has checked who may roll it (playlog.RollFromSheet).
 func (h *CharacterRoutes) BuildRoll(ctx context.Context, campaignID, id uuid.UUID, r sheetroll.Request) (
 	sheetroll.Built, error) {
 	snap, err := LoadSnapshot(ctx, db.New(h.replica), id)
@@ -67,8 +68,7 @@ func (h *CharacterRoutes) situation(ctx context.Context, campaignID, characterID
 			}
 		}
 	}
-	play, err := q.CharacterPlayEffects(ctx, db.CharacterPlayEffectsParams{CampaignID: campaignID,
-		CharacterID: characterID})
+	play, err := q.CharacterPlayEffects(ctx, characterID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return sit, nil
 	}
@@ -89,13 +89,33 @@ func (h *CharacterRoutes) situation(ctx context.Context, campaignID, characterID
 	if err != nil {
 		return sit, err
 	}
+	bonuses, modes := effectsSituation(ctx, characterID, effects, spells, conditions, h.givenBy)
+	sit.Bonuses, sit.Modes = append(sit.Bonuses, bonuses...), modes
+	return sit, nil
+}
+
+// effectsSituation is what the character's campaign effects add to its rolls: its spells' bonuses, its conditions'
+// modes, and dice other characters gave it (givenBy reads what a giver gives).
+func effectsSituation(ctx context.Context, characterID uuid.UUID, effects []tabletop.Effect,
+	spells map[uuid.UUID][]sheet.Effect, conditions map[string][]sheet.Effect,
+	givenBy func(context.Context, uuid.UUID) ([]sheet.GivenBonus, error)) ([]sheetroll.Bonus, []sheetroll.ModeSource) {
+	var bonuses []sheetroll.Bonus
+	var modes []sheetroll.ModeSource
 	given := map[uuid.UUID][]sheet.GivenBonus{}
+	// the same spell from two casters doesn't stack: the first one counts
+	spellSeen := map[uuid.UUID]bool{}
 	for _, e := range effects {
+		if e.SpellID != nil {
+			if spellSeen[*e.SpellID] {
+				continue
+			}
+			spellSeen[*e.SpellID] = true
+		}
 		switch {
 		case e.Kind == tabletop.EffectCondition:
 			for _, a := range conditions[e.Condition] {
 				if a.Type == "roll_modifier" && a.Condition == "" {
-					sit.Modes = append(sit.Modes, sheetroll.ModeSource{Key: "condition:" + e.Condition, Label: e.Name,
+					modes = append(modes, sheetroll.ModeSource{Key: "condition:" + e.Condition, Label: e.Name,
 						Mode: a.Mod, On: rollTargets(a.On), Offered: a.Apply == sheetroll.ApplyOffered,
 						Situational: a.Situational})
 				}
@@ -103,25 +123,29 @@ func (h *CharacterRoutes) situation(ctx context.Context, campaignID, characterID
 		case e.SpellID != nil:
 			for _, a := range spells[*e.SpellID] {
 				if b, ok := effectBonus(e, a); ok {
-					sit.Bonuses = append(sit.Bonuses, b)
+					bonuses = append(bonuses, b)
 				}
 			}
 		case e.SourceCharacterID != nil && *e.SourceCharacterID != characterID:
 			gives, ok := given[*e.SourceCharacterID]
 			if !ok {
-				if gives, err = h.givenBy(ctx, *e.SourceCharacterID); err != nil {
-					return sit, err
+				// a giver whose sheet won't load (deleted, broken) gives nothing; the roll goes on without it
+				var err error
+				if gives, err = givenBy(ctx, *e.SourceCharacterID); err != nil {
+					logging.FromContext(ctx).Warn("roll situation: the giver's sheet didn't load",
+						"giver_id", *e.SourceCharacterID, "effect", e.Name, "error", err)
+					gives = nil
 				}
 				given[*e.SourceCharacterID] = gives
 			}
 			for _, g := range gives {
 				if strings.EqualFold(g.Feature, e.Name) {
-					sit.Bonuses = append(sit.Bonuses, givenBonus(e, g))
+					bonuses = append(bonuses, givenBonus(e, g))
 				}
 			}
 		}
 	}
-	return sit, nil
+	return bonuses, modes
 }
 
 // spellAtoms are the effect atoms of the effects' spells, by spell.
@@ -336,29 +360,60 @@ func (h *CharacterRoutes) GetRollSituation(w http.ResponseWriter, r *http.Reques
 		if who.CampaignID == nil || *who.CampaignID != id {
 			return nil, notFound(characterID)
 		}
-		dm := who.Campaign.Role == access.DM
-		sit, err := h.situation(ctx, id, characterID, dm)
-		if err != nil {
-			return nil, err
-		}
-		switches, err := h.alwaysOnSwitches(ctx, db.New(h.replica), characterID)
-		if err != nil {
-			return nil, err
-		}
-		bonuses := make([]bonusView, len(sit.Bonuses))
-		for i, b := range sit.Bonuses {
-			bonuses[i] = bonusView{Bonus: b, Harmful: b.Harmful(), Skippable: b.Skippable(dm)}
-		}
-		modes := make([]modeView, len(sit.Modes))
-		for i, m := range sit.Modes {
-			modes[i] = modeView{ModeSource: m, Harmful: m.Harmful(), Skippable: m.Skippable(dm)}
-		}
-		return map[string]any{"bonuses": bonuses, "modes": modes, "exhaustion": sit.Exhaustion,
-			"edition": sit.Edition, "exhaustion_skippable": dm, "always_on": switches}, nil
+		return h.rollSituationView(ctx, id, characterID, who.Campaign.Role == access.DM)
 	}()
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+// GetCharacterRollSituation is GET /characters/{entity_id}/roll-situation: the roll situation in the character's
+// campaign, or with none its own.
+func (h *CharacterRoutes) GetCharacterRollSituation(w http.ResponseWriter, r *http.Request, id api.EntityId) {
+	ctx := r.Context()
+	out, err := func() (map[string]any, error) {
+		userID, err := h.users.CurrentUserID(ctx)
+		if err != nil {
+			return nil, err
+		}
+		who, err := requireCharacter(ctx, db.New(h.replica), id, userID, access.ViewSheet)
+		if err != nil {
+			return nil, err
+		}
+		campaignID := uuid.Nil
+		if who.CampaignID != nil {
+			campaignID = *who.CampaignID
+		}
+		return h.rollSituationView(ctx, campaignID, id, who.CampaignID != nil && who.Campaign.Role == access.DM)
+	}()
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+// rollSituationView is the situation as the strip shows it (RollSituation); campaignID uuid.Nil: no campaign.
+func (h *CharacterRoutes) rollSituationView(ctx context.Context, campaignID, characterID uuid.UUID, dm bool) (
+	map[string]any, error) {
+	sit, err := h.situation(ctx, campaignID, characterID, dm)
+	if err != nil {
+		return nil, err
+	}
+	switches, err := h.alwaysOnSwitches(ctx, db.New(h.replica), characterID)
+	if err != nil {
+		return nil, err
+	}
+	bonuses := make([]bonusView, len(sit.Bonuses))
+	for i, b := range sit.Bonuses {
+		bonuses[i] = bonusView{Bonus: b, Harmful: b.Harmful(), Skippable: b.Skippable(dm)}
+	}
+	modes := make([]modeView, len(sit.Modes))
+	for i, m := range sit.Modes {
+		modes[i] = modeView{ModeSource: m, Harmful: m.Harmful(), Skippable: m.Skippable(dm)}
+	}
+	return map[string]any{"bonuses": bonuses, "modes": modes, "exhaustion": sit.Exhaustion,
+		"edition": sit.Edition, "exhaustion_skippable": dm, "always_on": switches}, nil
 }

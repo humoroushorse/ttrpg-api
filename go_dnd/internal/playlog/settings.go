@@ -1,4 +1,4 @@
-package campaignlog
+package playlog
 
 import (
 	"context"
@@ -11,7 +11,7 @@ import (
 	api "github.com/humoroushorse/go_dnd/api/generated"
 	"github.com/humoroushorse/go_dnd/internal/access"
 	"github.com/humoroushorse/go_dnd/internal/httpx"
-	db "github.com/humoroushorse/go_dnd/internal/repository/campaignlog"
+	db "github.com/humoroushorse/go_dnd/internal/repository/playlog"
 )
 
 // Settings are a member's own log settings in a campaign (CampaignLogSettings).

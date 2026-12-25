@@ -28,6 +28,8 @@ type Querier interface {
 	AddSavedMarker(ctx context.Context, arg AddSavedMarkerParams) (DndVttSavedMarker, error)
 	AddSceneLink(ctx context.Context, arg AddSceneLinkParams) (DndVttSceneLink, error)
 	AddSceneLinkEnd(ctx context.Context, arg AddSceneLinkEndParams) (DndVttSceneLinkEnd, error)
+	// A spell a character with no campaign cast from its sheet: no table part (no map, no fight).
+	AddSoloActiveSpell(ctx context.Context, arg AddSoloActiveSpellParams) (DndActiveSpell, error)
 	AddToken(ctx context.Context, arg AddTokenParams) (DndVttSceneToken, error)
 	AddTokenMove(ctx context.Context, arg AddTokenMoveParams) error
 	// Takes the next seq and writes the event in one statement. LockTableState must come first in the
@@ -64,8 +66,8 @@ type Querier interface {
 	// The players of a character (its owner, its editors) who are on this scene: the active one, or where a DM moved
 	// them. They follow it through a link.
 	CharacterPlayersOn(ctx context.Context, arg CharacterPlayersOnParams) ([]uuid.UUID, error)
-	// A character's play state in its campaign. No row: never changed (full hit points, no effects).
-	CharacterState(ctx context.Context, arg CharacterStateParams) (CharacterStateRow, error)
+	// A character's play state, in a campaign or not. No row: never changed (full hit points, no effects).
+	CharacterState(ctx context.Context, characterID uuid.UUID) (CharacterStateRow, error)
 	// Through the GIN index: what a caster's concentration holds up
 	// ([{"source_character_id": ..., "concentration": true}]), or what a turn ends
 	// ([{"deadline": {"encounter_id": ..., "combatant_id": ..., "at": "start"}}]).
@@ -124,6 +126,9 @@ type Querier interface {
 	DeleteBrokenLinks(ctx context.Context) (int64, error)
 	// Its combatants and who knew them go with it (foreign keys).
 	DeleteEncounter(ctx context.Context, arg DeleteEncounterParams) error
+	// Characters leaving the campaign keep their active spells (the campaign they were cast in forgotten); the spells'
+	// part on the table goes, and their areas stay on the map, no longer the spell's.
+	DetachLeavingSpells(ctx context.Context, arg DetachLeavingSpellsParams) error
 	// Drops the months past the log's retention; returns their names.
 	DropEventPartitions(ctx context.Context, keepDays int32) ([]string, error)
 	// The tabletop (schema dnd_vtt): scenes, tokens, who's on which scene, and the campaign's event log.
@@ -152,6 +157,9 @@ type Querier interface {
 	LiftCurtainFor(ctx context.Context, arg LiftCurtainForParams) error
 	// The descriptions of the ends that a scene of width × height would leave off it: a resize refuses them.
 	LinkEndsOffScene(ctx context.Context, arg LinkEndsOffSceneParams) ([]string, error)
+	// A character with no campaign has no table lock: its own, until the transaction ends, so two changes from its sheet
+	// don't overwrite each other.
+	LockCharacterPlay(ctx context.Context, characterID uuid.UUID) error
 	// The active scene, the last seq, the table's settings, the curtain, and the caller's own scene (null: they
 	// follow the active one) and whether the curtain is lifted for them, with the campaign's state row locked until
 	// the transaction ends.
@@ -214,6 +222,7 @@ type Querier interface {
 	RemoveCombatant(ctx context.Context, arg RemoveCombatantParams) error
 	RemoveSavedMarker(ctx context.Context, arg RemoveSavedMarkerParams) error
 	RemoveSceneLink(ctx context.Context, arg RemoveSceneLinkParams) error
+	RemoveSoloActiveSpells(ctx context.Context, arg RemoveSoloActiveSpellsParams) error
 	RemoveToken(ctx context.Context, arg RemoveTokenParams) error
 	// The item's quantity, charges and recharge as they were, unless it changed since (changed_at).
 	RestoreItemUse(ctx context.Context, arg RestoreItemUseParams) (int64, error)
@@ -282,6 +291,8 @@ type Querier interface {
 	SetTokenPlay(ctx context.Context, arg SetTokenPlayParams) error
 	// The user's one measure, here, replacing the one they had anywhere.
 	ShowMeasure(ctx context.Context, arg ShowMeasureParams) error
+	// A character's spells going with no campaign, oldest first.
+	SoloActiveSpells(ctx context.Context, characterID uuid.UUID) ([]DndActiveSpell, error)
 	// Summons from spells (internal/tabletop/summons.go).
 	// A live catalog spell with its VTT block, for what it summons.
 	SpellToSummon(ctx context.Context, id uuid.UUID) (SpellToSummonRow, error)
@@ -346,6 +357,9 @@ type Querier interface {
 	UseAction(ctx context.Context, arg UseActionParams) error
 	UseUpItem(ctx context.Context, id uuid.UUID) error
 	UserName(ctx context.Context, id uuid.UUID) (*string, error)
+	// The combatant a character's token is in the campaign's running fights with, its initiative not rolled yet (the
+	// sheet's initiative roll goes to it). No row: no fight waits for it.
+	WaitingCombatant(ctx context.Context, arg WaitingCombatantParams) (WaitingCombatantRow, error)
 }
 
 var _ Querier = (*Queries)(nil)

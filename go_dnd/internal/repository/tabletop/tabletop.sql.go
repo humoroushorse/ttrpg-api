@@ -493,6 +493,57 @@ func (q *Queries) AddSceneLinkEnd(ctx context.Context, arg AddSceneLinkEndParams
 	return i, err
 }
 
+const addSoloActiveSpell = `-- name: AddSoloActiveSpell :one
+INSERT INTO dnd.active_spell (campaign_id, character_id, spell_id, spell_name, level, slot, concentration, duration,
+                              created_by, updated_by)
+VALUES (NULL, $1::uuid, $2::uuid, $3::varchar, $4::smallint,
+        $5::varchar, $6::bool, $7::jsonb, $8::uuid, $8::uuid)
+RETURNING id, campaign_id, character_id, spell_id, spell_name, level, slot, concentration, duration, rounds_left, created_at, created_by, updated_at, updated_by
+`
+
+type AddSoloActiveSpellParams struct {
+	CharacterID   uuid.UUID  `json:"character_id"`
+	SpellID       *uuid.UUID `json:"spell_id"`
+	SpellName     string     `json:"spell_name"`
+	Level         int16      `json:"level"`
+	Slot          string     `json:"slot"`
+	Concentration bool       `json:"concentration"`
+	Duration      []byte     `json:"duration"`
+	By            uuid.UUID  `json:"by"`
+}
+
+// A spell a character with no campaign cast from its sheet: no table part (no map, no fight).
+func (q *Queries) AddSoloActiveSpell(ctx context.Context, arg AddSoloActiveSpellParams) (DndActiveSpell, error) {
+	row := q.db.QueryRow(ctx, addSoloActiveSpell,
+		arg.CharacterID,
+		arg.SpellID,
+		arg.SpellName,
+		arg.Level,
+		arg.Slot,
+		arg.Concentration,
+		arg.Duration,
+		arg.By,
+	)
+	var i DndActiveSpell
+	err := row.Scan(
+		&i.ID,
+		&i.CampaignID,
+		&i.CharacterID,
+		&i.SpellID,
+		&i.SpellName,
+		&i.Level,
+		&i.Slot,
+		&i.Concentration,
+		&i.Duration,
+		&i.RoundsLeft,
+		&i.CreatedAt,
+		&i.CreatedBy,
+		&i.UpdatedAt,
+		&i.UpdatedBy,
+	)
+	return i, err
+}
+
 const addToken = `-- name: AddToken :one
 INSERT INTO dnd_vtt.scene_token (campaign_id, scene_id, kind, character_id, controller_character_id, name,
                                  player_name, number, disposition, player_disposition, image_url, x, y,
@@ -957,14 +1008,9 @@ func (q *Queries) CharacterPlayersOn(ctx context.Context, arg CharacterPlayersOn
 const characterState = `-- name: CharacterState :one
 SELECT hp_current, hp_max, hp_temp, armor_class, effects, exhaustion, death_successes, death_failures,
        concentrating_on, slots_used, pact_slots_used, uses_used
-FROM dnd.campaign_character_state
-WHERE campaign_id = $1::uuid AND character_id = $2::uuid
+FROM dnd.character_state
+WHERE character_id = $1::uuid
 `
-
-type CharacterStateParams struct {
-	CampaignID  uuid.UUID `json:"campaign_id"`
-	CharacterID uuid.UUID `json:"character_id"`
-}
 
 type CharacterStateRow struct {
 	HpCurrent       *int32  `json:"hp_current"`
@@ -981,9 +1027,9 @@ type CharacterStateRow struct {
 	UsesUsed        []byte  `json:"uses_used"`
 }
 
-// A character's play state in its campaign. No row: never changed (full hit points, no effects).
-func (q *Queries) CharacterState(ctx context.Context, arg CharacterStateParams) (CharacterStateRow, error) {
-	row := q.db.QueryRow(ctx, characterState, arg.CampaignID, arg.CharacterID)
+// A character's play state, in a campaign or not. No row: never changed (full hit points, no effects).
+func (q *Queries) CharacterState(ctx context.Context, characterID uuid.UUID) (CharacterStateRow, error) {
+	row := q.db.QueryRow(ctx, characterState, characterID)
 	var i CharacterStateRow
 	err := row.Scan(
 		&i.HpCurrent,
@@ -1003,8 +1049,9 @@ func (q *Queries) CharacterState(ctx context.Context, arg CharacterStateParams) 
 }
 
 const charactersWithEffect = `-- name: CharactersWithEffect :many
-SELECT character_id FROM dnd.campaign_character_state
-WHERE campaign_id = $1::uuid AND effects <> '[]'::jsonb AND effects @> $2::jsonb
+SELECT cs.character_id FROM dnd.character_state cs
+JOIN dnd.campaign_character cc ON cc.character_id = cs.character_id
+WHERE cc.campaign_id = $1::uuid AND cs.effects <> '[]'::jsonb AND cs.effects @> $2::jsonb
 `
 
 type CharactersWithEffectParams struct {
@@ -1278,7 +1325,7 @@ SELECT t.id, t.campaign_id, t.scene_id, t.kind, t.character_id, t.controller_cha
 FROM dnd_vtt.combatant cb
 JOIN dnd_vtt.scene_token t ON t.id = cb.token_id
 LEFT JOIN dnd."character" c ON c.id = t.character_id
-LEFT JOIN dnd.campaign_character_state cs ON cs.campaign_id = t.campaign_id AND cs.character_id = t.character_id
+LEFT JOIN dnd.character_state cs ON cs.character_id = t.character_id
 WHERE cb.encounter_id = $1::uuid AND t.scene_id <> $2::uuid
   AND (t.character_id IS NULL OR c.deleted_at IS NULL)
 ORDER BY t.created_at, t.id
@@ -1958,6 +2005,35 @@ func (q *Queries) DeleteEncounter(ctx context.Context, arg DeleteEncounterParams
 	return err
 }
 
+const detachLeavingSpells = `-- name: DetachLeavingSpells :exec
+WITH spell AS (
+    SELECT id FROM dnd.active_spell WHERE campaign_id = $2::uuid AND character_id = ANY($3::uuid[])
+), areas AS (
+    UPDATE dnd_vtt.scene_area SET active_spell_id = NULL, updated_at = now(), updated_by = $1::uuid
+    WHERE campaign_id = $2::uuid AND active_spell_id IN (SELECT id FROM spell)
+    RETURNING id
+), on_table AS (
+    DELETE FROM dnd_vtt.active_spell_table
+    WHERE campaign_id = $2::uuid AND active_spell_id IN (SELECT id FROM spell)
+    RETURNING active_spell_id
+)
+UPDATE dnd.active_spell SET campaign_id = NULL, updated_at = now(), updated_by = $1::uuid
+WHERE id IN (SELECT id FROM spell)
+`
+
+type DetachLeavingSpellsParams struct {
+	By         uuid.UUID   `json:"by"`
+	CampaignID uuid.UUID   `json:"campaign_id"`
+	Ids        []uuid.UUID `json:"ids"`
+}
+
+// Characters leaving the campaign keep their active spells (the campaign they were cast in forgotten); the spells'
+// part on the table goes, and their areas stay on the map, no longer the spell's.
+func (q *Queries) DetachLeavingSpells(ctx context.Context, arg DetachLeavingSpellsParams) error {
+	_, err := q.db.Exec(ctx, detachLeavingSpells, arg.By, arg.CampaignID, arg.Ids)
+	return err
+}
+
 const dropEventPartitions = `-- name: DropEventPartitions :many
 SELECT dnd_vtt.drop_event_partitions(make_interval(days => $1::int))::text AS partition
 `
@@ -2319,6 +2395,17 @@ func (q *Queries) LinkEndsOffScene(ctx context.Context, arg LinkEndsOffScenePara
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockCharacterPlay = `-- name: LockCharacterPlay :exec
+SELECT pg_advisory_xact_lock(hashtextextended('character_play:' || CAST($1::uuid AS text), 0))
+`
+
+// A character with no campaign has no table lock: its own, until the transaction ends, so two changes from its sheet
+// don't overwrite each other.
+func (q *Queries) LockCharacterPlay(ctx context.Context, characterID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockCharacterPlay, characterID)
+	return err
 }
 
 const lockTableState = `-- name: LockTableState :one
@@ -3000,6 +3087,20 @@ func (q *Queries) RemoveSceneLink(ctx context.Context, arg RemoveSceneLinkParams
 	return err
 }
 
+const removeSoloActiveSpells = `-- name: RemoveSoloActiveSpells :exec
+DELETE FROM dnd.active_spell WHERE id = ANY($1::uuid[]) AND character_id = $2::uuid AND campaign_id IS NULL
+`
+
+type RemoveSoloActiveSpellsParams struct {
+	Ids         []uuid.UUID `json:"ids"`
+	CharacterID uuid.UUID   `json:"character_id"`
+}
+
+func (q *Queries) RemoveSoloActiveSpells(ctx context.Context, arg RemoveSoloActiveSpellsParams) error {
+	_, err := q.db.Exec(ctx, removeSoloActiveSpells, arg.Ids, arg.CharacterID)
+	return err
+}
+
 const removeToken = `-- name: RemoveToken :exec
 DELETE FROM dnd_vtt.scene_token WHERE id = $1::uuid AND campaign_id = $2::uuid
 `
@@ -3064,14 +3165,14 @@ func (q *Queries) RestoreScenes(ctx context.Context, arg RestoreScenesParams) er
 }
 
 const saveCharacterState = `-- name: SaveCharacterState :exec
-INSERT INTO dnd.campaign_character_state (campaign_id, character_id, hp_current, hp_max, hp_temp, armor_class,
-                                     effects, exhaustion, death_successes, death_failures, concentrating_on,
-                                     slots_used, pact_slots_used, uses_used, created_by, updated_by)
-VALUES ($1::uuid, $2::uuid, $3::int, $4::int,
-        $5::int, $6::int, $7::jsonb, $8::smallint,
-        $9::smallint, $10::smallint, $11::varchar,
-        $12::smallint[], $13::smallint, $14::jsonb, $15::uuid, $15::uuid)
-ON CONFLICT (campaign_id, character_id) DO UPDATE
+INSERT INTO dnd.character_state (character_id, hp_current, hp_max, hp_temp, armor_class, effects, exhaustion,
+                                 death_successes, death_failures, concentrating_on, slots_used, pact_slots_used,
+                                 uses_used, created_by, updated_by)
+VALUES ($1::uuid, $2::int, $3::int,
+        $4::int, $5::int, $6::jsonb, $7::smallint,
+        $8::smallint, $9::smallint, $10::varchar,
+        $11::smallint[], $12::smallint, $13::jsonb, $14::uuid, $14::uuid)
+ON CONFLICT (character_id) DO UPDATE
 SET hp_current = EXCLUDED.hp_current, hp_max = EXCLUDED.hp_max, hp_temp = EXCLUDED.hp_temp,
     armor_class = EXCLUDED.armor_class, effects = EXCLUDED.effects, exhaustion = EXCLUDED.exhaustion,
     death_successes = EXCLUDED.death_successes, death_failures = EXCLUDED.death_failures,
@@ -3081,7 +3182,6 @@ SET hp_current = EXCLUDED.hp_current, hp_max = EXCLUDED.hp_max, hp_temp = EXCLUD
 `
 
 type SaveCharacterStateParams struct {
-	CampaignID      uuid.UUID `json:"campaign_id"`
 	CharacterID     uuid.UUID `json:"character_id"`
 	HpCurrent       *int32    `json:"hp_current"`
 	HpMax           *int32    `json:"hp_max"`
@@ -3100,7 +3200,6 @@ type SaveCharacterStateParams struct {
 
 func (q *Queries) SaveCharacterState(ctx context.Context, arg SaveCharacterStateParams) error {
 	_, err := q.db.Exec(ctx, saveCharacterState,
-		arg.CampaignID,
 		arg.CharacterID,
 		arg.HpCurrent,
 		arg.HpMax,
@@ -3626,7 +3725,7 @@ SELECT t.id, t.campaign_id, t.scene_id, t.kind, t.character_id, t.controller_cha
        dnd_vtt.character_players_at(t.campaign_id, COALESCE(t.character_id, t.controller_character_id))::uuid[] AS players_at
 FROM dnd_vtt.scene_token t
 LEFT JOIN dnd."character" c ON c.id = t.character_id
-LEFT JOIN dnd.campaign_character_state cs ON cs.campaign_id = t.campaign_id AND cs.character_id = t.character_id
+LEFT JOIN dnd.character_state cs ON cs.character_id = t.character_id
 WHERE t.id = $1::uuid AND t.campaign_id = $2::uuid
 `
 
@@ -3743,7 +3842,7 @@ SELECT t.id, t.campaign_id, t.scene_id, t.kind, t.character_id, t.controller_cha
        dnd_vtt.character_players_at(t.campaign_id, COALESCE(t.character_id, t.controller_character_id))::uuid[] AS players_at
 FROM dnd_vtt.scene_token t
 LEFT JOIN dnd."character" c ON c.id = t.character_id
-LEFT JOIN dnd.campaign_character_state cs ON cs.campaign_id = t.campaign_id AND cs.character_id = t.character_id
+LEFT JOIN dnd.character_state cs ON cs.character_id = t.character_id
 WHERE t.scene_id = $1::uuid AND (t.character_id IS NULL OR c.deleted_at IS NULL)
 ORDER BY t.created_at, t.id
 `
@@ -4215,6 +4314,46 @@ func (q *Queries) ShowMeasure(ctx context.Context, arg ShowMeasureParams) error 
 		arg.By,
 	)
 	return err
+}
+
+const soloActiveSpells = `-- name: SoloActiveSpells :many
+SELECT id, campaign_id, character_id, spell_id, spell_name, level, slot, concentration, duration, rounds_left, created_at, created_by, updated_at, updated_by FROM dnd.active_spell WHERE character_id = $1::uuid AND campaign_id IS NULL ORDER BY created_at, id
+`
+
+// A character's spells going with no campaign, oldest first.
+func (q *Queries) SoloActiveSpells(ctx context.Context, characterID uuid.UUID) ([]DndActiveSpell, error) {
+	rows, err := q.db.Query(ctx, soloActiveSpells, characterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DndActiveSpell{}
+	for rows.Next() {
+		var i DndActiveSpell
+		if err := rows.Scan(
+			&i.ID,
+			&i.CampaignID,
+			&i.CharacterID,
+			&i.SpellID,
+			&i.SpellName,
+			&i.Level,
+			&i.Slot,
+			&i.Concentration,
+			&i.Duration,
+			&i.RoundsLeft,
+			&i.CreatedAt,
+			&i.CreatedBy,
+			&i.UpdatedAt,
+			&i.UpdatedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const startTokensElsewhere = `-- name: StartTokensElsewhere :many
@@ -5352,4 +5491,34 @@ func (q *Queries) UserName(ctx context.Context, id uuid.UUID) (*string, error) {
 	var username *string
 	err := row.Scan(&username)
 	return username, err
+}
+
+const waitingCombatant = `-- name: WaitingCombatant :one
+SELECT c.id AS combatant_id, e.scene_id
+FROM dnd_vtt.combatant c
+JOIN dnd_vtt.encounter e ON e.id = c.encounter_id
+JOIN dnd_vtt.scene_token t ON t.id = c.token_id
+WHERE t.campaign_id = $1::uuid AND t.character_id = $2::uuid AND e.campaign_id = $1::uuid
+  AND c.initiative IS NULL
+ORDER BY e.created_at, c.id
+LIMIT 1
+`
+
+type WaitingCombatantParams struct {
+	CampaignID  uuid.UUID `json:"campaign_id"`
+	CharacterID uuid.UUID `json:"character_id"`
+}
+
+type WaitingCombatantRow struct {
+	CombatantID uuid.UUID `json:"combatant_id"`
+	SceneID     uuid.UUID `json:"scene_id"`
+}
+
+// The combatant a character's token is in the campaign's running fights with, its initiative not rolled yet (the
+// sheet's initiative roll goes to it). No row: no fight waits for it.
+func (q *Queries) WaitingCombatant(ctx context.Context, arg WaitingCombatantParams) (WaitingCombatantRow, error) {
+	row := q.db.QueryRow(ctx, waitingCombatant, arg.CampaignID, arg.CharacterID)
+	var i WaitingCombatantRow
+	err := row.Scan(&i.CombatantID, &i.SceneID)
+	return i, err
 }

@@ -9,8 +9,8 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/humoroushorse/go_dnd/internal/campaignfeed"
-	"github.com/humoroushorse/go_dnd/internal/campaignlog"
 	"github.com/humoroushorse/go_dnd/internal/dice"
+	"github.com/humoroushorse/go_dnd/internal/playlog"
 	db "github.com/humoroushorse/go_dnd/internal/repository/tabletop"
 )
 
@@ -22,9 +22,9 @@ import (
 // commit. Commands reach it through their queries (Queries.Conn).
 type logTx struct {
 	pgx.Tx
-	entries []campaignlog.Entry
+	entries []playlog.Entry
 	// entries the write changed (an attack roll given its damage roll)
-	updated []campaignlog.Entry
+	updated []playlog.Entry
 	// a fight's entries went: every open log reads again
 	cleared bool
 }
@@ -36,21 +36,24 @@ func (c *command) logBook() *logTx {
 
 // writeLog writes an entry for the command's campaign, by its caller unless d says whose it is. Outside a table write
 // (a scene copy) it's written and not sent.
-func (c *command) writeLog(d campaignlog.Draft) error {
+func (c *command) writeLog(d playlog.Draft) error {
 	_, err := c.writeLogEntry(d)
 	return err
 }
 
-func (c *command) writeLogEntry(d campaignlog.Draft) (campaignlog.Entry, error) {
+func (c *command) writeLogEntry(d playlog.Draft) (playlog.Entry, error) {
 	if c.q == nil { // a rule worked out with no database (tests)
-		return campaignlog.Entry{}, nil
+		return playlog.Entry{}, nil
 	}
 	d.CampaignID = c.scene.CampaignID
 	if d.UserID == nil {
 		userID := c.userID
 		d.UserID = &userID
 	}
-	e, err := campaignlog.Write(c.ctx, c.q.Conn(), d)
+	if d.OpID == nil {
+		d.OpID = c.logOpID
+	}
+	e, err := playlog.Write(c.ctx, c.q.Conn(), d)
 	if err != nil {
 		return e, err
 	}
@@ -79,18 +82,21 @@ func (c *command) rollAudience(marker bool, whose uuid.UUID) (string, error) {
 	if marker {
 		return campaignfeed.AudienceDMs, nil
 	}
-	share, err := campaignlog.RollShare(c.ctx, c.q.Conn(), c.scene.CampaignID, whose)
-	return campaignlog.ShareAudience(share), err
+	share, err := playlog.RollShare(c.ctx, c.q.Conn(), c.scene.CampaignID, whose)
+	return playlog.ShareAudience(share), err
 }
 
-// speaker is who the caller writes as in the log (campaignlog.SpeakerFor).
+// speaker is who the caller writes as in the log (playlog.SpeakerFor).
 func (c *command) speaker() (string, error) {
-	name, _, err := campaignlog.SpeakerFor(c.ctx, c.q.Conn(), c.scene.CampaignID, c.userID, c.viewer.DM())
+	name, _, err := playlog.SpeakerFor(c.ctx, c.q.Conn(), c.scene.CampaignID, c.userID, c.viewer.DM())
 	return name, err
 }
 
 // logInitiative: a combatant's initiative roll, in its fight. A marker's goes to the DMs, under its true name.
-func (c *command) logInitiative(f *fight, cb *db.DndVttCombatant, tok TokenRecord, mode string) error {
+// logInitiative writes the roll's card: the d20, then bonus (the sheet's terms, rolled), and why the d20 had
+// advantage or disadvantage.
+func (c *command) logInitiative(f *fight, cb *db.DndVttCombatant, tok TokenRecord, mode string,
+	bonus dice.Expression, reasons []string) error {
 	if c.q == nil {
 		return nil
 	}
@@ -98,16 +104,13 @@ func (c *command) logInitiative(f *fight, cb *db.DndVttCombatant, tok TokenRecor
 	if err != nil {
 		return err
 	}
-	terms := dice.Expression{d20Term(int(*cb.Roll), mode, f.dice[cb.TokenID])}
-	if bonus := int(cb.InitiativeBonus); bonus != 0 {
-		terms = append(terms, numberTerm(bonus, "Initiative"))
-	}
+	terms := append(dice.Expression{d20Term(int(*cb.Roll), mode, f.dice[cb.TokenID])}, bonus...)
 	total := int(*cb.Initiative)
 	id := f.encounter.ID
-	return c.writeLog(campaignlog.Draft{Kind: campaignlog.KindRolls, EncounterID: &id, Audience: audience,
-		CharacterID: tok.CharacterID, Speaker: logName(tok, true), Body: campaignlog.RollBody("Initiative", terms, total),
-		Payload: campaignlog.RollPayload{Roll: RollInitiative, Purpose: "Initiative", Expression: terms.String(), Mode: mode,
-			Terms: terms, Total: total}})
+	return c.writeLog(playlog.Draft{Kind: playlog.KindRolls, EncounterID: &id, Audience: audience,
+		CharacterID: tok.CharacterID, Speaker: logName(tok, true), Body: playlog.RollBody("Initiative", terms, total),
+		Payload: playlog.RollPayload{Roll: RollInitiative, Purpose: "Initiative", Expression: terms.String(), Mode: mode,
+			Terms: terms, Total: total, ModeReasons: reasons}})
 }
 
 // d20Term is a d20 already rolled: kept, and with advantage or disadvantage both, the other dropped.
@@ -139,7 +142,7 @@ func numberTerm(n int, label string) dice.Term {
 
 // logCast: a character cast a spell (from an item: that's its own entry too).
 func (c *command) logCast(casterID uuid.UUID, spellName string, level int, slot string) error {
-	name, _, err := campaignlog.Character(c.ctx, c.q.Conn(), casterID)
+	name, _, err := playlog.Character(c.ctx, c.q.Conn(), casterID)
 	if err != nil {
 		return err
 	}
@@ -156,7 +159,7 @@ func (c *command) logCast(casterID uuid.UUID, spellName string, level int, slot 
 		body += " from " + c.itemResult.Name
 		payload["item"] = c.itemResult.Name
 	}
-	if err := c.writeLog(campaignlog.Draft{Kind: campaignlog.KindSpells, EncounterID: fightID, CharacterID: &casterID,
+	if err := c.writeLog(playlog.Draft{Kind: playlog.KindSpells, EncounterID: fightID, CharacterID: &casterID,
 		Speaker: name, Body: body, Payload: payload}); err != nil {
 		return err
 	}
@@ -168,7 +171,7 @@ func (c *command) logCast(casterID uuid.UUID, spellName string, level int, slot 
 
 // logCalledOff: a cast waiting to be placed was taken back, its slot with it.
 func (c *command) logCalledOff(casterID uuid.UUID, spellName string) error {
-	name, _, err := campaignlog.Character(c.ctx, c.q.Conn(), casterID)
+	name, _, err := playlog.Character(c.ctx, c.q.Conn(), casterID)
 	if err != nil {
 		return err
 	}
@@ -176,7 +179,7 @@ func (c *command) logCalledOff(casterID uuid.UUID, spellName string) error {
 	if err != nil {
 		return err
 	}
-	return c.writeLog(campaignlog.Draft{Kind: campaignlog.KindSpells, EncounterID: fightID, CharacterID: &casterID,
+	return c.writeLog(playlog.Draft{Kind: playlog.KindSpells, EncounterID: fightID, CharacterID: &casterID,
 		Speaker: name, Body: "called off casting " + spellName, Payload: map[string]any{"called_off": spellName}})
 }
 
@@ -188,7 +191,7 @@ func (c *command) logAction(t target, code, uses, key string) error {
 	name, audience := "", campaignfeed.AudienceAll
 	if t.characterID != nil {
 		var err error
-		if name, _, err = campaignlog.Character(c.ctx, c.q.Conn(), *t.characterID); err != nil {
+		if name, _, err = playlog.Character(c.ctx, c.q.Conn(), *t.characterID); err != nil {
 			return err
 		}
 	} else {
@@ -207,14 +210,14 @@ func (c *command) logAction(t target, code, uses, key string) error {
 	if code == ActionFeature {
 		body = "used " + keyName(key) + how
 	}
-	return c.writeLog(campaignlog.Draft{Kind: campaignlog.KindSpells, EncounterID: fightID, Audience: audience,
+	return c.writeLog(playlog.Draft{Kind: playlog.KindSpells, EncounterID: fightID, Audience: audience,
 		CharacterID: t.characterID, Speaker: name, Body: body,
 		Payload: map[string]any{"action": code, "uses": uses, "entry_key": key}})
 }
 
 // logItemUse: an item used or its charges spent, and the last charge's d20 as a roll of its own.
 func (c *command) logItemUse(characterID uuid.UUID, result *ItemUseResult) error {
-	name, _, err := campaignlog.Character(c.ctx, c.q.Conn(), characterID)
+	name, _, err := playlog.Character(c.ctx, c.q.Conn(), characterID)
 	if err != nil {
 		return err
 	}
@@ -223,7 +226,7 @@ func (c *command) logItemUse(characterID uuid.UUID, result *ItemUseResult) error
 		body = fmt.Sprintf("spent %s of %s (%d of %d left)", howMany(result.spent, "charge"), result.Name,
 			*result.ChargesLeft, *result.ChargesMax)
 	}
-	if err := c.writeLog(campaignlog.Draft{Kind: campaignlog.KindItems, CharacterID: &characterID, Speaker: name,
+	if err := c.writeLog(playlog.Draft{Kind: playlog.KindItems, CharacterID: &characterID, Speaker: name,
 		Body: body, Payload: map[string]any{"item": result.Name, "character_item_id": result.CharacterItemID}}); err != nil {
 		return err
 	}
@@ -241,35 +244,35 @@ func (c *command) logItemUse(characterID uuid.UUID, result *ItemUseResult) error
 	roll := *result.LastChargeRoll
 	terms := dice.Expression{d20Term(roll, RollNormal, [2]int32{})}
 	purpose := result.Name + ": last charge"
-	body = campaignlog.RollBody(purpose, terms, roll)
+	body = playlog.RollBody(purpose, terms, roll)
 	if roll == 1 && result.LastCharge != "" {
 		body += ". " + result.LastCharge
 	}
-	return c.writeLog(campaignlog.Draft{Kind: campaignlog.KindRolls, EncounterID: fightID, Audience: audience,
+	return c.writeLog(playlog.Draft{Kind: playlog.KindRolls, EncounterID: fightID, Audience: audience,
 		CharacterID: &characterID, Speaker: name, Body: body,
-		Payload: campaignlog.RollPayload{Roll: RollLastCharge, Purpose: purpose, Expression: terms.String(), Terms: terms,
+		Payload: playlog.RollPayload{Roll: RollLastCharge, Purpose: purpose, Expression: terms.String(), Terms: terms,
 			Total: roll, Item: result.Name}})
 }
 
 // logItemUndo: a use of a character's items taken back.
 func (c *command) logItemUndo(characterID uuid.UUID) error {
-	name, _, err := campaignlog.Character(c.ctx, c.q.Conn(), characterID)
+	name, _, err := playlog.Character(c.ctx, c.q.Conn(), characterID)
 	if err != nil {
 		return err
 	}
-	return c.writeLog(campaignlog.Draft{Kind: campaignlog.KindItems, CharacterID: &characterID, Speaker: name,
+	return c.writeLog(playlog.Draft{Kind: playlog.KindItems, CharacterID: &characterID, Speaker: name,
 		Body: "took back the last use of their items", Payload: map[string]any{"undo": true}})
 }
 
 // logRecharges: what came back to a character's items. A roll goes as its holder shares their rolls, as theirs; all
 // charges back, or a roll still waiting, to everyone.
 func (c *command) logRecharges(characterID uuid.UUID, items []rechargedItem) error {
-	name, owner, err := campaignlog.Character(c.ctx, c.q.Conn(), characterID)
+	name, owner, err := playlog.Character(c.ctx, c.q.Conn(), characterID)
 	if err != nil {
 		return err
 	}
 	for _, it := range items {
-		d := campaignlog.Draft{Kind: campaignlog.KindItems, CharacterID: &characterID, Speaker: name,
+		d := playlog.Draft{Kind: playlog.KindItems, CharacterID: &characterID, Speaker: name,
 			Payload: map[string]any{"item": it.Name, "recharge": it.Dice, "regained": it.Regained, "rolls": it.Rolls}}
 		switch {
 		case it.Pending:
@@ -283,7 +286,7 @@ func (c *command) logRecharges(characterID uuid.UUID, items []rechargedItem) err
 					return err
 				}
 			}
-			d.Kind = campaignlog.KindRolls
+			d.Kind = playlog.KindRolls
 			terms := it.terms
 			for i := range terms {
 				if terms[i].IsDice() && terms[i].Label == "" {
@@ -300,9 +303,9 @@ func (c *command) logRecharges(characterID uuid.UUID, items []rechargedItem) err
 				}
 			}
 			purpose := it.Name + " recharge"
-			d.Body = fmt.Sprintf("%s. %s back: %d of %d", campaignlog.RollBody(purpose, terms, total),
+			d.Body = fmt.Sprintf("%s. %s back: %d of %d", playlog.RollBody(purpose, terms, total),
 				howMany(*it.Regained, "charge"), it.ChargesLeft, it.ChargesMax)
-			d.Payload = campaignlog.RollPayload{Roll: RollRecharge, Purpose: purpose, Expression: terms.String(), Terms: terms,
+			d.Payload = playlog.RollPayload{Roll: RollRecharge, Purpose: purpose, Expression: terms.String(), Terms: terms,
 				Total: total, Item: it.Name, Regained: it.Regained}
 		}
 		if err := c.writeLog(d); err != nil {
@@ -316,7 +319,7 @@ func (c *command) logRecharges(characterID uuid.UUID, items []rechargedItem) err
 func (c *command) logRest(characterIDs []uuid.UUID, kind string) error {
 	names := make([]string, 0, len(characterIDs))
 	for _, id := range characterIDs {
-		name, _, err := campaignlog.Character(c.ctx, c.q.Conn(), id)
+		name, _, err := playlog.Character(c.ctx, c.q.Conn(), id)
 		if err != nil {
 			return err
 		}
@@ -326,7 +329,7 @@ func (c *command) logRest(characterIDs []uuid.UUID, kind string) error {
 	if err != nil {
 		return err
 	}
-	return c.writeLog(campaignlog.Draft{Kind: campaignlog.KindRestTime, Speaker: speaker,
+	return c.writeLog(playlog.Draft{Kind: playlog.KindRestTime, Speaker: speaker,
 		Body:    fmt.Sprintf("%s took a %s rest", andList(names), kind),
 		Payload: map[string]any{"rest": kind, "character_ids": characterIDs}})
 }
@@ -341,7 +344,7 @@ func (c *command) logClock(to ClockView) error {
 	if to.Exact {
 		when = fmt.Sprintf("day %d, %02d:%02d (%s)", to.Day, to.Minute/60, to.Minute%60, to.Part)
 	}
-	return c.writeLog(campaignlog.Draft{Kind: campaignlog.KindRestTime, Speaker: speaker,
+	return c.writeLog(playlog.Draft{Kind: playlog.KindRestTime, Speaker: speaker,
 		Body: "moved the clock to " + when, Payload: map[string]any{"clock": to}})
 }
 

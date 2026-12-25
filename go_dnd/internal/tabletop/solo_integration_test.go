@@ -1,0 +1,178 @@
+//go:build integration
+
+// A character with no campaign's own commands, against a real database: go test -tags integration with
+// TEST_DATABASE_URL a scratch database built by ../../migrations and ../../migrations_vtt (it writes rows there).
+package tabletop
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/humoroushorse/go_dnd/internal/playlog"
+	db "github.com/humoroushorse/go_dnd/internal/repository/tabletop"
+)
+
+func soloDatabase(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("TEST_DATABASE_URL isn't set")
+	}
+	pool, err := pgxpool.New(context.Background(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
+// soloCharacter makes a user and a character with no campaign, and a spell to cast.
+func soloCharacter(t *testing.T, pool *pgxpool.Pool) (characterID, userID, blessID, guidanceID uuid.UUID) {
+	t.Helper()
+	ctx := context.Background()
+	userID, characterID, blessID, guidanceID = uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	for _, statement := range []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO dnd."user" (id, keycloak_id, username) VALUES ($1, gen_random_uuid(), 'solo')`, []any{userID}},
+		{`INSERT INTO dnd."character" (id, owner_id, name) VALUES ($1, $2, 'Solo')`, []any{characterID, userID}},
+	} {
+		if _, err := pool.Exec(ctx, statement.sql, statement.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sourceID := uuid.New()
+	if _, err := pool.Exec(ctx, `INSERT INTO dnd.source (id, slug, name, name_short, dnd_version, dnd_version_year)
+		VALUES ($1, $2, 'Test', 'TST', '5.5e', 2024)`, sourceID, "source:"+sourceID.String()); err != nil {
+		t.Fatal(err)
+	}
+	for _, spell := range []struct {
+		id    uuid.UUID
+		name  string
+		level int
+	}{{blessID, "Bless " + blessID.String()[:8], 1}, {guidanceID, "Guidance " + guidanceID.String()[:8], 0}} {
+		if _, err := pool.Exec(ctx, `INSERT INTO dnd.spell (id, source_id, slug, name, dnd_version, dnd_version_year,
+			level, school, is_ritual, casting_time, range, has_verbal_component, has_somatic_component,
+			has_material_component, has_spell_cost, are_materials_consumed, duration, is_concentration,
+			description, has_saving_throw, vtt, version_key)
+			VALUES ($1, $2, $3, $4, '5.5e', 2024, $5, 'Enchantment', false, 'Action', '30 feet', true, true, false,
+			        false, false, 'Concentration, up to 1 minute', true, '', false, '{}', $3)`,
+			spell.id, sourceID, "spell:"+spell.id.String(), spell.name, spell.level); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return characterID, userID, blessID, guidanceID
+}
+
+func soloRun(t *testing.T, pool *pgxpool.Pool, characterID, userID uuid.UUID, body map[string]any) (PlayState,
+	*playlog.Entry, error) {
+	t.Helper()
+	f := fieldsOf(t, body)
+	stats := func(context.Context, uuid.UUID) (CharacterStats, error) {
+		return CharacterStats{MaxHP: 20, ArmorClass: 15, Slots: []int{2, 1}, Modifiers: map[string]int{"dex": 2},
+			ProficiencyBonus: 2}, nil
+	}
+	var state PlayState
+	var entry *playlog.Entry
+	ctx := context.Background()
+	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		q := db.New(tx)
+		if err := q.LockCharacterPlay(ctx, characterID); err != nil {
+			return err
+		}
+		var err error
+		state, entry, err = solo{ctx: ctx, q: q, characterID: characterID, userID: userID, f: f, stats: stats}.run()
+		return err
+	})
+	return state, entry, err
+}
+
+func TestSoloCommands(t *testing.T) {
+	pool := soloDatabase(t)
+	character, user, bless, guidance := soloCharacter(t, pool)
+	run := func(body map[string]any) PlayState {
+		t.Helper()
+		state, _, err := soloRun(t, pool, character, user, body)
+		if err != nil {
+			t.Fatalf("%v: %v", body["type"], err)
+		}
+		return state
+	}
+
+	state := run(map[string]any{"type": HealthUpdate, "character_id": character, "damage": 7})
+	if state.Current == nil || *state.Current != 13 || state.ArmorClass == nil || *state.ArmorClass != 15 {
+		t.Errorf("after 7 damage: %+v", state)
+	}
+
+	state = run(map[string]any{"type": SpellCast, "character_id": character, "spell_id": bless, "level": 1,
+		"concentration": true, "duration_amount": 1, "duration_unit": "minutes"})
+	if len(state.SlotsUsed) != 1 || state.SlotsUsed[0] != 1 || state.ConcentratingOn == nil {
+		t.Errorf("after casting Bless: slots %v, concentrating on %v", state.SlotsUsed, state.ConcentratingOn)
+	}
+
+	// a second concentration spell ends the first, as at the table
+	run(map[string]any{"type": SpellCast, "character_id": character, "spell_id": guidance, "concentration": true,
+		"duration_amount": 1, "duration_unit": "minutes"})
+	spells, err := db.New(pool).SoloActiveSpells(context.Background(), character)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(spells) != 1 || spells[0].SpellID == nil || *spells[0].SpellID != guidance {
+		t.Errorf("going after a second concentration spell: %+v", spells)
+	}
+
+	state = run(map[string]any{"type": EffectAdd, "character_id": character, "effect_kind": EffectCondition,
+		"condition": "poisoned"})
+	if len(state.Effects) != 1 || state.Effects[0].Condition != "poisoned" {
+		t.Errorf("after Poisoned: %+v", state.Effects)
+	}
+
+	state = run(map[string]any{"type": Rest, "rest": RestLong, "character_ids": []uuid.UUID{character}})
+	if len(state.SlotsUsed) != 0 || state.ConcentratingOn != nil {
+		t.Errorf("after a long rest: slots %v, concentrating on %v", state.SlotsUsed, state.ConcentratingOn)
+	}
+	if spells, _ := db.New(pool).SoloActiveSpells(context.Background(), character); len(spells) != 0 {
+		t.Errorf("a one-minute spell outlasted a long rest: %+v", spells)
+	}
+
+	// free dice: into its own log, @DEX from its sheet, nothing on it changed; its command_id again is the same roll
+	commandID := uuid.New()
+	_, entry, err := soloRun(t, pool, character, user, map[string]any{"type": DiceRoll, "command_id": commandID,
+		"expression": "1d20 + @DEX # Stealth"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload playlog.RollPayload
+	if entry == nil || entry.CampaignID != nil || entry.CharacterID == nil || *entry.CharacterID != character ||
+		entry.Kind != playlog.KindRolls || json.Unmarshal(entry.Payload, &payload) != nil {
+		t.Fatalf("dice.roll's entry: %+v", entry)
+	}
+	if payload.Source != playlog.RollSourceDice || payload.Purpose != "Stealth" || payload.Total < 3 ||
+		payload.Total > 22 {
+		t.Errorf("dice.roll's payload: %+v", payload)
+	}
+	if _, again, err := soloRun(t, pool, character, user, map[string]any{"type": DiceRoll, "command_id": commandID,
+		"expression": "1d20 + @DEX # Stealth"}); err != nil || again == nil || again.ID != entry.ID {
+		t.Errorf("the same command_id again: %v %+v, want the first entry", err, again)
+	}
+
+	for _, refused := range []map[string]any{
+		{"type": DiceRoll, "expression": "1d20", "audience": ShareEveryone},
+		{"type": DiceRoll, "expression": "1d20 + @FOO"},
+		{"type": HealthUpdate, "character_id": uuid.New(), "damage": 1},
+		{"type": HealthUpdate, "character_id": character, "hp_max": 30},
+		{"type": TokenMove, "character_id": character},
+		{"type": EffectAdd, "character_id": character, "name": "Bless", "source_character_id": uuid.New()},
+	} {
+		if _, _, err := soloRun(t, pool, character, user, refused); err == nil {
+			t.Errorf("%v: no error", refused)
+		}
+	}
+}

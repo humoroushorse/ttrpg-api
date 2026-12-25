@@ -436,7 +436,7 @@ func (c *command) endSpells(rows []db.DndVttActiveSpellView, reason string) ([]E
 
 // concentrationOnEnds: the caster stops concentrating on row's spell, if it still is, and what that held up ends.
 func (c *command) concentrationOnEnds(row db.DndVttActiveSpellView) ([]Event, error) {
-	state, err := loadPlayState(c.ctx, c.q, c.scene.CampaignID, row.CharacterID)
+	state, err := loadPlayState(c.ctx, c.q, row.CharacterID)
 	if err != nil || state.ConcentratingOn == nil || *state.ConcentratingOn != row.SpellName {
 		return nil, err
 	}

@@ -560,6 +560,61 @@ paths:
         '404': {$ref: '#/components/responses/Error'}
         '409': {$ref: '#/components/responses/Error'}
         '422': {$ref: '#/components/responses/Error'}
+  /api/v1/characters/{entity_id}/commands:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    post:
+      tags: [Characters]
+      operationId: postCharacterCommand
+      summary: Change a character's play state from its sheet, in a campaign or not
+      description: >-
+        The sheet's way to play (DECISIONS.md, "The sheet stands alone"). In a campaign this is the table's command
+        (POST /vtt/campaigns/{id}/commands for the character's campaign: the same rules, events and answer). With no
+        campaign, its owner and editors run `health.update` (damage, heal, hp_current, hp_temp, exhaustion,
+        death_successes, death_failures), `effect.add` (no fight deadlines; the source only the character itself),
+        `effect.remove`, `concentration.drop`, `slots.update`, `use.set`, `rest` (character_ids: the character),
+        `spell.cast` (no area: no map), `spell.cancel` and `spell.end`, on the character itself (character_id), and
+        `dice.roll` (expression, mode, purpose; no audience: @STR to @CHA and @PB are the character's, and the roll goes
+        to its own log, ten rolls per 10 seconds with its sheet rolls; a command_id sent again answers with the first
+        roll's entry). Nothing is refused for a table's settings (casting without a slot), and there's no undo on the
+        server (the sheet keeps the last change). The answer's `state` is the character's play state after it, and a
+        dice.roll's `entry` the roll it wrote.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/VttCommand'}
+      responses:
+        '200':
+          description: In a campaign, the table's answer; with none, the play state after the change
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/VttCommandResult'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+  /api/v1/characters/{entity_id}/play:
+    parameters:
+    - $ref: '#/components/parameters/EntityId'
+    get:
+      tags: [Characters]
+      operationId: readCharacterPlay
+      summary: A character's play state as its sheet shows it, in a campaign or not
+      description: >-
+        In a campaign, the character's card at its table (GET /vtt/campaigns/{id}/characters/{character_id}). With no
+        campaign, the same card for its owner and editors: its hit points, effects, slots, uses and the spells it has
+        going, with casting without a slot allowed.
+      responses:
+        '200':
+          description: The character's card
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/VttCharacterCard'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
   /api/v1/vtt/campaigns/{entity_id}/events:
     parameters:
     - $ref: '#/components/parameters/EntityId'
@@ -1801,6 +1856,14 @@ components:
           description: What the rules warn about, done anyway ("Action already used this turn", "Moved 10 ft past its speed").
           items: {type: string}
         item: {$ref: '#/components/schemas/VttItemUse'}
+        state:
+          description: A character with no campaign's play state after its command (POST /characters/{id}/commands).
+          allOf: [{$ref: '#/components/schemas/VttTokenHealth'}]
+        entry:
+          description: >-
+            A character with no campaign's dice.roll (POST /characters/{id}/commands): the roll's entry in its own log
+            (campaign_id null, payload source dice).
+          allOf: [{$ref: '#/components/schemas/CampaignLogEntry'}]
     VttEvent:
       type: object
       description: >-

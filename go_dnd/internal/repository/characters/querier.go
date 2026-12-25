@@ -53,10 +53,10 @@ type Querier interface {
 	// Every catalog entry the character uses (classes, choices, prepared spells), as the content rules
 	// see it, for checking against a rule set.
 	CharacterPicks(ctx context.Context, arg CharacterPicksParams) ([]CharacterPicksRow, error)
-	// What's on a character in its campaign as it rolls: its effects and exhaustion (sheet rolls).
-	CharacterPlayEffects(ctx context.Context, arg CharacterPlayEffectsParams) (CharacterPlayEffectsRow, error)
-	// The limited uses a character has used in its campaign. No row: none used.
-	CharacterUsesUsed(ctx context.Context, arg CharacterUsesUsedParams) ([]byte, error)
+	// What's on a character as it rolls: its effects and exhaustion (sheet rolls).
+	CharacterPlayEffects(ctx context.Context, characterID uuid.UUID) (CharacterPlayEffectsRow, error)
+	// The limited uses a character has used. No row: none used.
+	CharacterUsesUsed(ctx context.Context, characterID uuid.UUID) ([]byte, error)
 	// What was granted by this choice: other choices (which block removing it) and items (which stay).
 	ChoiceDependents(ctx context.Context, id uuid.UUID) ([]ChoiceDependentsRow, error)
 	ClassEquipmentOptions(ctx context.Context, characterID uuid.UUID) (ClassEquipmentOptionsRow, error)

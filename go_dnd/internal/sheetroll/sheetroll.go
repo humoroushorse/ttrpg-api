@@ -5,9 +5,10 @@ package sheetroll
 
 import (
 	"fmt"
-	"github.com/google/uuid"
 	"slices"
 	"strings"
+
+	"github.com/google/uuid"
 
 	"github.com/humoroushorse/go_dnd/internal/dice"
 	"github.com/humoroushorse/go_dnd/internal/httpx"
@@ -21,6 +22,8 @@ const (
 	KindSave   = "save"
 	KindCheck  = "check"
 	KindSkill  = "skill"
+	// a Dexterity check: conditions and exhaustion count
+	KindInitiative = "initiative"
 )
 
 // How a versatile weapon is held for its damage.
@@ -132,8 +135,10 @@ func base(s sheet.Sheet, r Request) (Built, sheet.Stat, error) {
 			return Built{}, none, httpx.Unprocessable("skill: not a skill (stealth, sleight_of_hand, ...)")
 		}
 		return d20Roll(skillName(r.Skill)+" check", skill.Stat), skill.Stat, nil
+	case KindInitiative:
+		return d20Roll("Initiative", s.Initiative), s.Initiative, nil
 	}
-	return Built{}, none, httpx.Unprocessable("kind: one of attack, damage, save, check, skill")
+	return Built{}, none, httpx.Unprocessable("kind: one of attack, damage, save, check, skill, initiative")
 }
 
 func findAttack(s sheet.Sheet, name string) (sheet.Attack, error) {

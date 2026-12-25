@@ -3,7 +3,7 @@
 //   sqlc v1.30.0
 // source: log.sql
 
-package campaignlog
+package playlog
 
 import (
 	"context"
@@ -11,9 +11,61 @@ import (
 	"github.com/google/uuid"
 )
 
+const addCharacterLogEntry = `-- name: AddCharacterLogEntry :one
+
+INSERT INTO dnd.play_log (campaign_id, kind, audience, character_id, speaker, body, payload, op_id, created_by,
+                          updated_by)
+VALUES (NULL, $1::text, 'all', $2::uuid, $3::text, $4::text, $5::jsonb,
+        $6::uuid, $7::uuid, $7::uuid)
+RETURNING id, campaign_id, kind, encounter_id, audience, recipients, character_id, speaker, body, payload, edited_at, op_id, created_at, created_by, updated_at, updated_by
+`
+
+type AddCharacterLogEntryParams struct {
+	Kind        string     `json:"kind"`
+	CharacterID uuid.UUID  `json:"character_id"`
+	Speaker     string     `json:"speaker"`
+	Body        string     `json:"body"`
+	Payload     []byte     `json:"payload"`
+	OpID        *uuid.UUID `json:"op_id"`
+	UserID      *uuid.UUID `json:"user_id"`
+}
+
+// A character's own log (no campaign): the rolls made from its sheet, seen by its owner and editors.
+func (q *Queries) AddCharacterLogEntry(ctx context.Context, arg AddCharacterLogEntryParams) (DndPlayLog, error) {
+	row := q.db.QueryRow(ctx, addCharacterLogEntry,
+		arg.Kind,
+		arg.CharacterID,
+		arg.Speaker,
+		arg.Body,
+		arg.Payload,
+		arg.OpID,
+		arg.UserID,
+	)
+	var i DndPlayLog
+	err := row.Scan(
+		&i.ID,
+		&i.CampaignID,
+		&i.Kind,
+		&i.EncounterID,
+		&i.Audience,
+		&i.Recipients,
+		&i.CharacterID,
+		&i.Speaker,
+		&i.Body,
+		&i.Payload,
+		&i.EditedAt,
+		&i.OpID,
+		&i.CreatedAt,
+		&i.CreatedBy,
+		&i.UpdatedAt,
+		&i.UpdatedBy,
+	)
+	return i, err
+}
+
 const addLogEntry = `-- name: AddLogEntry :one
 
-INSERT INTO dnd.campaign_log (campaign_id, kind, encounter_id, audience, recipients, character_id, speaker, body,
+INSERT INTO dnd.play_log (campaign_id, kind, encounter_id, audience, recipients, character_id, speaker, body,
                               payload, op_id, created_by, updated_by)
 VALUES ($1::uuid, $2::text, $3::uuid, $4::text, $5::uuid[],
         $6::uuid, $7::text, $8::text, $9::jsonb, $10::uuid,
@@ -35,9 +87,9 @@ type AddLogEntryParams struct {
 	UserID      *uuid.UUID  `json:"user_id"`
 }
 
-// The campaign's log (internal/campaignlog). Who sees an entry, as in campaignlog.visible: everyone (all), the DMs
+// The play log (internal/campaignlog): a campaign's, or a character with no campaign's own (campaign_id null). Who sees an entry, as in campaignlog.visible: everyone (all), the DMs
 // (dms), whoever wrote it (self, self_dms, users), the DMs too (self_dms), and a whisper's recipients (users).
-func (q *Queries) AddLogEntry(ctx context.Context, arg AddLogEntryParams) (DndCampaignLog, error) {
+func (q *Queries) AddLogEntry(ctx context.Context, arg AddLogEntryParams) (DndPlayLog, error) {
 	row := q.db.QueryRow(ctx, addLogEntry,
 		arg.CampaignID,
 		arg.Kind,
@@ -51,7 +103,7 @@ func (q *Queries) AddLogEntry(ctx context.Context, arg AddLogEntryParams) (DndCa
 		arg.OpID,
 		arg.UserID,
 	)
-	var i DndCampaignLog
+	var i DndPlayLog
 	err := row.Scan(
 		&i.ID,
 		&i.CampaignID,
@@ -93,6 +145,147 @@ func (q *Queries) CampaignCharacterName(ctx context.Context, arg CampaignCharact
 	return name, err
 }
 
+const characterLogEntry = `-- name: CharacterLogEntry :one
+SELECT id, campaign_id, kind, encounter_id, audience, recipients, character_id, speaker, body, payload, edited_at, op_id, created_at, created_by, updated_at, updated_by FROM dnd.play_log WHERE id = $1::uuid AND campaign_id IS NULL AND character_id = $2::uuid
+`
+
+type CharacterLogEntryParams struct {
+	ID          uuid.UUID `json:"id"`
+	CharacterID uuid.UUID `json:"character_id"`
+}
+
+func (q *Queries) CharacterLogEntry(ctx context.Context, arg CharacterLogEntryParams) (DndPlayLog, error) {
+	row := q.db.QueryRow(ctx, characterLogEntry, arg.ID, arg.CharacterID)
+	var i DndPlayLog
+	err := row.Scan(
+		&i.ID,
+		&i.CampaignID,
+		&i.Kind,
+		&i.EncounterID,
+		&i.Audience,
+		&i.Recipients,
+		&i.CharacterID,
+		&i.Speaker,
+		&i.Body,
+		&i.Payload,
+		&i.EditedAt,
+		&i.OpID,
+		&i.CreatedAt,
+		&i.CreatedBy,
+		&i.UpdatedAt,
+		&i.UpdatedBy,
+	)
+	return i, err
+}
+
+const characterLogEntryByOp = `-- name: CharacterLogEntryByOp :one
+SELECT id, campaign_id, kind, encounter_id, audience, recipients, character_id, speaker, body, payload, edited_at, op_id, created_at, created_by, updated_at, updated_by FROM dnd.play_log WHERE op_id = $1::uuid AND campaign_id IS NULL AND character_id = $2::uuid
+`
+
+type CharacterLogEntryByOpParams struct {
+	OpID        uuid.UUID `json:"op_id"`
+	CharacterID uuid.UUID `json:"character_id"`
+}
+
+func (q *Queries) CharacterLogEntryByOp(ctx context.Context, arg CharacterLogEntryByOpParams) (DndPlayLog, error) {
+	row := q.db.QueryRow(ctx, characterLogEntryByOp, arg.OpID, arg.CharacterID)
+	var i DndPlayLog
+	err := row.Scan(
+		&i.ID,
+		&i.CampaignID,
+		&i.Kind,
+		&i.EncounterID,
+		&i.Audience,
+		&i.Recipients,
+		&i.CharacterID,
+		&i.Speaker,
+		&i.Body,
+		&i.Payload,
+		&i.EditedAt,
+		&i.OpID,
+		&i.CreatedAt,
+		&i.CreatedBy,
+		&i.UpdatedAt,
+		&i.UpdatedBy,
+	)
+	return i, err
+}
+
+const characterLogPage = `-- name: CharacterLogPage :many
+SELECT id, campaign_id, kind, encounter_id, audience, recipients, character_id, speaker, body, payload, edited_at, op_id, created_at, created_by, updated_at, updated_by FROM dnd.play_log
+WHERE campaign_id IS NULL AND character_id = $1::uuid
+  AND ($2::uuid IS NULL OR id < $2::uuid)
+  AND ($3::uuid IS NULL OR id > $3::uuid)
+  AND (cardinality($4::text[]) = 0 OR kind = ANY ($4::text[]))
+ORDER BY id DESC
+LIMIT $5::integer
+`
+
+type CharacterLogPageParams struct {
+	CharacterID uuid.UUID  `json:"character_id"`
+	Before      *uuid.UUID `json:"before"`
+	After       *uuid.UUID `json:"after"`
+	Kinds       []string   `json:"kinds"`
+	PageSize    int32      `json:"page_size"`
+}
+
+func (q *Queries) CharacterLogPage(ctx context.Context, arg CharacterLogPageParams) ([]DndPlayLog, error) {
+	rows, err := q.db.Query(ctx, characterLogPage,
+		arg.CharacterID,
+		arg.Before,
+		arg.After,
+		arg.Kinds,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DndPlayLog{}
+	for rows.Next() {
+		var i DndPlayLog
+		if err := rows.Scan(
+			&i.ID,
+			&i.CampaignID,
+			&i.Kind,
+			&i.EncounterID,
+			&i.Audience,
+			&i.Recipients,
+			&i.CharacterID,
+			&i.Speaker,
+			&i.Body,
+			&i.Payload,
+			&i.EditedAt,
+			&i.OpID,
+			&i.CreatedAt,
+			&i.CreatedBy,
+			&i.UpdatedAt,
+			&i.UpdatedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const characterRecentWrites = `-- name: CharacterRecentWrites :one
+SELECT count(*)::integer AS writes
+FROM dnd.play_log
+WHERE created_by = $1::uuid AND created_at > now() - interval '10 seconds' AND campaign_id IS NULL
+`
+
+// How many rolls someone wrote to characters' own logs in the last 10 seconds (the rate limit).
+func (q *Queries) CharacterRecentWrites(ctx context.Context, userID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, characterRecentWrites, userID)
+	var writes int32
+	err := row.Scan(&writes)
+	return writes, err
+}
+
 const characterSpeaker = `-- name: CharacterSpeaker :one
 SELECT name, owner_id FROM dnd."character" WHERE id = $1::uuid
 `
@@ -111,7 +304,7 @@ func (q *Queries) CharacterSpeaker(ctx context.Context, id uuid.UUID) (Character
 }
 
 const clearLog = `-- name: ClearLog :execrows
-DELETE FROM dnd.campaign_log
+DELETE FROM dnd.play_log
 WHERE campaign_id = $1::uuid
   AND (cardinality($2::text[]) = 0 OR kind = ANY ($2::text[]))
   AND (NOT $3::boolean OR encounter_id IS NULL)
@@ -141,7 +334,7 @@ func (q *Queries) ClearLog(ctx context.Context, arg ClearLogParams) (int64, erro
 }
 
 const deleteEncounterLog = `-- name: DeleteEncounterLog :execrows
-DELETE FROM dnd.campaign_log WHERE encounter_id = $1::uuid
+DELETE FROM dnd.play_log WHERE encounter_id = $1::uuid
 `
 
 // A fight's entries, when it ends (its summary takes their place).
@@ -154,7 +347,7 @@ func (q *Queries) DeleteEncounterLog(ctx context.Context, encounterID uuid.UUID)
 }
 
 const deleteLogEntry = `-- name: DeleteLogEntry :execrows
-DELETE FROM dnd.campaign_log WHERE id = $1::uuid AND campaign_id = $2::uuid
+DELETE FROM dnd.play_log WHERE id = $1::uuid AND campaign_id = $2::uuid
 `
 
 type DeleteLogEntryParams struct {
@@ -171,7 +364,7 @@ func (q *Queries) DeleteLogEntry(ctx context.Context, arg DeleteLogEntryParams) 
 }
 
 const diceRollEntries = `-- name: DiceRollEntries :many
-SELECT id, campaign_id, kind, encounter_id, audience, recipients, character_id, speaker, body, payload, edited_at, op_id, created_at, created_by, updated_at, updated_by FROM dnd.campaign_log
+SELECT id, campaign_id, kind, encounter_id, audience, recipients, character_id, speaker, body, payload, edited_at, op_id, created_at, created_by, updated_at, updated_by FROM dnd.play_log
 WHERE campaign_id = $1::uuid
   AND kind = 'rolls'
   AND payload ->> 'source' = 'dice'
@@ -191,7 +384,7 @@ type DiceRollEntriesParams struct {
 }
 
 // The dice panel's rolls the viewer may see, newest first.
-func (q *Queries) DiceRollEntries(ctx context.Context, arg DiceRollEntriesParams) ([]DndCampaignLog, error) {
+func (q *Queries) DiceRollEntries(ctx context.Context, arg DiceRollEntriesParams) ([]DndPlayLog, error) {
 	rows, err := q.db.Query(ctx, diceRollEntries,
 		arg.CampaignID,
 		arg.Dm,
@@ -202,9 +395,9 @@ func (q *Queries) DiceRollEntries(ctx context.Context, arg DiceRollEntriesParams
 		return nil, err
 	}
 	defer rows.Close()
-	items := []DndCampaignLog{}
+	items := []DndPlayLog{}
 	for rows.Next() {
-		var i DndCampaignLog
+		var i DndPlayLog
 		if err := rows.Scan(
 			&i.ID,
 			&i.CampaignID,
@@ -234,7 +427,7 @@ func (q *Queries) DiceRollEntries(ctx context.Context, arg DiceRollEntriesParams
 }
 
 const editLogEntry = `-- name: EditLogEntry :one
-UPDATE dnd.campaign_log
+UPDATE dnd.play_log
 SET body = $1::text, edited_at = now(), updated_at = now(), updated_by = $2::uuid
 WHERE id = $3::uuid AND campaign_id = $4::uuid
 RETURNING id, campaign_id, kind, encounter_id, audience, recipients, character_id, speaker, body, payload, edited_at, op_id, created_at, created_by, updated_at, updated_by
@@ -247,14 +440,14 @@ type EditLogEntryParams struct {
 	CampaignID uuid.UUID `json:"campaign_id"`
 }
 
-func (q *Queries) EditLogEntry(ctx context.Context, arg EditLogEntryParams) (DndCampaignLog, error) {
+func (q *Queries) EditLogEntry(ctx context.Context, arg EditLogEntryParams) (DndPlayLog, error) {
 	row := q.db.QueryRow(ctx, editLogEntry,
 		arg.Body,
 		arg.UserID,
 		arg.ID,
 		arg.CampaignID,
 	)
-	var i DndCampaignLog
+	var i DndPlayLog
 	err := row.Scan(
 		&i.ID,
 		&i.CampaignID,
@@ -278,7 +471,7 @@ func (q *Queries) EditLogEntry(ctx context.Context, arg EditLogEntryParams) (Dnd
 
 const encounterSpellsCast = `-- name: EncounterSpellsCast :one
 SELECT count(*)::integer AS spells
-FROM dnd.campaign_log
+FROM dnd.play_log
 WHERE encounter_id = $1::uuid AND kind = 'spells' AND payload ->> 'spell' IS NOT NULL
 `
 
@@ -290,7 +483,7 @@ func (q *Queries) EncounterSpellsCast(ctx context.Context, encounterID uuid.UUID
 }
 
 const logEntry = `-- name: LogEntry :one
-SELECT id, campaign_id, kind, encounter_id, audience, recipients, character_id, speaker, body, payload, edited_at, op_id, created_at, created_by, updated_at, updated_by FROM dnd.campaign_log WHERE id = $1::uuid AND campaign_id = $2::uuid
+SELECT id, campaign_id, kind, encounter_id, audience, recipients, character_id, speaker, body, payload, edited_at, op_id, created_at, created_by, updated_at, updated_by FROM dnd.play_log WHERE id = $1::uuid AND campaign_id = $2::uuid
 `
 
 type LogEntryParams struct {
@@ -298,9 +491,9 @@ type LogEntryParams struct {
 	CampaignID uuid.UUID `json:"campaign_id"`
 }
 
-func (q *Queries) LogEntry(ctx context.Context, arg LogEntryParams) (DndCampaignLog, error) {
+func (q *Queries) LogEntry(ctx context.Context, arg LogEntryParams) (DndPlayLog, error) {
 	row := q.db.QueryRow(ctx, logEntry, arg.ID, arg.CampaignID)
-	var i DndCampaignLog
+	var i DndPlayLog
 	err := row.Scan(
 		&i.ID,
 		&i.CampaignID,
@@ -323,7 +516,7 @@ func (q *Queries) LogEntry(ctx context.Context, arg LogEntryParams) (DndCampaign
 }
 
 const logEntryByOp = `-- name: LogEntryByOp :one
-SELECT id, campaign_id, kind, encounter_id, audience, recipients, character_id, speaker, body, payload, edited_at, op_id, created_at, created_by, updated_at, updated_by FROM dnd.campaign_log WHERE op_id = $1::uuid AND campaign_id = $2::uuid
+SELECT id, campaign_id, kind, encounter_id, audience, recipients, character_id, speaker, body, payload, edited_at, op_id, created_at, created_by, updated_at, updated_by FROM dnd.play_log WHERE op_id = $1::uuid AND campaign_id = $2::uuid
 `
 
 type LogEntryByOpParams struct {
@@ -332,9 +525,9 @@ type LogEntryByOpParams struct {
 }
 
 // A message already written for this operation id (a send retried).
-func (q *Queries) LogEntryByOp(ctx context.Context, arg LogEntryByOpParams) (DndCampaignLog, error) {
+func (q *Queries) LogEntryByOp(ctx context.Context, arg LogEntryByOpParams) (DndPlayLog, error) {
 	row := q.db.QueryRow(ctx, logEntryByOp, arg.OpID, arg.CampaignID)
-	var i DndCampaignLog
+	var i DndPlayLog
 	err := row.Scan(
 		&i.ID,
 		&i.CampaignID,
@@ -357,7 +550,7 @@ func (q *Queries) LogEntryByOp(ctx context.Context, arg LogEntryByOpParams) (Dnd
 }
 
 const logPage = `-- name: LogPage :many
-SELECT id, campaign_id, kind, encounter_id, audience, recipients, character_id, speaker, body, payload, edited_at, op_id, created_at, created_by, updated_at, updated_by FROM dnd.campaign_log
+SELECT id, campaign_id, kind, encounter_id, audience, recipients, character_id, speaker, body, payload, edited_at, op_id, created_at, created_by, updated_at, updated_by FROM dnd.play_log
 WHERE campaign_id = $1::uuid
   AND ($2::uuid IS NULL OR id < $2::uuid)
   AND ($3::uuid IS NULL OR id > $3::uuid)
@@ -384,7 +577,7 @@ type LogPageParams struct {
 
 // The entries the viewer may see, newest first: before an entry (older ones, scrolling up) or after one (what came
 // while a stream was away), of the kinds asked for (none: every kind), and outside fights only when asked.
-func (q *Queries) LogPage(ctx context.Context, arg LogPageParams) ([]DndCampaignLog, error) {
+func (q *Queries) LogPage(ctx context.Context, arg LogPageParams) ([]DndPlayLog, error) {
 	rows, err := q.db.Query(ctx, logPage,
 		arg.CampaignID,
 		arg.Before,
@@ -399,9 +592,9 @@ func (q *Queries) LogPage(ctx context.Context, arg LogPageParams) ([]DndCampaign
 		return nil, err
 	}
 	defer rows.Close()
-	items := []DndCampaignLog{}
+	items := []DndPlayLog{}
 	for rows.Next() {
-		var i DndCampaignLog
+		var i DndPlayLog
 		if err := rows.Scan(
 			&i.ID,
 			&i.CampaignID,
@@ -477,7 +670,7 @@ func (q *Queries) OwnedCampaignCharacter(ctx context.Context, arg OwnedCampaignC
 
 const recentWrites = `-- name: RecentWrites :one
 SELECT count(*)::integer AS writes
-FROM dnd.campaign_log
+FROM dnd.play_log
 WHERE created_by = $1::uuid
   AND created_at > now() - interval '10 seconds'
   AND campaign_id = $2::uuid
@@ -514,8 +707,54 @@ func (q *Queries) RollShare(ctx context.Context, arg RollShareParams) (string, e
 	return roll_share, err
 }
 
+const setCharacterLogDamageEntry = `-- name: SetCharacterLogDamageEntry :one
+UPDATE dnd.play_log
+SET payload = jsonb_set(payload, '{damage_entry_id}', to_jsonb($1::uuid)),
+    updated_at = now(), updated_by = $2::uuid
+WHERE id = $3::uuid AND campaign_id IS NULL AND character_id = $4::uuid
+  AND payload ->> 'damage_entry_id' IS NULL
+RETURNING id, campaign_id, kind, encounter_id, audience, recipients, character_id, speaker, body, payload, edited_at, op_id, created_at, created_by, updated_at, updated_by
+`
+
+type SetCharacterLogDamageEntryParams struct {
+	DamageEntryID uuid.UUID `json:"damage_entry_id"`
+	UserID        uuid.UUID `json:"user_id"`
+	ID            uuid.UUID `json:"id"`
+	CharacterID   uuid.UUID `json:"character_id"`
+}
+
+// An attack roll in a character's own log gets its damage roll, once.
+func (q *Queries) SetCharacterLogDamageEntry(ctx context.Context, arg SetCharacterLogDamageEntryParams) (DndPlayLog, error) {
+	row := q.db.QueryRow(ctx, setCharacterLogDamageEntry,
+		arg.DamageEntryID,
+		arg.UserID,
+		arg.ID,
+		arg.CharacterID,
+	)
+	var i DndPlayLog
+	err := row.Scan(
+		&i.ID,
+		&i.CampaignID,
+		&i.Kind,
+		&i.EncounterID,
+		&i.Audience,
+		&i.Recipients,
+		&i.CharacterID,
+		&i.Speaker,
+		&i.Body,
+		&i.Payload,
+		&i.EditedAt,
+		&i.OpID,
+		&i.CreatedAt,
+		&i.CreatedBy,
+		&i.UpdatedAt,
+		&i.UpdatedBy,
+	)
+	return i, err
+}
+
 const setLogDamageEntry = `-- name: SetLogDamageEntry :one
-UPDATE dnd.campaign_log
+UPDATE dnd.play_log
 SET payload = jsonb_set(payload, '{damage_entry_id}', to_jsonb($1::uuid)),
     updated_at = now(), updated_by = $2::uuid
 WHERE id = $3::uuid AND campaign_id = $4::uuid AND payload ->> 'damage_entry_id' IS NULL
@@ -530,14 +769,14 @@ type SetLogDamageEntryParams struct {
 }
 
 // An attack roll gets its damage roll, once: no row when it has one already (two clicks at once).
-func (q *Queries) SetLogDamageEntry(ctx context.Context, arg SetLogDamageEntryParams) (DndCampaignLog, error) {
+func (q *Queries) SetLogDamageEntry(ctx context.Context, arg SetLogDamageEntryParams) (DndPlayLog, error) {
 	row := q.db.QueryRow(ctx, setLogDamageEntry,
 		arg.DamageEntryID,
 		arg.UserID,
 		arg.ID,
 		arg.CampaignID,
 	)
-	var i DndCampaignLog
+	var i DndPlayLog
 	err := row.Scan(
 		&i.ID,
 		&i.CampaignID,
@@ -618,12 +857,13 @@ func (q *Queries) Speaker(ctx context.Context, arg SpeakerParams) (SpeakerRow, e
 }
 
 const trimLongLogs = `-- name: TrimLongLogs :execrows
-DELETE FROM dnd.campaign_log l
+DELETE FROM dnd.play_log l
 USING (
     SELECT ranked.id
     FROM (
-        SELECT e.id, row_number() OVER (PARTITION BY e.campaign_id ORDER BY e.id DESC) AS place
-        FROM dnd.campaign_log e
+        SELECT e.id, row_number() OVER (PARTITION BY e.campaign_id, CASE WHEN e.campaign_id IS NULL THEN e.character_id END
+                                  ORDER BY e.id DESC) AS place
+        FROM dnd.play_log e
         WHERE e.encounter_id IS NULL
     ) ranked
     WHERE ranked.place > $1::integer
@@ -631,7 +871,7 @@ USING (
 WHERE l.id = old.id
 `
 
-// Each campaign keeps its newest entries outside fights; a fight's go when it ends.
+// Each campaign, and each character's own log, keeps its newest entries outside fights; a fight's go when it ends.
 func (q *Queries) TrimLongLogs(ctx context.Context, keepEntries int32) (int64, error) {
 	result, err := q.db.Exec(ctx, trimLongLogs, keepEntries)
 	if err != nil {
@@ -641,7 +881,7 @@ func (q *Queries) TrimLongLogs(ctx context.Context, keepEntries int32) (int64, e
 }
 
 const trimOldLog = `-- name: TrimOldLog :execrows
-DELETE FROM dnd.campaign_log WHERE created_at < now() - make_interval(days => $1::integer)
+DELETE FROM dnd.play_log WHERE created_at < now() - make_interval(days => $1::integer)
 `
 
 func (q *Queries) TrimOldLog(ctx context.Context, keepDays int32) (int64, error) {
@@ -653,7 +893,7 @@ func (q *Queries) TrimOldLog(ctx context.Context, keepDays int32) (int64, error)
 }
 
 const trimPrivateLog = `-- name: TrimPrivateLog :execrows
-DELETE FROM dnd.campaign_log
+DELETE FROM dnd.play_log
 WHERE audience IN ('self', 'self_dms', 'users')
   AND created_at < now() - make_interval(days => $1::integer)
 `

@@ -188,8 +188,9 @@ func (v *Viewer) sightOf(characterID, controllerID *uuid.UUID) sight {
 	return sight{full: full, sheet: full, dm: v.DM(), locked: !full && v.Table.MarkerHealth == MarkerHealthHidden}
 }
 
-func loadPlayState(ctx context.Context, q *db.Queries, campaignID, characterID uuid.UUID) (PlayState, error) {
-	row, err := q.CharacterState(ctx, db.CharacterStateParams{CampaignID: campaignID, CharacterID: characterID})
+// loadPlayState is the character's play state, the same in or out of a campaign.
+func loadPlayState(ctx context.Context, q *db.Queries, characterID uuid.UUID) (PlayState, error) {
+	row, err := q.CharacterState(ctx, characterID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return emptyPlay(), nil
 	}
@@ -202,8 +203,8 @@ func loadPlayState(ctx context.Context, q *db.Queries, campaignID, characterID u
 		PactSlotsUsed: row.PactSlotsUsed, UsesUsed: parseUses(row.UsesUsed)}, nil
 }
 
-func saveCharacterPlay(ctx context.Context, q *db.Queries, campaignID, characterID, by uuid.UUID, p PlayState) error {
-	return q.SaveCharacterState(ctx, db.SaveCharacterStateParams{CampaignID: campaignID, CharacterID: characterID,
+func saveCharacterPlay(ctx context.Context, q *db.Queries, characterID, by uuid.UUID, p PlayState) error {
+	return q.SaveCharacterState(ctx, db.SaveCharacterStateParams{CharacterID: characterID,
 		HpCurrent: p.Current, HpMax: p.Max, HpTemp: p.Temp, ArmorClass: p.ArmorClass, Effects: effectsJSON(p.Effects),
 		Exhaustion: p.Exhaustion, DeathSuccesses: p.DeathSuccesses, DeathFailures: p.DeathFailures,
 		ConcentratingOn: p.ConcentratingOn, SlotsUsed: slotsOrNone(p.SlotsUsed), PactSlotsUsed: p.PactSlotsUsed,

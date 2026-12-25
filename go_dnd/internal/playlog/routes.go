@@ -1,4 +1,4 @@
-package campaignlog
+package playlog
 
 import (
 	"context"
@@ -19,7 +19,7 @@ import (
 	"github.com/humoroushorse/go_dnd/internal/dice"
 	"github.com/humoroushorse/go_dnd/internal/httpx"
 	"github.com/humoroushorse/go_dnd/internal/identity"
-	db "github.com/humoroushorse/go_dnd/internal/repository/campaignlog"
+	db "github.com/humoroushorse/go_dnd/internal/repository/playlog"
 	"github.com/humoroushorse/go_dnd/internal/sheetroll"
 )
 
@@ -38,6 +38,8 @@ type LogRoutes struct {
 	rolls BuildFunc
 	// removes the effects a roll used up, as the table does (SetEffectSpender)
 	spender EffectSpender
+	// the sheet's initiative into the fight waiting for it (SetInitiativeRoller)
+	initiative InitiativeRoller
 }
 
 // EffectSpender removes effects a sheet roll used up from the character (a Bardic Inspiration die) in the roll's
@@ -45,6 +47,8 @@ type LogRoutes struct {
 type EffectSpender interface {
 	SpendEffects(ctx context.Context, tx pgx.Tx, who access.Campaign, characterID uuid.UUID, ids []uuid.UUID,
 		by uuid.UUID) (func(context.Context), error)
+	// a character with no campaign's: its own state, nothing to send
+	SpendOwnEffects(ctx context.Context, tx pgx.Tx, characterID uuid.UUID, ids []uuid.UUID, by uuid.UUID) error
 }
 
 // SetEffectSpender hands the log the table's effect removal. Call it at startup.
@@ -374,76 +378,18 @@ func (h *LogRoutes) ClearCampaignLog(w http.ResponseWriter, r *http.Request, id 
 // RollCampaignLog is POST /campaigns/{entity_id}/log/rolls: a roll from a character's sheet, built on the server
 // (the sheet page's; the table sends roll.sheet). With parent_entry_id, an attack's damage from its card.
 func (h *LogRoutes) RollCampaignLog(w http.ResponseWriter, r *http.Request, id api.EntityId, params api.RollCampaignLogParams) {
-	ctx := r.Context()
-	var body struct {
-		Kind          string     `json:"kind"`
-		CharacterID   *uuid.UUID `json:"character_id"`
-		Attack        string     `json:"attack"`
-		Ability       string     `json:"ability"`
-		Skill         string     `json:"skill"`
-		Grip          string     `json:"grip"`
-		DamageType    string     `json:"damage_type"`
-		Mode          string     `json:"mode"`
-		ParentEntryID *uuid.UUID `json:"parent_entry_id"`
-		Use           []string   `json:"use"`
-		Skip          []string   `json:"skip"`
-	}
-	if err := decodeBody(r, &body); err != nil {
-		httpx.WriteError(w, r, err)
-		return
-	}
-	if body.Mode == "" {
-		body.Mode = dice.Normal
-	}
-	if !slices.Contains([]string{dice.Normal, dice.Advantage, dice.Disadvantage}, body.Mode) {
-		httpx.WriteError(w, r, httpx.Unprocessable("mode: one of normal, advantage, disadvantage"))
-		return
+	var body sheetRollBody
+	err := decodeBody(r, &body)
+	if err == nil {
+		err = checkMode(&body.Mode)
 	}
 	var out Entry
-	var updated *Entry
-	var written bool
-	var sendSpent func(context.Context)
-	err := h.write(ctx, id, access.UseLog, func(tx pgx.Tx, q *db.Queries, who access.Campaign, userID uuid.UUID) error {
-		if params.OpId != nil {
-			row, err := q.LogEntryByOp(ctx, db.LogEntryByOpParams{OpID: *params.OpId, CampaignID: id})
-			if err == nil { // sent again: answer with what the first send wrote
-				out = entryView(row)
-				return nil
-			}
-			if !errors.Is(err, pgx.ErrNoRows) {
-				return err
-			}
-		}
-		result, err := RollFromSheet(ctx, tx, h.rolls, rollDie, SheetRoll{CampaignID: id, UserID: userID,
-			DM: who.Role == access.DM, CharacterID: body.CharacterID, Mode: body.Mode,
-			Request: sheetroll.Request{Kind: body.Kind, Attack: body.Attack, Ability: body.Ability,
-				Skill: body.Skill, Grip: body.Grip, DamageType: body.DamageType, Use: body.Use, Skip: body.Skip},
-			ParentEntryID: body.ParentEntryID, OpID: params.OpId})
-		if err != nil {
-			return err
-		}
-		out, updated, written = result.Entry, result.Updated, true
-		if len(result.Spent) == 0 {
-			return nil
-		}
-		if h.spender == nil {
-			return errors.New("campaignlog: no effect spender (SetEffectSpender wasn't called)")
-		}
-		sendSpent, err = h.spender.SpendEffects(ctx, tx, who, result.CharacterID, result.Spent, userID)
-		return err
-	})
+	if err == nil {
+		out, err = h.rollInCampaign(r.Context(), id, body, params.OpId, false)
+	}
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
-	}
-	if written {
-		h.publisher.Added(ctx, out)
-		if updated != nil {
-			h.publisher.Updated(ctx, *updated)
-		}
-	}
-	if sendSpent != nil {
-		sendSpent(ctx)
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }

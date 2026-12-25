@@ -3,22 +3,36 @@
 -- copies the rows into them. What's the table's own stays here: where a cast's area goes and its clock in a fight
 -- (active_spell_table). dnd_vtt holds only the table's state.
 
+-- A database built later has the state as dnd.character_state already (Alembic c7d2f9a4b1e8, mirror 000018), keyed
+-- by the character; the copy goes to whichever there is.
 DO $$
 BEGIN
-    IF to_regclass('dnd.campaign_character_state') IS NULL OR to_regclass('dnd.active_spell') IS NULL
+    IF (to_regclass('dnd.campaign_character_state') IS NULL AND to_regclass('dnd.character_state') IS NULL)
+        OR to_regclass('dnd.active_spell') IS NULL
         OR NOT EXISTS (SELECT 1 FROM information_schema.columns
                        WHERE table_schema = 'dnd' AND table_name = 'character_item' AND column_name = 'charges_used') THEN
         RAISE EXCEPTION 'run py_dnd''s Alembic revision d858510cb834 first (make alembic-upgrade)';
     END IF;
+    IF to_regclass('dnd.campaign_character_state') IS NOT NULL THEN
+        INSERT INTO dnd.campaign_character_state (campaign_id, character_id, hp_current, hp_max, hp_temp, armor_class,
+                                                  effects, exhaustion, death_successes, death_failures,
+                                                  concentrating_on, slots_used, pact_slots_used, uses_used, created_at,
+                                                  created_by, updated_at, updated_by)
+        SELECT campaign_id, character_id, hp_current, hp_max, hp_temp, armor_class, effects, exhaustion,
+               death_successes, death_failures, concentrating_on, slots_used, pact_slots_used, uses_used, created_at,
+               created_by, updated_at, updated_by
+        FROM dnd_vtt.character_state;
+    ELSE
+        EXECUTE 'INSERT INTO dnd.character_state (character_id, hp_current, hp_max, hp_temp, armor_class, effects,
+                                                 exhaustion, death_successes, death_failures, concentrating_on,
+                                                 slots_used, pact_slots_used, uses_used, created_at, created_by,
+                                                 updated_at, updated_by)
+                 SELECT character_id, hp_current, hp_max, hp_temp, armor_class, effects, exhaustion, death_successes,
+                        death_failures, concentrating_on, slots_used, pact_slots_used, uses_used, created_at,
+                        created_by, updated_at, updated_by
+                 FROM dnd_vtt.character_state';
+    END IF;
 END $$;
-
-INSERT INTO dnd.campaign_character_state (campaign_id, character_id, hp_current, hp_max, hp_temp, armor_class, effects,
-                                          exhaustion, death_successes, death_failures, concentrating_on, slots_used,
-                                          pact_slots_used, uses_used, created_at, created_by, updated_at, updated_by)
-SELECT campaign_id, character_id, hp_current, hp_max, hp_temp, armor_class, effects, exhaustion, death_successes,
-       death_failures, concentrating_on, slots_used, pact_slots_used, uses_used, created_at, created_by, updated_at,
-       updated_by
-FROM dnd_vtt.character_state;
 
 INSERT INTO dnd.active_spell (id, campaign_id, character_id, spell_id, spell_name, level, slot, concentration, duration,
                               rounds_left, created_at, created_by, updated_at, updated_by)

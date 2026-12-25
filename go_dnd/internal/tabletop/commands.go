@@ -14,8 +14,8 @@ import (
 
 	api "github.com/humoroushorse/go_dnd/api/generated"
 	"github.com/humoroushorse/go_dnd/internal/access"
-	"github.com/humoroushorse/go_dnd/internal/campaignlog"
 	"github.com/humoroushorse/go_dnd/internal/httpx"
+	"github.com/humoroushorse/go_dnd/internal/playlog"
 	db "github.com/humoroushorse/go_dnd/internal/repository/tabletop"
 )
 
@@ -290,7 +290,7 @@ type command struct {
 	table     TableSettings
 	stats     StatsFunc
 	// a character's rolls from its sheet (roll.sheet)
-	rolls campaignlog.BuildFunc
+	rolls playlog.BuildFunc
 	// a character's spells and the rest of its lists, for its limited uses (use.set, rest)
 	spells SpellsFunc
 	// the table's state, locked: going through a link moves players, and makes a command for the far scene
@@ -316,6 +316,8 @@ type command struct {
 	requestID *uuid.UUID
 	// what using an item did (action.take, spell.cast from one, item.recharge), for the answer
 	itemResult *ItemUseResult
+	// the Op-Id of a request from outside the table that writes one log entry (the sheet's initiative)
+	logOpID *uuid.UUID
 }
 
 // newCommand: f is empty for a command the API makes itself (a reset ending a fight).

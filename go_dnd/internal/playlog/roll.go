@@ -1,17 +1,18 @@
-package campaignlog
+package playlog
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand/v2"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"math/rand/v2"
 
 	"github.com/humoroushorse/go_dnd/internal/dice"
 	"github.com/humoroushorse/go_dnd/internal/httpx"
-	db "github.com/humoroushorse/go_dnd/internal/repository/campaignlog"
+	db "github.com/humoroushorse/go_dnd/internal/repository/playlog"
 	"github.com/humoroushorse/go_dnd/internal/sheetroll"
 )
 
@@ -144,7 +145,7 @@ func rollFromSheet(ctx context.Context, tx db.DBTX, build BuildFunc, die func(in
 		return Entry{}, nil, none, nil, err
 	}
 	if build == nil {
-		return Entry{}, nil, none, nil, errors.New("campaignlog: no sheet roll builder (SetSheetRolls wasn't called)")
+		return Entry{}, nil, none, nil, errors.New("playlog: no sheet roll builder (SetSheetRolls wasn't called)")
 	}
 	request.Mode, request.DM = in.Mode, in.DM
 	built, err := build(ctx, in.CampaignID, *characterID, request)
@@ -280,7 +281,7 @@ func PreviewSheetRoll(ctx context.Context, tx db.DBTX, build BuildFunc, in Sheet
 		return RollPreview{}, err
 	}
 	if build == nil {
-		return RollPreview{}, errors.New("campaignlog: no sheet roll builder (SetSheetRolls wasn't called)")
+		return RollPreview{}, errors.New("playlog: no sheet roll builder (SetSheetRolls wasn't called)")
 	}
 	request := in.Request
 	request.Mode, request.DM = in.Mode, in.DM
