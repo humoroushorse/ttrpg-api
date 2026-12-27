@@ -28,7 +28,7 @@ const (
 
 var itemCommandFields = map[string][]string{
 	ItemUndo:         {"undo_id"},
-	ItemRechargeRoll: {"character_id", "character_item_id", "rolled"},
+	ItemRechargeRoll: {"character_id", "character_item_id", "entered"},
 }
 
 // ItemUseResult is what the command did to an item, for its answer (VttItemUse).

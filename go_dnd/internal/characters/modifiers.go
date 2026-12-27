@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -16,14 +15,10 @@ import (
 	"github.com/humoroushorse/go_dnd/internal/access"
 	"github.com/humoroushorse/go_dnd/internal/httpx"
 	db "github.com/humoroushorse/go_dnd/internal/repository/characters"
+	"github.com/humoroushorse/go_dnd/internal/sheet"
 )
 
 // A character's modifiers: boons and banes a DM or player adds by hand.
-
-var (
-	modifierOps = []string{"add", "set", "base", "min", "max", "adv", "disadv", "resist", "immune", "vuln", "condition_immune", "grant"}
-	targetShape = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$`)
-)
 
 type modifierValues struct {
 	label     string
@@ -54,17 +49,22 @@ func readModifier(f fields, cur modifierValues, full bool) (modifierValues, erro
 	if cur.note, err = optionalText(f, "note", cur.note); err != nil {
 		return cur, err
 	}
+	_, targetSent := f["target"]
+	_, opSent := f["op"]
 	if _, err := f.decode("target", &cur.target, false); err != nil {
 		return cur, err
-	}
-	if !targetShape.MatchString(cur.target) {
-		return cur, httpx.Unprocessable("target must be a dotted path like ac, ability.str, skill.stealth")
 	}
 	if _, err := f.decode("op", &cur.op, false); err != nil {
 		return cur, err
 	}
-	if !slices.Contains(modifierOps, cur.op) {
-		return cur, httpx.Unprocessable("op must be one of %s", strings.Join(modifierOps, ", "))
+	if targetSent || opSent { // a row from before these checks may still be switched off or relabelled
+		ops := sheet.ModifierOps(cur.target)
+		if ops == nil {
+			return cur, httpx.Unprocessable("target %q isn't one the sheet applies (ac, ability:str, saving_throw:dex, ability_check:stealth, speed:walk, hp:max, ...)", cur.target)
+		}
+		if !slices.Contains(ops, cur.op) {
+			return cur, httpx.Unprocessable("op %q does nothing to %s: use one of %s", cur.op, cur.target, strings.Join(ops, ", "))
+		}
 	}
 	if raw, ok := f["value"]; ok {
 		if isNull(raw) || !json.Valid(raw) {

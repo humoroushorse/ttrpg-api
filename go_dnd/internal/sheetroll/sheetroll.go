@@ -24,6 +24,8 @@ const (
 	KindSkill  = "skill"
 	// a Dexterity check: conditions and exhaustion count
 	KindInitiative = "initiative"
+	// a death save: a d20 and what adds to every save; rolled by the table's save.roll, which applies it
+	KindDeath = "death"
 )
 
 // How a versatile weapon is held for its damage.
@@ -67,6 +69,8 @@ type Built struct {
 	Spent   []uuid.UUID
 	// offered bonuses that apply to this roll and weren't used, for a preview
 	Optional []Bonus
+	// a save that fails without a roll, and why (Paralyzed): nothing is rolled
+	AutoFail string
 }
 
 // DamageOffer is the damage a to-hit card offers.
@@ -81,14 +85,13 @@ type DamageOffer struct {
 var abilityNames = map[string]string{"str": "Strength", "dex": "Dexterity", "con": "Constitution",
 	"int": "Intelligence", "wis": "Wisdom", "cha": "Charisma"}
 
-// Build makes the roll r asks for from the character's sheet and what's on it as it rolls (its situation).
-func Build(s sheet.Sheet, r Request, sit Situation) (Built, error) {
+// Build makes the roll r asks for from the character's sheet, with the situation's rows the sheet lists on the stat.
+func Build(s sheet.Sheet, r Request) (Built, error) {
 	b, st, err := base(s, r)
 	if err != nil {
 		return Built{}, err
 	}
-	to := targets(s, r)
-	extra, err := sit.bonuses(to, r)
+	extra, err := bonuses(st.Bonuses, r)
 	if err != nil {
 		return Built{}, err
 	}
@@ -96,12 +99,12 @@ func Build(s sheet.Sheet, r Request, sit Situation) (Built, error) {
 	b.Skipped, b.Spent, b.Optional = extra.skipped, extra.spent, extra.optional
 	b.Mode = dice.Normal
 	if r.Kind != KindDamage {
-		b.Mode, b.ModeReasons = sit.mode(st, to, r, extra.used, &b.Skipped)
+		b.Mode, b.ModeReasons, b.AutoFail = mode(st, r, extra.used, &b.Skipped)
 	}
 	return b, nil
 }
 
-// base is the roll from the sheet alone, and the stat whose advantage sources count.
+// base is the roll from the sheet alone, and the stat whose rows and advantage sources count.
 func base(s sheet.Sheet, r Request) (Built, sheet.Stat, error) {
 	none := sheet.Stat{}
 	switch r.Kind {
@@ -114,7 +117,7 @@ func base(s sheet.Sheet, r Request) (Built, sheet.Stat, error) {
 			return attackRoll(attack), attack.Bonus, nil
 		}
 		b, err := damageRoll(attack, r.Grip, r.DamageType, r.Critical)
-		return b, none, err
+		return b, sheet.Stat{Bonuses: attack.DamageRoll.Bonuses}, err
 	case KindSave:
 		save, ok := s.SavingThrows[r.Ability]
 		if !ok {
@@ -126,9 +129,7 @@ func base(s sheet.Sheet, r Request) (Built, sheet.Stat, error) {
 		if !ok {
 			return Built{}, none, httpx.Unprocessable("ability: one of str, dex, con, int, wis, cha")
 		}
-		check := sheet.Stat{Value: ability.Modifier, Contributions: []sheet.Contribution{
-			{Source: abilityNames[r.Ability] + " modifier", Op: "base", Value: ability.Modifier}}}
-		return d20Roll(abilityNames[r.Ability]+" check", check), none, nil
+		return d20Roll(abilityNames[r.Ability]+" check", ability.Check), ability.Check, nil
 	case KindSkill:
 		skill, ok := s.Skills[r.Skill]
 		if !ok {
@@ -137,6 +138,8 @@ func base(s sheet.Sheet, r Request) (Built, sheet.Stat, error) {
 		return d20Roll(skillName(r.Skill)+" check", skill.Stat), skill.Stat, nil
 	case KindInitiative:
 		return d20Roll("Initiative", s.Initiative), s.Initiative, nil
+	case KindDeath:
+		return d20Roll("Death save", s.DeathSave), s.DeathSave, nil
 	}
 	return Built{}, none, httpx.Unprocessable("kind: one of attack, damage, save, check, skill, initiative")
 }

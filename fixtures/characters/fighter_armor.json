@@ -142,7 +142,7 @@
       },
       {
         "label": "Gauntlets of Ogre Power",
-        "target": "ability.str",
+        "target": "ability:str",
         "op": "min",
         "value": 19,
         "from_level": null,
@@ -151,7 +151,7 @@
       },
       {
         "label": "Curse of Weakness",
-        "target": "ability.str",
+        "target": "ability:str",
         "op": "add",
         "value": -2,
         "from_level": null,

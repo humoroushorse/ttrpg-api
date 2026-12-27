@@ -1145,28 +1145,6 @@ paths:
               schema: {$ref: '#/components/schemas/IncomingTransferList'}
         '401': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
-  /api/v1/campaigns/{entity_id}/characters/{character_id}/roll-situation:
-    parameters:
-    - $ref: '#/components/parameters/EntityId'
-    - $ref: '#/components/parameters/CharacterId'
-    get:
-      tags: [Campaigns]
-      operationId: getRollSituation
-      summary: What changes the character's sheet rolls right now (whoever may see its sheet)
-      description: >-
-        Its effects' bonuses (Bless 1d4 on attacks and saves; a Bardic Inspiration die, offered) and its Always on
-        switches' (Guidance), its conditions' advantage and disadvantage, and its exhaustion, as the roll builds them,
-        with its Always on switches. Each has the key a roll's use and skip name, whether it hurts, and whether the
-        caller may skip it. An effect only the DMs see is in a DM's only.
-      responses:
-        '200':
-          description: The situation
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/RollSituation'}
-        '401': {$ref: '#/components/responses/Error'}
-        '403': {$ref: '#/components/responses/Error'}
-        '404': {$ref: '#/components/responses/Error'}
   /api/v1/characters/{entity_id}/roll-situation:
     parameters:
     - $ref: '#/components/parameters/EntityId'
@@ -1175,8 +1153,10 @@ paths:
       operationId: getCharacterRollSituation
       summary: What changes the character's sheet rolls right now, in a campaign or not (whoever may see its sheet)
       description: >-
-        As GET /campaigns/{id}/characters/{character_id}/roll-situation, for the character's campaign; with no
-        campaign, its own effects, conditions, exhaustion and Always on switches.
+        Its effects' bonuses (Bless 1d4 on attacks and saves; a Bardic Inspiration die, offered) and its Always on
+        switches' (Guidance), its conditions' advantage and disadvantage, and its exhaustion, as the roll builds them,
+        with its Always on switches: in its campaign, or with none its own. Each has the key a roll's use and skip
+        name, whether it hurts, and whether the caller may skip it. An effect only the DMs see is in a DM's only.
       responses:
         '200':
           description: The situation
@@ -1276,42 +1256,15 @@ components:
   schemas:
     RollSituation:
       type: object
-      required: [bonuses, modes, exhaustion, edition, exhaustion_skippable, always_on]
+      description: Every row on the character, as the sheet lists them on its stats (exhaustion's included).
+      required: [bonuses, modes, always_on]
       properties:
         bonuses:
           type: array
-          items:
-            type: object
-            required: [key, label, 'on', apply, harmful, skippable]
-            properties:
-              key: {type: string, description: "effect:<effect id>"}
-              label: {type: string}
-              die: {type: string, description: "1d4; -1d4 takes away"}
-              amount: {type: integer}
-              'on': {type: array, items: {type: string}, description: "attack, damage, saving_throw[:ability], ability_check[:ability or skill]"}
-              apply: {type: string, enum: [always, offered]}
-              once: {type: boolean, description: The effect ends after the roll that uses it.}
-              effect_id: {type: string, format: uuid}
-              kept: {type: boolean, description: "From an Always on switch (key always:<spell id>), not an effect."}
-              harmful: {type: boolean}
-              skippable: {type: boolean, description: The caller may leave it off a roll.}
+          items: {$ref: '#/components/schemas/SituationBonus'}
         modes:
           type: array
-          items:
-            type: object
-            required: [key, label, mode, 'on', harmful, skippable]
-            properties:
-              key: {type: string, description: "condition:<code>"}
-              label: {type: string}
-              mode: {type: string, enum: [advantage, disadvantage]}
-              'on': {type: array, items: {type: string}}
-              offered: {type: boolean}
-              situational: {type: boolean, description: "It depends on what the sheet can't see (Frightened); anyone may skip it."}
-              harmful: {type: boolean}
-              skippable: {type: boolean}
-        exhaustion: {type: integer, minimum: 0, maximum: 6}
-        edition: {type: integer, enum: [2014, 2024]}
-        exhaustion_skippable: {type: boolean, description: Only a DM may leave exhaustion off a roll.}
+          items: {$ref: '#/components/schemas/SituationMode'}
         always_on:
           type: array
           description: The character's Always on switches, its cantrips that change rolls or attacks (Guidance, True
@@ -1323,6 +1276,36 @@ components:
               spell_id: {type: string, format: uuid}
               name: {type: string}
               'on': {type: boolean}
+    SituationBonus:
+      type: object
+      description: A die or amount a roll adds or takes away (Bless, Bane, a Bardic Inspiration die, exhaustion's -2 a
+        level); not in the stat's value.
+      required: [key, label, 'on', apply, harmful, skippable]
+      properties:
+        key: {type: string, description: "effect:<effect id>, always:<spell id>, feature:<slug>, exhaustion"}
+        label: {type: string}
+        die: {type: string, description: "1d4; -1d4 takes away"}
+        amount: {type: integer}
+        'on': {type: array, items: {type: string}, description: "attack, damage, saving_throw[:ability], ability_check[:ability or skill]"}
+        apply: {type: string, enum: [always, offered]}
+        once: {type: boolean, description: The effect ends after the roll that uses it.}
+        effect_id: {type: string, format: uuid}
+        always_on: {type: boolean, description: "From an Always on switch (key always:<spell id>), not an effect."}
+        harmful: {type: boolean}
+        skippable: {type: boolean, description: The viewer may leave it off a roll (a player can't skip what hurts).}
+    SituationMode:
+      type: object
+      description: Something that gives a d20 advantage or disadvantage, or fails a save without a roll (Paralyzed).
+      required: [key, label, mode, 'on', harmful, skippable]
+      properties:
+        key: {type: string, description: "condition:<code>, condition:<code>:fail, exhaustion"}
+        label: {type: string, description: "Poisoned; Incapacitated (from Paralyzed) for one a condition implies"}
+        mode: {type: string, enum: [advantage, disadvantage, fail]}
+        'on': {type: array, items: {type: string}}
+        offered: {type: boolean}
+        situational: {type: boolean, description: "It depends on what the sheet can't see (Frightened); anyone may skip it."}
+        harmful: {type: boolean}
+        skippable: {type: boolean}
     CharacterCreate:
       type: object
       required:
@@ -1371,6 +1354,8 @@ components:
           additionalProperties: true
         rules:
           $ref: '#/components/schemas/CampaignRules'
+        play:
+          $ref: '#/components/schemas/CharacterPlay'
         class_id:
           type: string
           format: uuid
@@ -1421,6 +1406,17 @@ components:
         hp_rolls:
           type: array
           items: {}
+    CharacterPlay:
+      type: object
+      additionalProperties: false
+      description: >-
+        The character's own play settings, used when it has no campaign (in one, the campaign's settings.play decide).
+        A write changes only what it sets.
+      properties:
+        dice:
+          type: string
+          enum: [app, players]
+          description: 'Who rolls its sheet''s dice: app (the server), players (its player rolls real dice and enters the results).'
     Character:
       type: object
       properties:
@@ -1471,6 +1467,8 @@ components:
         details:
           type: object
           additionalProperties: true
+        play:
+          $ref: '#/components/schemas/CharacterPlay'
         version:
           type: integer
         created_at:
@@ -1644,7 +1642,7 @@ components:
           nullable: true
         target:
           type: string
-          description: ac, ability.str, skill.stealth, save.dex, speed.walk, hp.max, initiative, ...
+          description: "ac, initiative, ability:str, saving_throw:dex, ability_check:stealth, attack:melee, speed:walk, hp:max, defense, ..."
         op:
           type: string
           enum:
@@ -1652,14 +1650,11 @@ components:
           - set
           - base
           - min
-          - max
           - adv
           - disadv
           - resist
           - immune
           - vuln
-          - condition_immune
-          - grant
         value:
           description: '2, -1, {"dice": "1d4"}'
         from_level:
@@ -1687,7 +1682,7 @@ components:
           nullable: true
         target:
           type: string
-          description: ac, ability.str, skill.stealth, save.dex, speed.walk, hp.max, initiative, ...
+          description: "ac, initiative, ability:str, saving_throw:dex, ability_check:stealth, attack:melee, speed:walk, hp:max, defense, ..."
         op:
           type: string
           enum:
@@ -1695,14 +1690,11 @@ components:
           - set
           - base
           - min
-          - max
           - adv
           - disadv
           - resist
           - immune
           - vuln
-          - condition_immune
-          - grant
         value:
           description: '2, -1, {"dice": "1d4"}'
         from_level:
@@ -1983,6 +1975,13 @@ components:
           type: array
           items:
             type: string
+        bonuses:
+          type: array
+          description: The situation's rows on this roll, added when it's rolled (Bless's 1d4).
+          items: {$ref: '#/components/schemas/SituationBonus'}
+        modes:
+          type: array
+          items: {$ref: '#/components/schemas/SituationMode'}
     SheetSave:
       allOf:
       - $ref: '#/components/schemas/SheetStat'
@@ -2107,10 +2106,14 @@ components:
                 $ref: '#/components/schemas/SheetStat'
               modifier:
                 type: integer
+              check:
+                $ref: '#/components/schemas/SheetStat'
         saving_throws:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/SheetSave'
+        death_save:
+          $ref: '#/components/schemas/SheetStat'
         skills:
           type: object
           additionalProperties:
@@ -2230,6 +2233,11 @@ components:
               note:
                 type: string
                 description: What the variant means for the turn ("True Strike is your action, one attack, not Extra Attack").
+              damage_roll:
+                type: object
+                additionalProperties: true
+                description: The damage as dice (dice, flat, bonus, ability, type, versatile, types, extra), and bonuses,
+                  the situation's damage rows.
         spellcasting:
           type: object
           nullable: true
@@ -2318,6 +2326,30 @@ components:
                 type: string
               message:
                 type: string
+        resources:
+          type: array
+          description: Class resources from the features' uses atoms (Rage, Bardic Inspiration).
+          items:
+            type: object
+            required: [code, name, feature, max, short_rest]
+            properties:
+              code: {type: string, description: "rages, bardic_inspiration: the table's use key is resource:<code>"}
+              name: {type: string}
+              feature: {type: string}
+              max: {type: integer}
+              short_rest: {type: string, enum: [one, all, none]}
+              pool: {type: boolean}
+        granted_actions:
+          type: array
+          description: What the features let the character do (Cunning Action's Dash, Disengage and Hide as bonus actions).
+          items:
+            type: object
+            required: [source, action]
+            properties:
+              source: {type: string}
+              action: {type: string, description: "bonus, reaction, action, special"}
+              actions: {type: array, items: {type: string}}
+              text: {type: string}
         not_computed:
           type: array
           items:

@@ -95,7 +95,8 @@ func characterCommand(typ string, f fields) bool {
 		return false
 	}
 	switch typ {
-	case HealthUpdate, HealthUndo, EffectAdd, EffectRemove, ConcentrationDrop, SlotsUpdate, UseSet, SpellCast:
+	case HealthUpdate, HealthUndo, HealthRevive, EffectAdd, EffectRemove, ConcentrationDrop, SlotsUpdate, UseSet,
+		SpellCast, SaveRoll:
 		return f.has("character_id")
 	case SpellCancel, SpellEnd:
 		return f.has("active_spell_id")

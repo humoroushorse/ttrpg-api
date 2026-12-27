@@ -32,11 +32,12 @@ func (h *CharacterRoutes) ReadCharacterSheet(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	q := db.New(h.replica)
-	if _, err := requireCharacter(ctx, q, id, userID, access.ViewSheet); err != nil {
+	who, err := requireCharacter(ctx, q, id, userID, access.ViewSheet)
+	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
-	snap, err := LoadSnapshot(ctx, q, id)
+	snap, err := h.playSnapshot(ctx, q, id, who.CampaignID != nil && who.Campaign.Role == access.DM)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -54,15 +55,17 @@ func (h *CharacterRoutes) ReadCharacterSheet(w http.ResponseWriter, r *http.Requ
 // TableStats is a character's sheet numbers for the tabletop (its card, HP bar and AC shield), at its current level.
 // The table has checked who may see them.
 func (h *CharacterRoutes) TableStats(ctx context.Context, id uuid.UUID) (tabletop.CharacterStats, error) {
-	snap, err := LoadSnapshot(ctx, db.New(h.replica), id)
+	// every effect counts toward its numbers (a Grappled only DMs see still stops it)
+	snap, err := h.playSnapshot(ctx, db.New(h.master), id, true)
 	if err != nil {
 		return tabletop.CharacterStats{}, err
 	}
 	sh := sheet.Compute(snap)
 	out := tabletop.CharacterStats{ArmorClass: sh.ArmorClass.Value, MaxHP: sh.HitPoints.Max.Value,
-		Speed: sh.Speed["walk"].Value, PassivePerception: sh.Passive["perception"].Value,
-		Initiative: sh.Initiative.Value, Size: sh.Size, Modifiers: map[string]int{},
-		ProficiencyBonus: sh.ProficiencyBonus.Value}
+		Speed: sh.Speed["walk"].Value, HasSpeed: len(sh.Speed["walk"].Contributions) > 0,
+		PassivePerception: sh.Passive["perception"].Value,
+		Initiative:        sh.Initiative.Value, Size: sh.Size, Modifiers: map[string]int{},
+		ProficiencyBonus: sh.ProficiencyBonus.Value, Edition: snap.Edition}
 	for code, ability := range sh.Abilities {
 		out.Modifiers[code] = ability.Modifier
 	}
@@ -84,7 +87,7 @@ func LoadSnapshot(ctx context.Context, q *db.Queries, id uuid.UUID) (sheet.Snaps
 	}
 	c := st.row
 	snap := sheet.Snapshot{Level: int(c.CurrentLevel), AbilityMethod: c.AbilityMethod, BaseScores: map[string]int{},
-		SpellbookRule: st.rules.OptionalRules.Spellbook}
+		SpellbookRule: st.rules.OptionalRules.Spellbook, Edition: st.rules.Edition}
 	_ = json.Unmarshal(c.BaseScores, &snap.BaseScores)
 
 	levels, err := q.ListLevels(ctx, id)
@@ -127,6 +130,9 @@ func LoadSnapshot(ctx context.Context, q *db.Queries, id uuid.UUID) (sheet.Snaps
 	for _, row := range choices {
 		ch := row.DndCharacterChoice
 		sc := sheet.Choice{ID: ch.ID.String(), Level: int(ch.Level), Kind: ch.Kind, Slot: ch.Slot, RefName: row.RefName, Value: ch.Value}
+		if ch.SpellID != nil {
+			sc.SpellID = ch.SpellID.String()
+		}
 		if ch.GrantedByID != nil {
 			sc.GrantedBy = ch.GrantedByID.String()
 		}
@@ -267,7 +273,7 @@ func LoadSnapshot(ctx context.Context, q *db.Queries, id uuid.UUID) (sheet.Snaps
 		return sheet.Snapshot{}, err
 	}
 	for _, r := range alwaysOn {
-		spell := sheet.AlwaysOnSpell{Name: r.Name}
+		spell := sheet.AlwaysOnSpell{SpellID: r.SpellID, Slug: strings.TrimPrefix(r.Slug, "spell:"), Name: r.Name}
 		if err := json.Unmarshal(r.Effects, &spell.Effects); err != nil {
 			return sheet.Snapshot{}, err
 		}

@@ -9,28 +9,22 @@ import (
 
 // What's wrong with a build, or worth a look: modifiers nothing applies, duplicates, choices left open.
 
-var appliedTargets = []string{"ac", "initiative", "hp.max", "hp.per_level", "save.all", "spell.dc", "spell.attack",
-	"attack.melee", "attack.ranged"}
-
-// unappliedModifiers warns about active modifiers the sheet doesn't use yet.
+// unappliedModifiers warns about active modifiers the sheet doesn't use: rows from before the API refused them.
 func (c *computer) unappliedModifiers() {
 	for _, m := range c.modifiers {
-		target := m.Target
-		suffix := func(prefix string) string { return strings.TrimPrefix(target, prefix) }
-		applied := slices.Contains(appliedTargets, target) ||
-			(strings.HasPrefix(target, "ability.") && slices.Contains(Abilities, suffix("ability."))) ||
-			(strings.HasPrefix(target, "save.") && slices.Contains(Abilities, suffix("save."))) ||
-			(strings.HasPrefix(target, "skill.") && SkillAbility[suffix("skill.")] != "") ||
-			(strings.HasPrefix(target, "speed.") && c.sheet.Speed[suffix("speed.")].Contributions != nil) ||
-			(strings.HasPrefix(target, "sense.") && c.sheet.Senses[suffix("sense.")].Contributions != nil) ||
-			slices.Contains([]string{"passive.perception", "passive.investigation", "passive.insight"}, target)
-		opApplied := slices.Contains([]string{"add", "set", "min", "adv", "disadv", "base", "resist", "immune", "vuln"}, m.Op)
-		if m.Op == "resist" || m.Op == "immune" || m.Op == "vuln" {
-			applied = true
+		applied := slices.Contains(ModifierOps(m.Target), m.Op)
+		if kind, ok := strings.CutPrefix(m.Target, "speed:"); ok && c.sheet.Speed[kind].Contributions == nil {
+			applied = false // no such speed to add to
 		}
-		if !applied || !opApplied {
+		if kind, ok := strings.CutPrefix(m.Target, "sense:"); ok && c.sheet.Senses[kind].Contributions == nil {
+			applied = false
+		}
+		if m.Op == "resist" || m.Op == "immune" || m.Op == "vuln" {
+			applied = true // the sheet reads the damage type whatever the target
+		}
+		if !applied {
 			c.warn("modifier.unapplied", fmt.Sprintf("%q (%s %s) isn't applied by the sheet yet", m.Label, m.Op, m.Target))
-		} else if (m.Op == "add" || m.Op == "set" || m.Op == "min") && target != "ac" {
+		} else if (m.Op == "add" || m.Op == "set" || m.Op == "min") && m.Target != "ac" {
 			if _, ok := number(m.Value); !ok {
 				c.warn("modifier.unapplied", fmt.Sprintf("%q: only whole-number values are applied so far", m.Label))
 			}

@@ -7,9 +7,8 @@ import (
 )
 
 // Limited uses (docs/vtt/lld-dnd.md, "The sheet's Actions tab and limited uses"): what a character can do only so
-// often between rests. Class resources come from the class table (2024) or a table written here (2014, whose class
-// tables aren't in the catalog); features, traits and feats from their text; granted spells from their uses
-// ("1/long rest"). How many are used is the campaign's play state (uses_used); rests give them back.
+// often between rests. Class resources come from the class features' uses atoms (the sheet's Resources); features,
+// traits and feats from their text; granted spells from their uses ("1/long rest"). How many are used is the campaign's play state (uses_used); rests give them back.
 
 // What a short rest gives back of a limited use; a long rest gives back every one.
 const (
@@ -29,133 +28,16 @@ type LimitedUse struct {
 	Pool             bool   `json:"pool"`
 }
 
-// classResource is a class's resource: its class table column (2024) or its count by level (2014), and the features
-// that spend it, whose entries point at it.
-type classResource struct {
-	code, name, class string
-	column            string
-	byLevel           func(level int) int
-	shortRest         string
-	pool              bool
-	features          []string
-}
-
-// from is a count that starts at a level: from(2, n) is 0 below level 2.
-func from(start int, count func(level int) int) func(int) int {
-	return func(level int) int {
-		if level < start {
-			return 0
-		}
-		return count(level)
-	}
-}
-
-// steps is a count by the levels it changes at: steps(2, 1, 6, 2) is 1 from level 2 and 2 from level 6.
-func steps(pairs ...int) func(int) int {
-	return func(level int) int {
-		n := 0
-		for i := 0; i+1 < len(pairs); i += 2 {
-			if level >= pairs[i] {
-				n = pairs[i+1]
-			}
-		}
-		return n
-	}
-}
-
-func levelCount(level int) int { return level }
-
-var classResources = map[int][]classResource{
-	2024: {
-		{code: "rages", name: "Rage", class: "barbarian", column: "Rages", shortRest: RegainOne, features: []string{"Rage"}},
-		{code: "channel_divinity", name: "Channel Divinity", class: "cleric", column: "Channel Divinity", shortRest: RegainOne,
-			features: []string{"Channel Divinity"}},
-		{code: "channel_divinity", name: "Channel Divinity", class: "paladin", column: "Channel Divinity", shortRest: RegainOne,
-			features: []string{"Channel Divinity"}},
-		{code: "wild_shape", name: "Wild Shape", class: "druid", column: "Wild Shape", shortRest: RegainOne,
-			features: []string{"Wild Shape"}},
-		{code: "second_wind", name: "Second Wind", class: "fighter", column: "Second Wind", shortRest: RegainOne,
-			features: []string{"Second Wind"}},
-		{code: "focus_points", name: "Focus Points", class: "monk", column: "Focus Points", shortRest: RegainAll, pool: true,
-			features: []string{"Monk's Focus"}},
-		{code: "sorcery_points", name: "Sorcery Points", class: "sorcerer", column: "Sorcery Points", shortRest: RegainNone,
-			pool: true, features: []string{"Font of Magic"}},
-	},
-	2014: {
-		// 20th level's Rages are unlimited: 0, not tracked
-		{code: "rages", name: "Rage", class: "barbarian", byLevel: steps(1, 2, 3, 3, 6, 4, 12, 5, 17, 6, 20, 0),
-			shortRest: RegainNone, features: []string{"Rage"}},
-		{code: "channel_divinity", name: "Channel Divinity", class: "cleric", byLevel: steps(2, 1, 6, 2, 18, 3),
-			shortRest: RegainAll, features: []string{"Channel Divinity"}},
-		{code: "channel_divinity", name: "Channel Divinity", class: "paladin", byLevel: steps(3, 1), shortRest: RegainAll,
-			features: []string{"Channel Divinity"}},
-		{code: "wild_shape", name: "Wild Shape", class: "druid", byLevel: steps(2, 2, 20, 0), shortRest: RegainAll,
-			features: []string{"Wild Shape"}},
-		{code: "second_wind", name: "Second Wind", class: "fighter", byLevel: steps(1, 1), shortRest: RegainAll,
-			features: []string{"Second Wind"}},
-		{code: "ki", name: "Ki Points", class: "monk", byLevel: from(2, levelCount), shortRest: RegainAll, pool: true,
-			features: []string{"Ki"}},
-		{code: "sorcery_points", name: "Sorcery Points", class: "sorcerer", byLevel: from(2, levelCount),
-			shortRest: RegainNone, pool: true, features: []string{"Font of Magic"}},
-	},
-}
-
-// countOf reads a class table cell: a number, or text that starts with one ("2", "3 uses").
-func countOf(cell any) int {
-	switch v := cell.(type) {
-	case float64:
-		return int(v)
-	case int:
-		return v
-	case string:
-		digits := strings.TrimSpace(v)
-		if end := strings.IndexFunc(digits, func(r rune) bool { return r < '0' || r > '9' }); end >= 0 {
-			digits = digits[:end]
-		}
-		n, _ := strconv.Atoi(digits)
-		return n
-	}
-	return 0
-}
-
-// resourceUses is the character's class resources, and the features each one stands for (by lowercase name).
+// resourceUses is the character's class resources (its features' uses atoms, as the sheet counts them), and the
+// features each one stands for (by lowercase name).
 func resourceUses(have CharacterSpells) ([]LimitedUse, map[string]string) {
 	var out []LimitedUse
 	byFeature := map[string]string{}
-	edition := have.Year
-	if edition != 2014 {
-		edition = 2024
-	}
-	for _, r := range classResources[edition] {
-		if r.class != have.Class {
-			continue
-		}
-		n := 0
-		if r.byLevel != nil {
-			n = r.byLevel(have.Level)
-		} else {
-			n = countOf(have.ClassTable[r.column])
-		}
-		if n <= 0 {
-			continue
-		}
-		key := "resource:" + r.code
-		out = append(out, LimitedUse{Key: key, Name: r.name, Source: have.ClassName, Max: n,
-			ShortRestRegains: r.shortRest, Pool: r.pool})
-		for _, f := range r.features {
-			byFeature[strings.ToLower(f)] = key
-		}
-	}
-	if have.Class == "bard" && have.Level >= 1 {
-		// Charisma modifier uses, at least one; Font of Inspiration (level 5) gives them back on a short rest
-		short := RegainNone
-		if have.Level >= 5 {
-			short = RegainAll
-		}
-		key := "resource:bardic_inspiration"
-		out = append(out, LimitedUse{Key: key, Name: "Bardic Inspiration", Source: have.ClassName,
-			Max: max(1, have.Modifiers["cha"]), ShortRestRegains: short})
-		byFeature["bardic inspiration"] = key
+	for _, r := range have.Resources {
+		key := "resource:" + r.Code
+		out = append(out, LimitedUse{Key: key, Name: r.Name, Source: have.ClassName, Max: r.Max,
+			ShortRestRegains: r.ShortRest, Pool: r.Pool})
+		byFeature[strings.ToLower(r.Feature)] = key
 	}
 	return out, byFeature
 }

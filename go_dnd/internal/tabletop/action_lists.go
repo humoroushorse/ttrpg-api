@@ -95,27 +95,51 @@ func firstSentence(text string) string {
 	return plain
 }
 
-// cunning: the character has Cunning Action (a Rogue's from level 2).
-func cunning(have CharacterSpells) bool {
-	for _, f := range have.Features {
-		if strings.EqualFold(f.Name, "Cunning Action") {
-			return true
-		}
+// grantedActionUses is a granted action's cost as an entry's: bonus → bonus_action; special and the rest → other.
+func grantedActionUses(action string) string {
+	switch action {
+	case "action":
+		return UsesAction
+	case "bonus", "bonus_action":
+		return UsesBonusAction
+	case "reaction":
+		return UsesReaction
 	}
-	return have.Class == "rogue" && have.Level >= 2 && len(have.Features) == 0
+	return UsesOther
 }
 
-// standardEntries: the edition's standard actions, and Cunning Action's as bonus actions.
-func standardEntries(edition int, withCunning bool) []ActionEntry {
+// standardEntries: the edition's standard actions, and those features give at another cost (Cunning Action's as
+// bonus actions); a granted action with none of them is its text, under other (Alert's Initiative Swap).
+func standardEntries(edition int, granted []GrantedAction) []ActionEntry {
 	var out []ActionEntry
-	list := func(uses string, actions []standardAction) {
-		for _, a := range actions {
-			out = append(out, ActionEntry{Key: uses + ":" + a.code, Code: a.code, Name: a.name, Uses: uses, Kind: "standard"})
+	seen := map[string]bool{}
+	add := func(e ActionEntry) {
+		if !seen[e.Key] {
+			seen[e.Key] = true
+			out = append(out, e)
 		}
 	}
-	list(UsesAction, standardActions[edition])
-	if withCunning {
-		list(UsesBonusAction, cunningAction)
+	for _, a := range standardActions[edition] {
+		add(ActionEntry{Key: UsesAction + ":" + a.code, Code: a.code, Name: a.name, Uses: UsesAction, Kind: "standard"})
+	}
+	for _, g := range granted {
+		uses := grantedActionUses(g.Action)
+		for _, code := range g.Actions {
+			for _, a := range standardActions[edition] {
+				if a.code == code {
+					add(ActionEntry{Key: uses + ":" + a.code, Code: a.code, Name: a.name, Uses: uses, Kind: "standard",
+						Source: g.Source})
+				}
+			}
+		}
+		if len(g.Actions) == 0 && g.Text != "" {
+			name, detail, found := strings.Cut(g.Text, ": ")
+			if !found {
+				name, detail = g.Source, g.Text
+			}
+			add(ActionEntry{Key: "granted:" + slugOf(name), Code: ActionFeature, Name: name, Uses: uses, Kind: "feature",
+				Detail: detail, Source: g.Source})
+		}
 	}
 	return out
 }
@@ -138,18 +162,23 @@ func attackEntries(attacks []CharacterAttack) []ActionEntry {
 }
 
 // featureEntries: the features (kind feature) or feats (kind feat) whose text names what they take, or that have
-// limited uses (under other), once each, with their limited uses' keys (limited, by entry key). Cunning Action is
-// the standard ones.
-func featureEntries(kind string, features []CharacterFeature, limited map[string]string) []ActionEntry {
+// limited uses (under other), once each, with their limited uses' keys (limited, by entry key). A feature that grants
+// standard actions (Cunning Action) is those actions instead.
+func featureEntries(kind string, features []CharacterFeature, limited map[string]string, granted []GrantedAction) []ActionEntry {
 	var out []ActionEntry
 	seen := map[string]bool{}
+	for _, g := range granted {
+		if len(g.Actions) > 0 {
+			seen[kind+":"+slugOf(g.Source)] = true
+		}
+	}
 	for _, f := range features {
 		key := kind + ":" + slugOf(f.Name)
 		uses, ok := featureUses(f.Text)
 		if !ok && limited[key] != "" {
 			uses, ok = UsesOther, true
 		}
-		if !ok || seen[key] || strings.EqualFold(f.Name, "Cunning Action") {
+		if !ok || seen[key] {
 			continue
 		}
 		seen[key] = true
@@ -236,7 +265,7 @@ func markerActions(ctx context.Context, q *db.Queries, campaignID uuid.UUID, tok
 		edition = 2024
 	}
 	tokenID := tok.ID
-	out := characterActions{TokenID: &tokenID, Edition: edition, Actions: standardEntries(edition, false),
+	out := characterActions{TokenID: &tokenID, Edition: edition, Actions: standardEntries(edition, nil),
 		LimitedUses: []LimitedUse{}, Spells: []SpellEntry{}}
 	if tok.MonsterID == nil {
 		return out, nil

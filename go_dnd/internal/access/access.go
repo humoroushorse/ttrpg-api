@@ -173,6 +173,22 @@ type Character struct {
 	// the campaign it's in (nil when none), and the caller's place in it
 	CampaignID *uuid.UUID
 	Campaign   Campaign
+	// its own play settings (character.play), for when it has no campaign
+	Play Play
+}
+
+// WithPlay is c with its own play settings read from character.play (WithPlay(nil): the defaults).
+func (c Character) WithPlay(raw []byte) Character {
+	c.Play = CharacterPlay(raw)
+	return c
+}
+
+// Dice is who rolls the character's dice: its campaign's play.dice, or with no campaign its own.
+func (c Character) Dice() string {
+	if c.CampaignID != nil {
+		return c.Campaign.Play.Dice
+	}
+	return c.Play.Dice
 }
 
 // CharacterFrom builds the facts from the access query's row.

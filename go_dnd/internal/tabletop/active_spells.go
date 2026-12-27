@@ -224,6 +224,7 @@ func (c *command) castActiveSpell() ([]Event, error) {
 			return nil, err
 		}
 		after.ConcentratingOn = &spell.Name
+		after.ConcentrationSaveDC = nil // a new concentration: the old one's save is moot
 	}
 	if slot != SlotNone || concentration {
 		e, err := c.save(t, after)

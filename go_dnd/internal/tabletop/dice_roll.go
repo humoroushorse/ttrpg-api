@@ -115,7 +115,7 @@ func (a diceAsk) title() string {
 
 func (a diceAsk) payload(rolled dice.Expression, total int) playlog.RollPayload {
 	return playlog.RollPayload{Source: playlog.RollSourceDice, Purpose: a.purpose, Expression: rolled.String(),
-		Mode: a.mode, Terms: rolled, Total: total}
+		Mode: a.mode, Terms: rolled, Total: total, Origin: playlog.OriginServer}
 }
 
 // rollSpeaker is who a roll is written as: character_id (one the caller plays), else as they write in the log.
@@ -159,8 +159,9 @@ func resolveRefs(ctx context.Context, sheetStats StatsFunc, e dice.Expression, c
 
 // rollSheet is roll.sheet: a roll from a character's sheet, built on the server so the bonuses are the sheet's and
 // what's on the character (its effects, conditions, exhaustion). From an attack's card (parent_entry_id) it's that
-// attack's damage, critical after a natural 20. Like dice.roll, the entry reaches its audience wherever they are,
-// and belongs to the fight on the command's scene. An effect the roll used up (a Bardic Inspiration die) goes.
+// attack's damage, critical after a natural 20. With entered, what the player rolled with real dice (the campaign's
+// play.dice players). Like dice.roll, the entry reaches its audience wherever they are, and belongs to the fight on
+// the command's scene. An effect the roll used up (a Bardic Inspiration die) goes.
 func (c *command) rollSheet() ([]Event, error) {
 	var in playlog.SheetRoll
 	for field, value := range map[string]*string{"kind": &in.Request.Kind, "attack": &in.Request.Attack,
@@ -188,11 +189,15 @@ func (c *command) rollSheet() ([]Event, error) {
 	if _, err := c.f.decode("parent_entry_id", &in.ParentEntryID, true); err != nil {
 		return nil, err
 	}
+	if _, err := c.f.decode("entered", &in.Entered, true); err != nil {
+		return nil, err
+	}
 	fightID, err := c.fightNow()
 	if err != nil {
 		return nil, err
 	}
 	in.CampaignID, in.UserID, in.DM, in.EncounterID = c.scene.CampaignID, c.userID, c.viewer.DM(), fightID
+	in.Dice = c.who.Play.Dice
 	result, err := playlog.RollFromSheet(c.ctx, c.q.Conn(), c.rolls, rollDie, in)
 	if err != nil {
 		return nil, err

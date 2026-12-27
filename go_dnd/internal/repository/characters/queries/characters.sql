@@ -34,7 +34,7 @@ RETURNING id;
 -- name: UpdateCharacter :exec
 UPDATE dnd."character"
 SET name = @name, current_level = @current_level, rules = sqlc.narg(rules)::jsonb, currency = @currency,
-    details = @details, version = version + 1, updated_at = now(), updated_by = @user_id
+    details = @details, play = @play, version = version + 1, updated_at = now(), updated_by = @user_id
 WHERE id = @id;
 
 -- name: TouchCharacter :exec
@@ -646,7 +646,7 @@ ORDER BY name, id;
 
 -- name: ListAlwaysOn :many
 -- The at-will spells switched on for a character, with their effect atoms (Guidance's roll_bonus).
-SELECT a.spell_id, s.name, s.effects
+SELECT a.spell_id, s.slug, s.name, s.effects
 FROM dnd.character_always_on a
 JOIN dnd.spell s ON s.id = a.spell_id AND s.deleted_at IS NULL
 WHERE a.character_id = @character_id

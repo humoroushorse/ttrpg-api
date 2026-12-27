@@ -372,118 +372,6 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
-  /api/v1/campaigns/{entity_id}/log/rolls:
-    parameters:
-    - $ref: '#/components/parameters/EntityId'
-    post:
-      tags:
-      - Campaigns
-      operationId: rollCampaignLog
-      summary: Roll from a character's sheet into the log (the character's owner, or the campaign's DMs)
-      description: 'The server builds the roll from the sheet, each term labelled with where it came from: an attack
-        (its to-hit), its damage, a save, an ability check, a skill check. The entry is a rolls entry with payload
-        source sheet, kind, sheet (what it came from), and for an attack damage (what its card''s Roll damage rolls).
-        With parent_entry_id (an attack roll''s entry), its damage: that attack''s, its dice doubled after a natural
-        20, once; the attack''s entry gets damage_entry_id (log.updated). The table sends roll.sheet instead, so
-        the roll belongs to the fight. Counts toward the log''s ten messages and rolls per 10 seconds.'
-      parameters:
-      - $ref: '#/components/parameters/OpId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CampaignLogSheetRoll'
-      responses:
-        '200':
-          description: The roll's entry (the one already written, for an Op-Id sent again)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CampaignLogEntry'
-        '401':
-          $ref: '#/components/responses/Error'
-        '403':
-          $ref: '#/components/responses/Error'
-        '404':
-          $ref: '#/components/responses/Error'
-        '409':
-          $ref: '#/components/responses/Error'
-        '422':
-          $ref: '#/components/responses/Error'
-        '429':
-          $ref: '#/components/responses/Error'
-  /api/v1/campaigns/{entity_id}/log/rolls/preview:
-    parameters:
-    - $ref: '#/components/parameters/EntityId'
-    post:
-      tags:
-      - Campaigns
-      operationId: previewCampaignLogRoll
-      summary: What a sheet roll would add, nothing rolled or written (the character's owner, or the campaign's
-        DMs)
-      description: 'For a table without the app''s dice: the labelled terms the roll would have (its sheet bonuses
-        and its situation''s), its mode and why, and the offered bonuses it could use. The same body as POST .../log/rolls,
-        without parent_entry_id.'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CampaignLogSheetRoll'
-      responses:
-        '200':
-          description: The roll as it would be built
-          content:
-            application/json:
-              schema:
-                type: object
-                required:
-                - purpose
-                - kind
-                - terms
-                - mode
-                properties:
-                  purpose:
-                    type: string
-                  kind:
-                    type: string
-                  terms:
-                    type: array
-                    items:
-                      type: object
-                      additionalProperties: true
-                    description: The dice terms
-                    labelled: null
-                    unrolled.: null
-                  mode:
-                    type: string
-                    enum:
-                    - normal
-                    - advantage
-                    - disadvantage
-                  mode_reasons:
-                    type: array
-                    items:
-                      type: string
-                  skipped:
-                    type: array
-                    items:
-                      type: string
-                  optional:
-                    type: array
-                    items:
-                      type: object
-                      additionalProperties: true
-                    description: Offered bonuses that would apply if used.
-        '401':
-          $ref: '#/components/responses/Error'
-        '403':
-          $ref: '#/components/responses/Error'
-        '404':
-          $ref: '#/components/responses/Error'
-        '422':
-          $ref: '#/components/responses/Error'
   /api/v1/characters/{entity_id}/log:
     parameters:
     - $ref: '#/components/parameters/EntityId'
@@ -540,14 +428,18 @@ paths:
       - Characters
       operationId: rollCharacter
       summary: Roll from the character's sheet, in a campaign or not
-      description: 'In a campaign, POST /campaigns/{id}/log/rolls for its campaign (the same rules and entry; character_id
-        defaults to this character), but for initiative: when a fight running in its campaign has this character''s
-        token in it and its initiative isn''t rolled yet, the roll is that combatant''s initiative, as the fight''s
-        initiative.roll (the same roll, order, encounter events and initiative card), for its owner or the campaign''s
-        DMs, and the answer is that card. With no fight waiting for it (or the DM''s curtain down for a player),
-        initiative is a card like any other roll. With no campaign, its owner and editors roll into its own log,
-        the same way: built from the sheet and what''s on it, an attack''s damage from its card (parent_entry_id)
-        once, ten rolls per 10 seconds.'
+      description: 'The server builds the roll from the sheet and what''s on the character, each term labelled with
+        where it came from: an attack (its to-hit), its damage, a save, an ability check, a skill check, initiative.
+        The entry is a rolls entry with payload source sheet, kind, sheet (what it came from), and for an attack
+        damage (what its card''s Roll damage rolls). With parent_entry_id (an attack roll''s entry), its damage:
+        that attack''s, its dice doubled after a natural 20, once; the attack''s entry gets damage_entry_id. In
+        a campaign it goes to the campaign''s log, for the character''s owner or the campaign''s DMs (character_id
+        defaults to this character; a DM may name another of the campaign''s), ten messages and rolls per 10 seconds;
+        the table sends roll.sheet instead, so the roll belongs to the fight. Initiative: when a fight running in
+        its campaign has this character''s token in it and its initiative isn''t rolled yet, the roll is that combatant''s
+        initiative, as the fight''s initiative.roll (the same roll, order, encounter events and card); with no fight
+        waiting for it (or the DM''s curtain down for a player), a card like any other roll. With no campaign, its
+        owner and editors roll into its own log, the same way.'
       parameters:
       - $ref: '#/components/parameters/OpId'
       requestBody:
@@ -583,8 +475,9 @@ paths:
       - Characters
       operationId: previewCharacterRoll
       summary: What a roll from the character's sheet would add, nothing rolled or written, in a campaign or not
-      description: In a campaign, POST /campaigns/{id}/log/rolls/preview for its campaign; with none, the same for
-        its owner and editors.
+      description: 'For a table without the app''s dice: the labelled terms the roll would have (its sheet bonuses
+        and its situation''s), its mode and why, and the offered bonuses it could use. The same body as POST /characters/{id}/rolls,
+        without parent_entry_id; in a campaign for its owner and the campaign''s DMs, with none its owner and editors.'
       requestBody:
         required: true
         content:
@@ -636,6 +529,9 @@ paths:
                       type: object
                       additionalProperties: true
                     description: Offered bonuses that would apply if used.
+                  auto_fail:
+                    type: string
+                    description: A save that would fail without a roll, and why (Paralyzed).
         '401':
           $ref: '#/components/responses/Error'
         '403':
@@ -4454,32 +4350,6 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
-  /api/v1/campaigns/{entity_id}/characters/{character_id}/roll-situation:
-    parameters:
-    - $ref: '#/components/parameters/EntityId'
-    - $ref: '#/components/parameters/CharacterId'
-    get:
-      tags:
-      - Campaigns
-      operationId: getRollSituation
-      summary: What changes the character's sheet rolls right now (whoever may see its sheet)
-      description: Its effects' bonuses (Bless 1d4 on attacks and saves; a Bardic Inspiration die, offered) and
-        its Always on switches' (Guidance), its conditions' advantage and disadvantage, and its exhaustion, as the
-        roll builds them, with its Always on switches. Each has the key a roll's use and skip name, whether it hurts,
-        and whether the caller may skip it. An effect only the DMs see is in a DM's only.
-      responses:
-        '200':
-          description: The situation
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/RollSituation'
-        '401':
-          $ref: '#/components/responses/Error'
-        '403':
-          $ref: '#/components/responses/Error'
-        '404':
-          $ref: '#/components/responses/Error'
   /api/v1/characters/{entity_id}/roll-situation:
     parameters:
     - $ref: '#/components/parameters/EntityId'
@@ -4488,8 +4358,11 @@ paths:
       - Characters
       operationId: getCharacterRollSituation
       summary: What changes the character's sheet rolls right now, in a campaign or not (whoever may see its sheet)
-      description: As GET /campaigns/{id}/characters/{character_id}/roll-situation, for the character's campaign;
-        with no campaign, its own effects, conditions, exhaustion and Always on switches.
+      description: 'Its effects'' bonuses (Bless 1d4 on attacks and saves; a Bardic Inspiration die, offered) and
+        its Always on switches'' (Guidance), its conditions'' advantage and disadvantage, and its exhaustion, as
+        the roll builds them, with its Always on switches: in its campaign, or with none its own. Each has the key
+        a roll''s use and skip name, whether it hurts, and whether the caller may skip it. An effect only the DMs
+        see is in a DM''s only.'
       responses:
         '200':
           description: The situation
@@ -6038,18 +5911,19 @@ paths:
         a token on the scene gets one in its arrival zone), `monster.place` (DMs: monster_id, count, x, y, layer,
         hit_points; an SRD monster the campaign''s rules allow, as hostile numbered markers, the first at x, y and
         the rest in the nearest free cells), `ping` (anyone, not saved), and the play commands on a character (character_id)
-        or a marker (token_id): `health.update` (damage, heal, hp_current (null: full), hp_temp, exhaustion, death_successes,
-        death_failures; a marker''s hp_max and armor_class), `health.undo` (the last change in 15 minutes), `effect.add`
-        (effect_kind, condition or name, polarity, key, concentration, source_character_id, duration_amount, duration_unit,
-        visibility), `effect.remove` (effect_id) and `concentration.drop` (character_id: the caster), and the fight
-        on the scene: `encounter.start` (token_ids, roll_markers), `encounter.end`, `combatant.add` (token_id, roll,
-        mode, initiative_bonus), `combatant.remove` (combatant_id), `initiative.roll` (combatant_ids, mode), `initiative.sort`
-        (DMs: the order by initiative, ties as they were), `combatant.update` (combatant_id, initiative, initiative_bonus,
-        before_combatant_id, reaction_used), `turn.next` and `turn.previous` (from: the encounter''s turn_seq; another
-        turn now is a 409). Players add, roll once for and remove what they play, mark its reaction and end its
-        turn; the DMs run the rest. DMs do any; players what they play, and effect.add on anything they see on their
-        scene with their character as the source. Players may also `token.add` their own characters when the table''s
-        arrival is `players` (kind, character_id, x, y; inside the arrival zone), and add and remove markers controlled
+        or a marker (token_id): `health.update` (damage, critical, heal, hp_current (null: full), hp_temp, exhaustion,
+        death_successes, death_failures, stable; a marker''s hp_max and armor_class), `health.undo` (the last change
+        in 15 minutes), `health.revive` and `save.roll` (a character''s), `effect.add` (effect_kind, condition or
+        name, polarity, key, concentration, source_character_id, duration_amount, duration_unit, visibility), `effect.remove`
+        (effect_id) and `concentration.drop` (character_id: the caster), and the fight on the scene: `encounter.start`
+        (token_ids, roll_markers), `encounter.end`, `combatant.add` (token_id, roll, mode, initiative_bonus), `combatant.remove`
+        (combatant_id), `initiative.roll` (combatant_ids, mode), `initiative.sort` (DMs: the order by initiative,
+        ties as they were), `combatant.update` (combatant_id, initiative, initiative_bonus, before_combatant_id,
+        reaction_used), `turn.next` and `turn.previous` (from: the encounter''s turn_seq; another turn now is a
+        409). Players add, roll once for and remove what they play, mark its reaction and end its turn; the DMs
+        run the rest. DMs do any; players what they play, and effect.add on anything they see on their scene with
+        their character as the source. Players may also `token.add` their own characters when the table''s arrival
+        is `players` (kind, character_id, x, y; inside the arrival zone), and add and remove markers controlled
         by a character they edit when summons is `players` (kind, controller_character_id, name, image_url, size_cells,
         x, y; up to summons_per_character a scene). Casting (`spell.cast`, `spell.place`, `spell.cancel`, `spell.end`),
         spell slots (`slots.update`) and `rest`: the DMs for anyone, players for characters they edit (VttCommand).
@@ -6089,15 +5963,16 @@ paths:
       summary: Change a character's play state from its sheet, in a campaign or not
       description: 'The sheet''s way to play (DECISIONS.md, "The sheet stands alone"). In a campaign this is the
         table''s command (POST /vtt/campaigns/{id}/commands for the character''s campaign: the same rules, events
-        and answer). With no campaign, its owner and editors run `health.update` (damage, heal, hp_current, hp_temp,
-        exhaustion, death_successes, death_failures), `effect.add` (no fight deadlines; the source only the character
-        itself), `effect.remove`, `concentration.drop`, `slots.update`, `use.set`, `rest` (character_ids: the character),
-        `spell.cast` (no area: no map), `spell.cancel` and `spell.end`, on the character itself (character_id),
-        and `dice.roll` (expression, mode, purpose; no audience: @STR to @CHA and @PB are the character''s, and
-        the roll goes to its own log, ten rolls per 10 seconds with its sheet rolls; a command_id sent again answers
-        with the first roll''s entry). Nothing is refused for a table''s settings (casting without a slot), and
-        there''s no undo on the server (the sheet keeps the last change). The answer''s `state` is the character''s
-        play state after it, and a dice.roll''s `entry` the roll it wrote.'
+        and answer). With no campaign, its owner and editors run `health.update` (damage, critical, heal, hp_current,
+        hp_temp, exhaustion, death_successes, death_failures, stable), `health.revive`, `save.roll` (its card in
+        its own log; entered with the character''s own play.dice players), `effect.add` (no fight deadlines; the
+        source only the character itself), `effect.remove`, `concentration.drop`, `slots.update`, `use.set`, `rest`
+        (character_ids: the character), `spell.cast` (no area: no map), `spell.cancel` and `spell.end`, on the character
+        itself (character_id), and `dice.roll` (expression, mode, purpose; no audience: @STR to @CHA and @PB are
+        the character''s, and the roll goes to its own log, ten rolls per 10 seconds with its sheet rolls; a command_id
+        sent again answers with the first roll''s entry). Nothing is refused for a table''s settings (casting without
+        a slot), and there''s no undo on the server (the sheet keeps the last change). The answer''s `state` is
+        the character''s play state after it, and a dice.roll''s `entry` the roll it wrote.'
       requestBody:
         required: true
         content:
@@ -6437,7 +6312,9 @@ components:
         payload:
           type: object
           additionalProperties: true
-          description: What its kind shows besides the text (a roll's dice and total, a spell's level).
+          description: What its kind shows besides the text (a roll's dice and total, a spell's level). A roll's
+            origin is server or entered (rolled with real dice; see SheetRollEntered); a roll written before origins
+            is the server's.
         edited_at:
           type: string
           format: date-time
@@ -6533,6 +6410,38 @@ components:
           description: Bonuses and modes to leave off this roll, by the same keys, and exhaustion. A player skips
             only what helps (Bless); what hurts (Bane, Poisoned, exhaustion) only a DM. The entry's payload says
             what was skipped.
+        entered:
+          $ref: '#/components/schemas/SheetRollEntered'
+    SheetRollEntered:
+      type: object
+      nullable: true
+      additionalProperties: false
+      description: 'Rolled with real dice: what the player rolled at the table, when the campaign''s play.dice is
+        players (with no campaign, the character''s own play.dice); otherwise a 422. Give the total, or for a save
+        only its outcome. The total is checked against what the roll can come to (the d20''s mode, a natural 20
+        or 1 when given; damage up to a critical hit''s most, with a note for the DM past the most without one);
+        outside that, a 422 saying the range. The entry''s payload has origin entered, the terms unrolled, the total
+        or outcome, expected (min, max, average), for damage that isn''t a critical hit expected_critical, and note.
+        A save that fails without a roll (Paralyzed: Strength and Dexterity) ignores it: the payload has outcome
+        failed, auto_fail (why) and no terms.'
+      properties:
+        total:
+          type: integer
+          nullable: true
+          description: The total rolled
+          every bonus included.: null
+        natural:
+          type: integer
+          enum:
+          - 1
+          - 20
+          description: The d20 that counted came up 20 or 1 (a natural 20 attack's damage is a critical hit's).
+        outcome:
+          type: string
+          enum:
+          - passed
+          - failed
+          description: 'A save, when the player knows only that: no total.'
     CampaignLogMessage:
       type: object
       required:
@@ -8212,107 +8121,20 @@ components:
       type: object
     RollSituation:
       type: object
+      description: Every row on the character, as the sheet lists them on its stats (exhaustion's included).
       required:
       - bonuses
       - modes
-      - exhaustion
-      - edition
-      - exhaustion_skippable
       - always_on
       properties:
         bonuses:
           type: array
           items:
-            type: object
-            required:
-            - key
-            - label
-            - 'on'
-            - apply
-            - harmful
-            - skippable
-            properties:
-              key:
-                type: string
-                description: effect:<effect id>
-              label:
-                type: string
-              die:
-                type: string
-                description: 1d4; -1d4 takes away
-              amount:
-                type: integer
-              'on':
-                type: array
-                items:
-                  type: string
-                description: attack, damage, saving_throw[:ability], ability_check[:ability or skill]
-              apply:
-                type: string
-                enum:
-                - always
-                - offered
-              once:
-                type: boolean
-                description: The effect ends after the roll that uses it.
-              effect_id:
-                type: string
-                format: uuid
-              kept:
-                type: boolean
-                description: From an Always on switch (key always:<spell id>), not an effect.
-              harmful:
-                type: boolean
-              skippable:
-                type: boolean
-                description: The caller may leave it off a roll.
+            $ref: '#/components/schemas/SituationBonus'
         modes:
           type: array
           items:
-            type: object
-            required:
-            - key
-            - label
-            - mode
-            - 'on'
-            - harmful
-            - skippable
-            properties:
-              key:
-                type: string
-                description: condition:<code>
-              label:
-                type: string
-              mode:
-                type: string
-                enum:
-                - advantage
-                - disadvantage
-              'on':
-                type: array
-                items:
-                  type: string
-              offered:
-                type: boolean
-              situational:
-                type: boolean
-                description: It depends on what the sheet can't see (Frightened); anyone may skip it.
-              harmful:
-                type: boolean
-              skippable:
-                type: boolean
-        exhaustion:
-          type: integer
-          minimum: 0
-          maximum: 6
-        edition:
-          type: integer
-          enum:
-          - 2014
-          - 2024
-        exhaustion_skippable:
-          type: boolean
-          description: Only a DM may leave exhaustion off a roll.
+            $ref: '#/components/schemas/SituationMode'
         always_on:
           type: array
           description: The character's Always on switches, its cantrips that change rolls or attacks (Guidance,
@@ -8331,6 +8153,88 @@ components:
                 type: string
               'on':
                 type: boolean
+    SituationBonus:
+      type: object
+      description: A die or amount a roll adds or takes away (Bless, Bane, a Bardic Inspiration die, exhaustion's
+        -2 a level); not in the stat's value.
+      required:
+      - key
+      - label
+      - 'on'
+      - apply
+      - harmful
+      - skippable
+      properties:
+        key:
+          type: string
+          description: effect:<effect id>, always:<spell id>, feature:<slug>, exhaustion
+        label:
+          type: string
+        die:
+          type: string
+          description: 1d4; -1d4 takes away
+        amount:
+          type: integer
+        'on':
+          type: array
+          items:
+            type: string
+          description: attack, damage, saving_throw[:ability], ability_check[:ability or skill]
+        apply:
+          type: string
+          enum:
+          - always
+          - offered
+        once:
+          type: boolean
+          description: The effect ends after the roll that uses it.
+        effect_id:
+          type: string
+          format: uuid
+        always_on:
+          type: boolean
+          description: From an Always on switch (key always:<spell id>), not an effect.
+        harmful:
+          type: boolean
+        skippable:
+          type: boolean
+          description: The viewer may leave it off a roll (a player can't skip what hurts).
+    SituationMode:
+      type: object
+      description: Something that gives a d20 advantage or disadvantage, or fails a save without a roll (Paralyzed).
+      required:
+      - key
+      - label
+      - mode
+      - 'on'
+      - harmful
+      - skippable
+      properties:
+        key:
+          type: string
+          description: condition:<code>, condition:<code>:fail, exhaustion
+        label:
+          type: string
+          description: Poisoned; Incapacitated (from Paralyzed) for one a condition implies
+        mode:
+          type: string
+          enum:
+          - advantage
+          - disadvantage
+          - fail
+        'on':
+          type: array
+          items:
+            type: string
+        offered:
+          type: boolean
+        situational:
+          type: boolean
+          description: It depends on what the sheet can't see (Frightened); anyone may skip it.
+        harmful:
+          type: boolean
+        skippable:
+          type: boolean
     CharacterCreate:
       type: object
       required:
@@ -8379,6 +8283,8 @@ components:
           additionalProperties: true
         rules:
           $ref: '#/components/schemas/CampaignRules'
+        play:
+          $ref: '#/components/schemas/CharacterPlay'
         class_id:
           type: string
           format: uuid
@@ -8429,6 +8335,19 @@ components:
         hp_rolls:
           type: array
           items: {}
+    CharacterPlay:
+      type: object
+      additionalProperties: false
+      description: The character's own play settings, used when it has no campaign (in one, the campaign's settings.play
+        decide). A write changes only what it sets.
+      properties:
+        dice:
+          type: string
+          enum:
+          - app
+          - players
+          description: 'Who rolls its sheet''s dice: app (the server), players (its player rolls real dice and enters
+            the results).'
     Character:
       type: object
       properties:
@@ -8487,6 +8406,8 @@ components:
         details:
           type: object
           additionalProperties: true
+        play:
+          $ref: '#/components/schemas/CharacterPlay'
         version:
           type: integer
         created_at:
@@ -8661,7 +8582,8 @@ components:
           nullable: true
         target:
           type: string
-          description: ac, ability.str, skill.stealth, save.dex, speed.walk, hp.max, initiative, ...
+          description: ac, initiative, ability:str, saving_throw:dex, ability_check:stealth, attack:melee, speed:walk,
+            hp:max, defense, ...
         op:
           type: string
           enum:
@@ -8669,14 +8591,11 @@ components:
           - set
           - base
           - min
-          - max
           - adv
           - disadv
           - resist
           - immune
           - vuln
-          - condition_immune
-          - grant
         value:
           description: '2, -1, {"dice": "1d4"}'
         from_level:
@@ -8704,7 +8623,8 @@ components:
           nullable: true
         target:
           type: string
-          description: ac, ability.str, skill.stealth, save.dex, speed.walk, hp.max, initiative, ...
+          description: ac, initiative, ability:str, saving_throw:dex, ability_check:stealth, attack:melee, speed:walk,
+            hp:max, defense, ...
         op:
           type: string
           enum:
@@ -8712,14 +8632,11 @@ components:
           - set
           - base
           - min
-          - max
           - adv
           - disadv
           - resist
           - immune
           - vuln
-          - condition_immune
-          - grant
         value:
           description: '2, -1, {"dice": "1d4"}'
         from_level:
@@ -8999,6 +8916,15 @@ components:
           type: array
           items:
             type: string
+        bonuses:
+          type: array
+          description: The situation's rows on this roll, added when it's rolled (Bless's 1d4).
+          items:
+            $ref: '#/components/schemas/SituationBonus'
+        modes:
+          type: array
+          items:
+            $ref: '#/components/schemas/SituationMode'
     SheetSave:
       allOf:
       - $ref: '#/components/schemas/SheetStat'
@@ -9139,10 +9065,14 @@ components:
                 $ref: '#/components/schemas/SheetStat'
               modifier:
                 type: integer
+              check:
+                $ref: '#/components/schemas/SheetStat'
         saving_throws:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/SheetSave'
+        death_save:
+          $ref: '#/components/schemas/SheetStat'
         skills:
           type: object
           additionalProperties:
@@ -9264,6 +9194,11 @@ components:
                 type: string
                 description: What the variant means for the turn ("True Strike is your action, one attack, not Extra
                   Attack").
+              damage_roll:
+                type: object
+                additionalProperties: true
+                description: The damage as dice (dice, flat, bonus, ability, type, versatile, types, extra), and
+                  bonuses, the situation's damage rows.
         spellcasting:
           type: object
           nullable: true
@@ -9353,6 +9288,56 @@ components:
               code:
                 type: string
               message:
+                type: string
+        resources:
+          type: array
+          description: Class resources from the features' uses atoms (Rage, Bardic Inspiration).
+          items:
+            type: object
+            required:
+            - code
+            - name
+            - feature
+            - max
+            - short_rest
+            properties:
+              code:
+                type: string
+                description: 'rages, bardic_inspiration: the table''s use key is resource:<code>'
+              name:
+                type: string
+              feature:
+                type: string
+              max:
+                type: integer
+              short_rest:
+                type: string
+                enum:
+                - one
+                - all
+                - none
+              pool:
+                type: boolean
+        granted_actions:
+          type: array
+          description: What the features let the character do (Cunning Action's Dash, Disengage and Hide as bonus
+            actions).
+          items:
+            type: object
+            required:
+            - source
+            - action
+            properties:
+              source:
+                type: string
+              action:
+                type: string
+                description: bonus, reaction, action, special
+              actions:
+                type: array
+                items:
+                  type: string
+              text:
                 type: string
         not_computed:
           type: array
@@ -10373,6 +10358,12 @@ components:
           - dms
           description: 'Who may cast a spell of 1st level or higher without spending a slot (spell.cast with slot
             none): players and DMs (players, the default), or the DMs only.'
+        revive:
+          type: string
+          enum:
+          - dms
+          - players
+          description: 'Who brings a dead character back (health.revive): the DMs (default), or its players too.'
     VttTableSettingsPatch:
       type: object
       additionalProperties: false
@@ -10407,6 +10398,11 @@ components:
           enum:
           - players
           - dms
+        revive:
+          type: string
+          enum:
+          - dms
+          - players
     VttScene:
       type: object
       required:
@@ -10714,7 +10710,9 @@ components:
           maximum: 6
         death_saves:
           type: object
-          description: A downed character's, for the DMs and whoever may edit it.
+          description: 'A downed character''s, for the DMs and whoever may edit it. stable: three successes (the
+            counts back to 0; it rolls no more until damage or healing). dead: three failures (health.revive brings
+            it back).'
           properties:
             successes:
               type: integer
@@ -10724,9 +10722,18 @@ components:
               type: integer
               minimum: 0
               maximum: 3
+            stable:
+              type: boolean
+            dead:
+              type: boolean
         concentrating_on:
           type: string
           description: The spell the character concentrates on.
+        concentration_save_dc:
+          type: integer
+          description: 'Damage while concentrating: the Constitution save waiting to be rolled (save.roll), DC 10
+            or half the damage, whichever is higher (up to 30 under the 2024 rules), the higher of two. For the
+            DMs and whoever may edit it.'
         slots_used:
           type: array
           description: 'Spell slots used, per level from the 1st (missing levels: none used). For the DMs and whoever
@@ -10893,8 +10900,19 @@ components:
           type: boolean
           description: 'With can_edit: the caller may cast it a spell without a slot (a DM, or the table''s cast_without_slot
             is players).'
+        can_revive:
+          type: boolean
+          description: 'With can_edit: the caller may bring it back when it''s dead (a DM, the table''s revive is
+            players, or with no campaign its owner and editors).'
         can_view_sheet:
           type: boolean
+        dice:
+          type: string
+          enum:
+          - app
+          - players
+          description: 'Who rolls its sheet''s dice: its campaign''s play.dice, or with no campaign the character''s
+            own play.dice.'
     VttMemberScene:
       type: object
       required:
@@ -12261,19 +12279,29 @@ components:
         move goes back with the movement it spent (this turn''s in a fight, the last 15 minutes'' outside one).
         dice.roll (expression, mode, audience): the dice panel''s roll, outside the game''s own rolls, as a Rolls
         entry in the campaign log (payload source dice); it needs no scene_id and works behind the curtain. roll.sheet
-        (kind, character_id, attack, ability, skill, grip, mode, parent_entry_id): a roll the server builds from
-        the character''s sheet, as POST /campaigns/{id}/log/rolls does, belonging to the fight on the command''s
-        scene; it works behind the curtain too. initiative.roll''s rolled: the d20s a player rolled at the table,
-        when the campaign''s play.dice is players (one, or two with advantage or disadvantage); left out, the server
-        rolls. The campaign''s clock (DMs; no scene_id): clock.set (day, minute, exact: what''s left out stays),
-        clock.next (on to the start of the next part of the day). A DM''s rest moves an exact clock on 1 hour (short)
-        or 8 (long). Passing an item''s recharge time recharges it (items.recharged), or with play.dice players
-        leaves it waiting. Items: action.take with action item uses one up (a potion, a scroll) or spends item_charges
-        (default 1); spending the last rolls a d20 (last_charge_roll: the player''s, with play.dice players). spell.cast
-        with item_id casts from it, spending item_charges instead of a slot (slot none, under cast_without_slot).
-        item.undo (undo_id: the answer''s item.undo_id, or items.recharged''s; the one who did it or a DM, once,
-        within the hour, unless the item changed since). item.recharge (character_id, character_item_id, rolled:
-        each die): a waiting recharge rolled.'
+        (kind, character_id, attack, ability, skill, grip, mode, parent_entry_id, entered): a roll the server builds
+        from the character''s sheet, as POST /characters/{id}/rolls does, belonging to the fight on the command''s
+        scene; it works behind the curtain too. initiative.roll''s entered (SheetRollEntered, one combatant): the
+        total rolled at the table, when the campaign''s play.dice is players; left out, the server rolls. save.roll
+        (character_id, save: death or concentration, mode, use, skip, entered; the DMs and whoever plays it): a
+        death save while dying (a d20 and what adds to every save: 10 or more a success, a natural 20 back up with
+        1 HP, a natural 1 two failures, three successes stable, three failures dead) or the concentration save waiting
+        (a Constitution save against concentration_save_dc; failed, the concentration ends as concentration.drop''s).
+        Its card is a rolls entry (kind death or concentration, outcome passed or failed, result, a concentration
+        save''s dc). health.revive (character_id): a dead character back with 1 HP, its saves cleared and its effects
+        kept; the DMs, or its players when the table''s revive is players. Dying, becoming stable and coming back
+        write a combat note to the character''s owner and the DMs. health.update: damage at 0 HP is a failure (critical:
+        two) and ends stable; damage that leaves the maximum or more after reaching 0 kills; healing the dead is
+        a 409; stable true (Stabilize) or a third success set by hand is stable; damage while concentrating sets
+        concentration_save_dc. The campaign''s clock (DMs; no scene_id): clock.set (day, minute, exact: what''s
+        left out stays), clock.next (on to the start of the next part of the day). A DM''s rest moves an exact clock
+        on 1 hour (short) or 8 (long). Passing an item''s recharge time recharges it (items.recharged), or with
+        play.dice players leaves it waiting. Items: action.take with action item uses one up (a potion, a scroll)
+        or spends item_charges (default 1); spending the last rolls a d20 (last_charge_roll: the player''s, with
+        play.dice players). spell.cast with item_id casts from it, spending item_charges instead of a slot (slot
+        none, under cast_without_slot). item.undo (undo_id: the answer''s item.undo_id, or items.recharged''s; the
+        one who did it or a DM, once, within the hour, unless the item changed since). item.recharge (character_id,
+        character_item_id, entered: its total rolled at the table): a waiting recharge rolled.'
       properties:
         type:
           type: string
@@ -12330,6 +12358,8 @@ components:
           - clock.next
           - item.undo
           - item.recharge
+          - save.roll
+          - health.revive
         command_id:
           type: string
           format: uuid
@@ -12391,12 +12421,14 @@ components:
           type: array
           items:
             type: string
-          description: 'roll.sheet: offered bonuses and modes to use, by key (as POST /campaigns/{id}/log/rolls).'
+          description: 'roll.sheet: offered bonuses and modes to use, by key (as POST /characters/{id}/rolls).'
         skip:
           type: array
           items:
             type: string
           description: 'roll.sheet: bonuses and modes to leave off, by key (a player skips only what helps).'
+        entered:
+          $ref: '#/components/schemas/SheetRollEntered'
         choice:
           type: string
           maxLength: 40
@@ -12489,6 +12521,18 @@ components:
           type: integer
           minimum: 0
           maximum: 3
+        stable:
+          type: boolean
+          description: 'health.update: true makes a dying character stable (Spare the Dying, a Medicine check).'
+        critical:
+          type: boolean
+          description: 'health.update: the damage is a critical hit''s (two death save failures at 0 HP).'
+        save:
+          type: string
+          enum:
+          - death
+          - concentration
+          description: save.roll.
         effect_id:
           type: string
           format: uuid
@@ -12720,16 +12764,6 @@ components:
           type: string
           format: uuid
           description: item.recharge.
-        rolled:
-          type: array
-          minItems: 1
-          maxItems: 2
-          items:
-            type: integer
-            minimum: 1
-            maximum: 20
-          description: 'initiative.roll, with one combatant: the d20s rolled at the table (two with mode advantage
-            or disadvantage). item.recharge: each die of the recharge, in order.'
         area_kind:
           type: string
           enum:

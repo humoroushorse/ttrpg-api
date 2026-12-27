@@ -2,6 +2,7 @@ package tabletop
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/humoroushorse/go_dnd/internal/httpx"
@@ -98,12 +99,27 @@ func TestFeatureAndAttackEntries(t *testing.T) {
 		{Name: "Cunning Action", Source: "Rogue", Text: "you can take one of the following actions as a Bonus Action"},
 		{Name: "Unarmored Defense", Source: "Barbarian", Text: "Your AC equals 10 plus your Dexterity."},
 	}
-	got := featureEntries("feature", features, nil)
+	cunningAction := []GrantedAction{{Source: "Cunning Action", Action: "bonus", Actions: []string{ActionDash, ActionDisengage, "hide"}}}
+	got := featureEntries("feature", features, nil, cunningAction)
 	if len(got) != 1 || got[0].Key != "feature:rage" || got[0].Uses != UsesBonusAction || got[0].Detail != "As a Bonus Action, you can enter a Rage." {
 		t.Errorf("Rage once, its first sentence without markdown; Cunning Action is the standard ones: %+v", got)
 	}
-	if !cunning(CharacterSpells{Features: features}) || cunning(CharacterSpells{Features: features[:1]}) {
-		t.Error("Cunning Action comes from the feature")
+	alert := GrantedAction{Source: "Alert", Action: "special", Text: "Initiative Swap: swap your Initiative with a willing ally's."}
+	entries := standardEntries(2024, append(cunningAction, alert))
+	var bonus, other []string
+	for _, e := range entries {
+		switch e.Uses {
+		case UsesBonusAction:
+			bonus = append(bonus, e.Name)
+		case UsesOther:
+			other = append(other, e.Name+": "+e.Detail)
+		}
+	}
+	if !slices.Equal(bonus, []string{"Dash", "Disengage", "Hide"}) {
+		t.Errorf("Cunning Action's bonus actions %v", bonus)
+	}
+	if !slices.Equal(other, []string{"Initiative Swap: swap your Initiative with a willing ally's."}) {
+		t.Errorf("Alert's line %v", other)
 	}
 	attacks := attackEntries([]CharacterAttack{{Name: "Longsword", Bonus: 5, Damage: "1d8+3 Slashing", Versatile: "1d10+3"}})
 	if len(attacks) != 1 || attacks[0].Key != "attack:longsword" || attacks[0].Detail != "+5 to hit, 1d8+3 Slashing (1d10+3 two-handed)" {
@@ -129,12 +145,12 @@ func TestMonsterEntries(t *testing.T) {
 
 func TestDescribeStandardActions(t *testing.T) {
 	rules := map[string]string{"dash": "<p>When you take the Dash action, you gain extra movement. It lasts the turn.</p>"}
-	got := describe(standardEntries(2024, false), 2024, rules)
+	got := describe(standardEntries(2024, nil), 2024, rules)
 	dash := got[1]
 	if dash.Code != ActionDash || dash.Detail != "When you take the Dash action, you gain extra movement." || dash.RulesHTML == "" {
 		t.Errorf("2024: the glossary's first sentence and its text: %+v", dash)
 	}
-	old := describe(standardEntries(2014, false), 2014, rules)
+	old := describe(standardEntries(2014, nil), 2014, rules)
 	for _, e := range old {
 		if e.Detail == "" || e.RulesHTML != "" {
 			t.Errorf("2014: a line of our own for each, no glossary text: %+v", e)

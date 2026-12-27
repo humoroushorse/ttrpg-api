@@ -15,20 +15,20 @@ import (
 // InitiativeRoller puts a character's initiative rolled from its sheet page into the fight waiting for it (its
 // token's combatant in the campaign's running fight, not rolled yet), as the fight's own roll does, in the roll's
 // transaction. A nil entry: no fight waits for it. The returned function sends the fight's events and the entry once
-// it commits. The table is one; main hands it over (playlog can't import it).
+// it commits. With entered, the player's total rolled with real dice (the caller has checked the campaign allows it).
+// The table is one; main hands it over (playlog can't import it).
 type InitiativeRoller interface {
 	SheetInitiative(ctx context.Context, tx pgx.Tx, who access.Campaign, characterID, userID uuid.UUID, mode string,
-		opID *uuid.UUID) (*Entry, func(context.Context), error)
+		entered *Entered, opID *uuid.UUID) (*Entry, func(context.Context), error)
 }
 
 // SetInitiativeRoller hands the log the table's initiative roll. Call it at startup.
 func (h *LogRoutes) SetInitiativeRoller(r InitiativeRoller) { h.initiative = r }
 
 // rollInCampaign rolls from a character's sheet into the campaign's log, and sends what it wrote after the commit.
-// From the character's own route (fromSheet), initiative goes to the fight waiting for it first; with none, it's a
-// card like any other roll.
-func (h *LogRoutes) rollInCampaign(ctx context.Context, campaignID uuid.UUID, body sheetRollBody, opID *uuid.UUID,
-	fromSheet bool) (Entry, error) {
+// Initiative goes to the fight waiting for it first; with none, it's a card like any other roll.
+func (h *LogRoutes) rollInCampaign(ctx context.Context, campaignID uuid.UUID, body sheetRollBody, opID *uuid.UUID) (
+	Entry, error) {
 	var out Entry
 	var updated *Entry
 	var written bool
@@ -46,8 +46,11 @@ func (h *LogRoutes) rollInCampaign(ctx context.Context, campaignID uuid.UUID, bo
 		}
 		in := SheetRoll{CampaignID: campaignID, UserID: userID, DM: who.Role == access.DM,
 			CharacterID: body.CharacterID, Mode: body.Mode, Request: body.request(), ParentEntryID: body.ParentEntryID,
-			OpID: opID}
-		if fromSheet && body.Kind == sheetroll.KindInitiative && body.ParentEntryID == nil && body.CharacterID != nil {
+			OpID: opID, Entered: body.Entered, Dice: who.Play.Dice}
+		if err := AllowEntered(in.Entered, in.Dice, true); err != nil {
+			return err
+		}
+		if body.Kind == sheetroll.KindInitiative && body.ParentEntryID == nil && body.CharacterID != nil {
 			entry, sendFight, err := h.fightInitiative(ctx, tx, who, in)
 			if err != nil || entry != nil {
 				if entry != nil {
@@ -95,5 +98,5 @@ func (h *LogRoutes) fightInitiative(ctx context.Context, tx pgx.Tx, who access.C
 	if _, err := rollerFor(ctx, tx, in, *in.CharacterID); err != nil {
 		return nil, nil, err
 	}
-	return h.initiative.SheetInitiative(ctx, tx, who, *in.CharacterID, in.UserID, in.Mode, in.OpID)
+	return h.initiative.SheetInitiative(ctx, tx, who, *in.CharacterID, in.UserID, in.Mode, in.Entered, in.OpID)
 }

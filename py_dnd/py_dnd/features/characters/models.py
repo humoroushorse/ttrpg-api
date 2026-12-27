@@ -66,6 +66,8 @@ class Character(MixinBookeeping, MixinSoftDelete, DndSchemaBase):
     currency: Mapped[dict[str, Any]] = mapped_column(server_default=EMPTY_JSON_OBJECT, nullable=False)
     # alignment, appearance, backstory, personality, ideals, bonds, flaws, portrait
     details: Mapped[dict[str, Any]] = mapped_column(server_default=EMPTY_JSON_OBJECT, nullable=False)
+    # its own play settings, used with no campaign: {dice: app | players}, as a campaign's settings.play
+    play: Mapped[dict[str, Any]] = mapped_column(server_default=EMPTY_JSON_OBJECT, nullable=False)
     # +1 on every write; a write based on an older version is a conflict (offline sync)
     version: Mapped[int] = mapped_column(server_default="1", nullable=False)
 

@@ -31,7 +31,7 @@ const (
 
 var playCommandFields = map[string][]string{
 	HealthUpdate: {"character_id", "token_id", "damage", "heal", "hp_current", "hp_temp", "hp_max", "armor_class",
-		"exhaustion", "death_successes", "death_failures"},
+		"exhaustion", "death_successes", "death_failures", "stable", "critical"},
 	HealthUndo: {"character_id", "token_id"},
 	EffectAdd: {"character_id", "token_id", "effect_kind", "condition", "name", "polarity", "key", "concentration",
 		"source_character_id", "spell_id", "choice", "duration_amount", "duration_unit", "visibility", "ends_at",
@@ -163,6 +163,7 @@ func (c *command) updateHealth() (Event, error) {
 	}
 	state := t.state
 	var maxHP int32
+	edition := 0
 	if t.characterID != nil {
 		for _, key := range []string{"hp_max", "armor_class"} {
 			if c.f.has(key) {
@@ -173,7 +174,7 @@ func (c *command) updateHealth() (Event, error) {
 		if err != nil {
 			return Event{}, err
 		}
-		maxHP = int32(max(stats.MaxHP, 1))
+		maxHP, edition = int32(max(stats.MaxHP, 1)), stats.Edition
 		ac := int32(max(stats.ArmorClass, 0))
 		state.ArmorClass = &ac
 	} else {
@@ -208,18 +209,23 @@ func (c *command) updateHealth() (Event, error) {
 		}
 		maxHP = *state.Max
 	}
-	after, err := state.apply(ch, maxHP)
+	after, err := state.apply(ch, maxHP, edition)
 	if err != nil {
 		return Event{}, err
 	}
 	if err := c.noteDown(t, after); err != nil {
 		return Event{}, err
 	}
+	if t.characterID != nil {
+		if err := c.noteLife(*t.characterID, t.state, after); err != nil {
+			return Event{}, err
+		}
+	}
 	return c.save(t, after)
 }
 
-// healthChange reads health.update's damage, healing, hit points and temporary hit points; exhaustion and death saves
-// are a character's, not a marker's.
+// healthChange reads health.update's damage (critical: a critical hit's), healing, hit points and temporary hit
+// points; exhaustion, death saves and stable are a character's, not a marker's.
 func (f fields) healthChange(marker bool) (change, error) {
 	var ch change
 	for _, n := range []struct {
@@ -235,6 +241,15 @@ func (f fields) healthChange(marker bool) (change, error) {
 		return ch, err
 	}
 	ch.setCurrent = present
+	if _, err := f.decode("critical", &ch.critical, false); err != nil {
+		return ch, err
+	}
+	if _, err := f.decode("stable", &ch.stable, false); err != nil {
+		return ch, err
+	}
+	if ch.stable != nil && marker {
+		return ch, httpx.Unprocessable("stable: a character's, not a marker's")
+	}
 	for _, n := range []struct {
 		key string
 		dst **int16
@@ -361,6 +376,7 @@ func (c *command) addEffect() ([]Event, error) {
 	after.Effects = list
 	if e.Concentration && t.characterID != nil && *t.characterID == *e.SourceCharacterID {
 		after.ConcentratingOn = &e.Name
+		after.ConcentrationSaveDC = nil // a new concentration: the old one's save is moot
 	}
 	ev, err := c.save(t, after)
 	if err != nil {
@@ -437,23 +453,7 @@ func (c *command) dropConcentration() ([]Event, error) {
 	if !c.viewer.fullHealth(id) {
 		return nil, httpx.Forbidden("only the campaign's DMs and its player can end its concentration")
 	}
-	events, err := c.endConcentrationSpells(id, nil)
-	if err != nil {
-		return nil, err
-	}
-	held, err := c.endConcentration(id, "")
-	if err != nil {
-		return nil, err
-	}
-	events = append(events, held...)
-	ev, err := c.setConcentration(id, nil)
-	if err != nil {
-		return nil, err
-	}
-	if ev != nil {
-		events = append(events, *ev)
-	}
-	return events, nil
+	return c.endConcentrationOf(id)
 }
 
 // endConcentration removes every effect the source's concentration holds up (except on the spell keep,
@@ -533,6 +533,7 @@ func (c *command) setConcentration(id uuid.UUID, spell *string) (*Event, error) 
 	}
 	after := t.state
 	after.ConcentratingOn = spell
+	after.ConcentrationSaveDC = nil // a new concentration: the old one's save is moot
 	ev, err := c.save(t, after)
 	return &ev, err
 }

@@ -62,8 +62,11 @@ func TestOwnLogRolls(t *testing.T) {
 				Expression: dice.Expression{{Sign: 1, Count: 1, Sides: 20}, {Sign: 1, Value: &seven, Label: "DEX"}}}, nil
 		}
 		if r.Kind == sheetroll.KindDamage {
-			return sheetroll.Built{Purpose: "Club damage", Mode: dice.Normal,
-				Expression: dice.Expression{{Sign: 1, Count: 1, Sides: 6}}}, nil
+			club := dice.Expression{{Sign: 1, Count: 1, Sides: 6}}
+			if r.Critical {
+				club = club.Doubled()
+			}
+			return sheetroll.Built{Purpose: "Club damage", Mode: dice.Normal, Expression: club}, nil
 		}
 		return sheetroll.Built{Purpose: "Club attack", Mode: dice.Normal, Spent: []uuid.UUID{dieID},
 			Damage:     &sheetroll.DamageOffer{Attack: "Club"},
@@ -126,13 +129,44 @@ func TestOwnLogRolls(t *testing.T) {
 	if len(page) != 3 || page[0].ID != initiative.ID || page[1].ID != damage.ID || page[2].ID != attack.ID {
 		t.Errorf("the log's page: %d entries", len(page))
 	}
+	// rolled with real dice: the total as told, its natural 20 making the damage a critical hit's
+	entered, err := roll(sheetRollBody{Kind: sheetroll.KindAttack, Attack: "Club", Mode: dice.Normal,
+		Entered: &Entered{Total: total(27), Natural: 20}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var told RollPayload
+	if err := json.Unmarshal(entered.Payload, &told); err != nil || told.Origin != OriginEntered || told.Total != 27 ||
+		told.Natural != 20 || told.Expected == nil || told.Expected.Max != 27 || len(told.Terms[0].Rolls) != 0 {
+		t.Errorf("the entered attack: %+v (%v)", told, err)
+	}
+	if entered.Body != "Club attack: entered 27, a natural 20 (1d20 + 7)" {
+		t.Errorf("the entered attack's body: %q", entered.Body)
+	}
+	if _, err := roll(sheetRollBody{Kind: sheetroll.KindDamage, ParentEntryID: &entered.ID,
+		Entered: &Entered{Total: total(13)}}, nil); err == nil {
+		t.Error("13 damage from a critical 1d6: want a 422")
+	}
+	critical, err := roll(sheetRollBody{Kind: sheetroll.KindDamage, ParentEntryID: &entered.ID,
+		Entered: &Entered{Total: total(11)}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(critical.Payload, &told); err != nil || !told.Critical || told.Total != 11 ||
+		told.ExpectedCritical != nil || told.Note != "" {
+		t.Errorf("the entered critical damage: %+v (%v)", told, err)
+	}
+	// the server's rolls say so too
+	if err := json.Unmarshal(attack.Payload, &told); err != nil || told.Origin != OriginServer {
+		t.Errorf("the server's attack: origin %q (%v)", told.Origin, err)
+	}
 }
 
 // waitingFight is a fight waiting for every character's initiative.
 type waitingFight struct{ rolled []uuid.UUID }
 
 func (w *waitingFight) SheetInitiative(_ context.Context, _ pgx.Tx, _ access.Campaign, characterID, _ uuid.UUID,
-	_ string, _ *uuid.UUID) (*Entry, func(context.Context), error) {
+	_ string, _ *Entered, _ *uuid.UUID) (*Entry, func(context.Context), error) {
 	w.rolled = append(w.rolled, characterID)
 	return &Entry{ID: uuid.New()}, func(context.Context) {}, nil
 }

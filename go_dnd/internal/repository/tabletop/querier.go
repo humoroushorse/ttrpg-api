@@ -57,7 +57,8 @@ type Querier interface {
 	CatalogSpellForCast(ctx context.Context, id uuid.UUID) (CatalogSpellForCastRow, error)
 	// A live catalog spell's name, for a cast area naming only the spell.
 	CatalogSpellName(ctx context.Context, id uuid.UUID) (string, error)
-	// A live character: its owner, whether the caller may edit it, and the caller's role in its campaign.
+	// A live character: its owner, whether the caller may edit it, the caller's role in its campaign, and its own play
+	// settings (who rolls its dice with no campaign).
 	CharacterAccess(ctx context.Context, arg CharacterAccessParams) (CharacterAccessRow, error)
 	// A character's starred and recently used actions and spells.
 	CharacterActions(ctx context.Context, arg CharacterActionsParams) ([]DndVttCharacterAction, error)

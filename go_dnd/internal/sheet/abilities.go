@@ -76,7 +76,7 @@ func (c *computer) abilities() {
 				st.add(inc.source, "add", inc.amount, "")
 			}
 		}
-		c.applyModifiers(&st, "ability."+a)
+		c.applyModifiers(&st, "ability:"+a)
 		if st.Value > 30 || st.Value < 1 {
 			limit := 30
 			if st.Value < 1 {
@@ -85,11 +85,24 @@ func (c *computer) abilities() {
 			st.add("Hard limit", "set", limit, "scores stay between 1 and 30")
 		}
 		st.Roll, st.Advantage, st.Disadvantage = "", nil, nil
-		sh.Abilities[a] = Ability{Score: st, Modifier: mod(st.Value)}
+		check := Stat{}
+		check.add(AbilityName(a)+" modifier", "base", mod(st.Value), "")
+		c.rollModifiers(&check, RollTargets("check", a)...)
+		sh.Abilities[a] = Ability{Score: st, Modifier: mod(st.Value), Check: check}
 	}
 }
 
 func (c *computer) abilityMod(a string) int { return c.sheet.Abilities[a].Modifier }
+
+// AbilityName is an ability's code as its name: wis → Wisdom.
+func AbilityName(code string) string {
+	for name, c := range abilityNames {
+		if c == code {
+			return strings.ToUpper(name[:1]) + name[1:]
+		}
+	}
+	return code
+}
 
 func abilityLabel(a string) string {
 	if a == "" {
@@ -127,13 +140,18 @@ func (c *computer) saves() {
 		}
 		c.rollBonuses(&sv.Stat, "saving_throw", "saving_throw:"+a)
 		c.rollModifiers(&sv.Stat, "saving_throw", "saving_throw:"+a)
-		c.applyModifiers(&sv.Stat, "save.all")
-		c.applyModifiers(&sv.Stat, "save."+a)
+		c.applyModifiers(&sv.Stat, "saving_throw")
+		c.applyModifiers(&sv.Stat, "saving_throw:"+a)
 		c.sheet.SavingThrows[a] = sv
 	}
+	c.sheet.DeathSave = Stat{}
+	c.rollBonuses(&c.sheet.DeathSave, "saving_throw")
+	c.rollModifiers(&c.sheet.DeathSave, "saving_throw")
+	c.applyModifiers(&c.sheet.DeathSave, "saving_throw")
 	for _, e := range c.effects(false, "roll_modifier") {
-		if e.Condition != "" {
-			c.sheet.Conditional = append(c.sheet.Conditional, RollNote{Mod: e.Mod, On: e.On, Condition: e.Condition, Source: e.src.label, Text: e.Text})
+		if len(e.Vs) > 0 {
+			c.sheet.Conditional = append(c.sheet.Conditional, RollNote{Mod: e.Mod, On: e.On,
+				Condition: strings.Join(e.Vs, " or "), Source: e.src.label, Text: e.Text})
 		}
 	}
 }
@@ -204,7 +222,7 @@ func (c *computer) skills() {
 		}
 		c.rollBonuses(&sk.Stat, "ability_check", "ability_check:"+a, "ability_check:"+code)
 		c.rollModifiers(&sk.Stat, "ability_check", "ability_check:"+a, "ability_check:"+code)
-		c.applyModifiers(&sk.Stat, "skill."+code)
+		c.applyModifiers(&sk.Stat, "ability_check:"+code)
 		c.sheet.Skills[code] = sk
 	}
 	c.sheet.Passive = map[string]Stat{}
@@ -212,7 +230,7 @@ func (c *computer) skills() {
 		st := Stat{}
 		st.add("Base", "base", 10, "")
 		st.add(strings.ToUpper(code[:1])+code[1:], "add", c.sheet.Skills[code].Value, "")
-		c.applyModifiers(&st, "passive."+code)
+		c.applyModifiers(&st, "passive:"+code)
 		st.Roll, st.Advantage, st.Disadvantage = "", nil, nil
 		c.sheet.Passive[code] = st
 	}

@@ -94,7 +94,7 @@ func (c *command) speaker() (string, error) {
 
 // logInitiative: a combatant's initiative roll, in its fight. A marker's goes to the DMs, under its true name.
 // logInitiative writes the roll's card: the d20, then bonus (the sheet's terms, rolled), and why the d20 had
-// advantage or disadvantage.
+// advantage or disadvantage. One rolled at the table is enterInitiative's.
 func (c *command) logInitiative(f *fight, cb *db.DndVttCombatant, tok TokenRecord, mode string,
 	bonus dice.Expression, reasons []string) error {
 	if c.q == nil {
@@ -110,7 +110,15 @@ func (c *command) logInitiative(f *fight, cb *db.DndVttCombatant, tok TokenRecor
 	return c.writeLog(playlog.Draft{Kind: playlog.KindRolls, EncounterID: &id, Audience: audience,
 		CharacterID: tok.CharacterID, Speaker: logName(tok, true), Body: playlog.RollBody("Initiative", terms, total),
 		Payload: playlog.RollPayload{Roll: RollInitiative, Purpose: "Initiative", Expression: terms.String(), Mode: mode,
-			Terms: terms, Total: total, ModeReasons: reasons}})
+			Terms: terms, Total: total, ModeReasons: reasons, Origin: playlog.OriginServer}})
+}
+
+// origin is a game roll's: entered when the command carried the dice rolled at the table in field, else the server's.
+func (c *command) origin(field string) string {
+	if c.f.has(field) {
+		return playlog.OriginEntered
+	}
+	return playlog.OriginServer
 }
 
 // d20Term is a d20 already rolled: kept, and with advantage or disadvantage both, the other dropped.
@@ -251,7 +259,7 @@ func (c *command) logItemUse(characterID uuid.UUID, result *ItemUseResult) error
 	return c.writeLog(playlog.Draft{Kind: playlog.KindRolls, EncounterID: fightID, Audience: audience,
 		CharacterID: &characterID, Speaker: name, Body: body,
 		Payload: playlog.RollPayload{Roll: RollLastCharge, Purpose: purpose, Expression: terms.String(), Terms: terms,
-			Total: roll, Item: result.Name}})
+			Total: roll, Item: result.Name, Origin: c.origin("last_charge_roll")}})
 }
 
 // logItemUndo: a use of a character's items taken back.
@@ -303,10 +311,16 @@ func (c *command) logRecharges(characterID uuid.UUID, items []rechargedItem) err
 				}
 			}
 			purpose := it.Name + " recharge"
-			d.Body = fmt.Sprintf("%s. %s back: %d of %d", playlog.RollBody(purpose, terms, total),
-				howMany(*it.Regained, "charge"), it.ChargesLeft, it.ChargesMax)
-			d.Payload = playlog.RollPayload{Roll: RollRecharge, Purpose: purpose, Expression: terms.String(), Terms: terms,
-				Total: total, Item: it.Name, Regained: it.Regained}
+			payload := playlog.RollPayload{Roll: RollRecharge, Purpose: purpose, Expression: terms.String(),
+				Terms: terms, Total: total, Item: it.Name, Regained: it.Regained, Origin: playlog.OriginServer}
+			rolled := playlog.RollBody(purpose, terms, total)
+			if it.told != nil {
+				payload.Total, payload.Origin = *it.told, playlog.OriginEntered
+				rolled = playlog.EnteredBody(purpose, payload)
+			}
+			d.Body = fmt.Sprintf("%s. %s back: %d of %d", rolled, howMany(*it.Regained, "charge"), it.ChargesLeft,
+				it.ChargesMax)
+			d.Payload = payload
 		}
 		if err := c.writeLog(d); err != nil {
 			return err

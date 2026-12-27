@@ -577,8 +577,10 @@
             {
               "type": "speed",
               "value": 35,
-              "kind": "walk",
-              "option": "Wood Elf"
+              "option": "Wood Elf",
+              "on": [
+                "speed:walk"
+              ]
             },
             {
               "type": "grant_spell",
@@ -653,10 +655,12 @@
             {
               "type": "roll_modifier",
               "text": "Advantage on saving throws to avoid or end the Charmed condition",
-              "condition": "charmed",
               "mod": "advantage",
               "on": [
                 "saving_throw"
+              ],
+              "vs": [
+                "charmed"
               ]
             }
           ]

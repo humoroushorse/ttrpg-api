@@ -93,11 +93,11 @@ func (c *command) speedOf(tok TokenRecord) (*int32, error) {
 		if err != nil {
 			return nil, err
 		}
-		// no species yet: the sheet has no speed
-		if stats.Speed <= 0 {
+		// no species yet: the sheet has no speed (a Grappled 0 is a speed)
+		if !stats.HasSpeed {
 			return nil, nil
 		}
-		speed := int32(stats.Speed)
+		speed := int32(max(stats.Speed, 0))
 		return &speed, nil
 	case tok.MonsterID != nil:
 		speed, err := c.q.MonsterSpeed(c.ctx, *tok.MonsterID)

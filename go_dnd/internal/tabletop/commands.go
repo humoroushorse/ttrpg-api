@@ -38,7 +38,7 @@ func init() {
 	for _, more := range []map[string][]string{playCommandFields, encounterCommandFields, monsterCommandFields,
 		areaCommandFields, measureCommandFields, savedMarkerCommandFields, summonCommandFields, linkCommandFields,
 		spellCommandFields, actionCommandFields, movementCommandFields, useCommandFields, diceCommandFields,
-		clockCommandFields, itemCommandFields} {
+		clockCommandFields, itemCommandFields, saveCommandFields} {
 		for typ, keys := range more {
 			commandFields[typ] = keys
 		}
@@ -222,6 +222,10 @@ func (h *TableRoutes) PostVttCommand(w http.ResponseWriter, r *http.Request, id 
 			events, err = one(c.updateHealth())
 		case HealthUndo:
 			events, err = one(c.undoHealth())
+		case HealthRevive:
+			events, err = c.revive()
+		case SaveRoll:
+			events, err = c.rollSave()
 		case EffectAdd:
 			events, err = c.addEffect()
 		case EffectRemove:

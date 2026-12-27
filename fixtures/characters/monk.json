@@ -47,7 +47,18 @@
             {
               "type": "martial_arts",
               "text": "Unarmed Strikes and Monk weapons can use Dexterity and deal your Martial Arts die.",
-              "table": "Martial Arts"
+              "table": "Martial Arts",
+              "weapon_kinds": [
+                {
+                  "category": "simple",
+                  "kind": "melee"
+                },
+                {
+                  "category": "martial",
+                  "kind": "melee",
+                  "property": "light"
+                }
+              ]
             }
           ]
         },
@@ -60,11 +71,11 @@
               "text": "While you aren't wearing armor or wielding a Shield, your base Armor Class equals 10 plus your Dexterity and Wisdom modifiers.",
               "ability": "wis",
               "value": 10,
-              "on": [
+              "add_dex": true,
+              "while": [
                 "unarmored",
                 "no_shield"
-              ],
-              "add_dex": true
+              ]
             }
           ]
         },
@@ -78,12 +89,14 @@
           "effects": [
             {
               "type": "speed",
-              "on": [
+              "table": "Unarmored Movement",
+              "while": [
                 "unarmored",
                 "no_shield"
               ],
-              "kind": "walk",
-              "table": "Unarmored Movement"
+              "on": [
+                "speed:walk"
+              ]
             }
           ]
         },

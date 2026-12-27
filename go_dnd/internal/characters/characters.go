@@ -84,6 +84,7 @@ type Character struct {
 	AbilityRollCount int32           `json:"ability_roll_count"`
 	Currency         json.RawMessage `json:"currency"`
 	Details          json.RawMessage `json:"details"`
+	Play             Play            `json:"play"`
 	Version          int32           `json:"version"`
 	CreatedAt        string          `json:"created_at"`
 	CreatedBy        *uuid.UUID      `json:"created_by"`
@@ -91,6 +92,12 @@ type Character struct {
 	UpdatedBy        *uuid.UUID      `json:"updated_by"`
 	// what the caller may do with it (the list fills in owner and editor only)
 	Viewer *Viewer `json:"viewer,omitempty"`
+}
+
+// Play is the character's own play settings, used when it has no campaign (in one, the campaign's decide).
+type Play struct {
+	// app: the server rolls its dice; players: its player rolls real dice and enters the results
+	Dice string `json:"dice"`
 }
 
 // Detail is a character with its whole build: what GET /characters/{id} and every write answer with.
@@ -131,7 +138,8 @@ func toCharacter(c db.DndCharacter, campaignID uuid.UUID, r rules.Rules, from st
 	out := Character{
 		ID: c.ID, OwnerID: c.OwnerID, Name: c.Name, CurrentLevel: c.CurrentLevel, Rules: r, RulesFrom: from,
 		AbilityMethod: c.AbilityMethod, BaseScores: c.BaseScores, AbilityRolls: c.AbilityRolls,
-		AbilityRollCount: c.AbilityRollCount, Currency: c.Currency, Details: c.Details, Version: c.Version,
+		AbilityRollCount: c.AbilityRollCount, Currency: c.Currency, Details: c.Details,
+		Play: Play{Dice: access.CharacterPlay(c.Play).Dice}, Version: c.Version,
 		CreatedAt: httpx.Timestamp(c.CreatedAt.Time), CreatedBy: c.CreatedBy,
 		UpdatedAt: httpx.Timestamp(c.UpdatedAt.Time), UpdatedBy: c.UpdatedBy,
 	}
@@ -360,10 +368,10 @@ func (h *CharacterRoutes) create(ctx context.Context, r *http.Request) (Detail, 
 }
 
 // UpdateCharacter is PATCH /characters/{entity_id}: name, current_level, currency, details, rules
-// (merged into its own; a campaign's characters use the campaign's), and class_id (changes the
-// class on every planned level; single class until multiclassing).
+// (merged into its own; a campaign's characters use the campaign's), play (its own, merged; used with no
+// campaign), and class_id (changes the class on every planned level; single class until multiclassing).
 func (h *CharacterRoutes) UpdateCharacter(w http.ResponseWriter, r *http.Request, id api.EntityId, _ api.UpdateCharacterParams) {
-	f, err := readFields(r, "name", "current_level", "currency", "details", "rules", "class_id")
+	f, err := readFields(r, "name", "current_level", "currency", "details", "rules", "play", "class_id")
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -423,8 +431,15 @@ func (h *CharacterRoutes) UpdateCharacter(w http.ResponseWriter, r *http.Request
 			ownRules, _ = json.Marshal(merged)
 			before["rules"], after["rules"] = json.RawMessage(c.Rules), json.RawMessage(ownRules)
 		}
+		play, err := playSettings(f, c.Play)
+		if err != nil {
+			return change{}, err
+		}
+		if _, ok := f["play"]; ok {
+			before["play"], after["play"] = json.RawMessage(c.Play), json.RawMessage(play)
+		}
 		if err := q.UpdateCharacter(ctx, db.UpdateCharacterParams{ID: id, UserID: &userID, Name: name, CurrentLevel: level,
-			Rules: ownRules, Currency: currency, Details: details}); err != nil {
+			Rules: ownRules, Currency: currency, Details: details, Play: play}); err != nil {
 			return change{}, err
 		}
 		var classID uuid.UUID
@@ -445,6 +460,28 @@ func (h *CharacterRoutes) UpdateCharacter(w http.ResponseWriter, r *http.Request
 		}
 		return change{action: "character.update", entity: "character", entityID: &c.ID, before: before, after: after}, nil
 	})
+}
+
+// playSettings is character.play after a write: current's, with what the write sets (only dice: app or players).
+func playSettings(f fields, current []byte) ([]byte, error) {
+	var patch map[string]json.RawMessage
+	present, err := f.decode("play", &patch, false)
+	if err != nil || !present {
+		return current, err
+	}
+	if patch == nil {
+		return nil, httpx.Unprocessable("play must be an object")
+	}
+	play := Play{Dice: access.CharacterPlay(current).Dice}
+	for key, raw := range patch {
+		if key != "dice" {
+			return nil, httpx.Unprocessable("play.%s: only dice", key)
+		}
+		if json.Unmarshal(raw, &play.Dice) != nil || (play.Dice != access.DiceApp && play.Dice != access.DicePlayers) {
+			return nil, httpx.Unprocessable("play.dice: app or players")
+		}
+	}
+	return json.Marshal(play)
 }
 
 // checkClass refuses a class the rules don't offer, or one deleted from the catalog.

@@ -1006,25 +1006,27 @@ func (q *Queries) CharacterPlayersOn(ctx context.Context, arg CharacterPlayersOn
 }
 
 const characterState = `-- name: CharacterState :one
-SELECT hp_current, hp_max, hp_temp, armor_class, effects, exhaustion, death_successes, death_failures,
-       concentrating_on, slots_used, pact_slots_used, uses_used
+SELECT hp_current, hp_max, hp_temp, armor_class, effects, exhaustion, death_successes, death_failures, stable,
+       concentrating_on, concentration_save_dc, slots_used, pact_slots_used, uses_used
 FROM dnd.character_state
 WHERE character_id = $1::uuid
 `
 
 type CharacterStateRow struct {
-	HpCurrent       *int32  `json:"hp_current"`
-	HpMax           *int32  `json:"hp_max"`
-	HpTemp          int32   `json:"hp_temp"`
-	ArmorClass      *int32  `json:"armor_class"`
-	Effects         []byte  `json:"effects"`
-	Exhaustion      int16   `json:"exhaustion"`
-	DeathSuccesses  int16   `json:"death_successes"`
-	DeathFailures   int16   `json:"death_failures"`
-	ConcentratingOn *string `json:"concentrating_on"`
-	SlotsUsed       []int16 `json:"slots_used"`
-	PactSlotsUsed   int16   `json:"pact_slots_used"`
-	UsesUsed        []byte  `json:"uses_used"`
+	HpCurrent           *int32  `json:"hp_current"`
+	HpMax               *int32  `json:"hp_max"`
+	HpTemp              int32   `json:"hp_temp"`
+	ArmorClass          *int32  `json:"armor_class"`
+	Effects             []byte  `json:"effects"`
+	Exhaustion          int16   `json:"exhaustion"`
+	DeathSuccesses      int16   `json:"death_successes"`
+	DeathFailures       int16   `json:"death_failures"`
+	Stable              bool    `json:"stable"`
+	ConcentratingOn     *string `json:"concentrating_on"`
+	ConcentrationSaveDc *int16  `json:"concentration_save_dc"`
+	SlotsUsed           []int16 `json:"slots_used"`
+	PactSlotsUsed       int16   `json:"pact_slots_used"`
+	UsesUsed            []byte  `json:"uses_used"`
 }
 
 // A character's play state, in a campaign or not. No row: never changed (full hit points, no effects).
@@ -1040,7 +1042,9 @@ func (q *Queries) CharacterState(ctx context.Context, characterID uuid.UUID) (Ch
 		&i.Exhaustion,
 		&i.DeathSuccesses,
 		&i.DeathFailures,
+		&i.Stable,
 		&i.ConcentratingOn,
+		&i.ConcentrationSaveDc,
 		&i.SlotsUsed,
 		&i.PactSlotsUsed,
 		&i.UsesUsed,
@@ -1320,7 +1324,8 @@ SELECT t.id, t.campaign_id, t.scene_id, t.kind, t.character_id, t.controller_cha
        t.armor_class AS token_armor_class, t.effects AS token_effects,
        c.name AS character_name, COALESCE(c.details ->> 'portrait', '')::varchar AS character_portrait,
        cs.hp_current, cs.hp_max, cs.hp_temp, cs.armor_class, cs.effects, cs.exhaustion, cs.death_successes,
-       cs.death_failures, cs.concentrating_on, cs.slots_used, cs.pact_slots_used, cs.uses_used,
+       cs.death_failures, cs.stable, cs.concentrating_on, cs.concentration_save_dc, cs.slots_used, cs.pact_slots_used,
+       cs.uses_used,
        dnd_vtt.character_players_at(t.campaign_id, COALESCE(t.character_id, t.controller_character_id))::uuid[] AS players_at
 FROM dnd_vtt.combatant cb
 JOIN dnd_vtt.scene_token t ON t.id = cb.token_id
@@ -1374,7 +1379,9 @@ type CombatantTokensElsewhereRow struct {
 	Exhaustion            *int16             `json:"exhaustion"`
 	DeathSuccesses        *int16             `json:"death_successes"`
 	DeathFailures         *int16             `json:"death_failures"`
+	Stable                *bool              `json:"stable"`
 	ConcentratingOn       *string            `json:"concentrating_on"`
+	ConcentrationSaveDc   *int16             `json:"concentration_save_dc"`
 	SlotsUsed             []int16            `json:"slots_used"`
 	PactSlotsUsed         *int16             `json:"pact_slots_used"`
 	UsesUsed              []byte             `json:"uses_used"`
@@ -1430,7 +1437,9 @@ func (q *Queries) CombatantTokensElsewhere(ctx context.Context, arg CombatantTok
 			&i.Exhaustion,
 			&i.DeathSuccesses,
 			&i.DeathFailures,
+			&i.Stable,
 			&i.ConcentratingOn,
+			&i.ConcentrationSaveDc,
 			&i.SlotsUsed,
 			&i.PactSlotsUsed,
 			&i.UsesUsed,
@@ -3166,36 +3175,40 @@ func (q *Queries) RestoreScenes(ctx context.Context, arg RestoreScenesParams) er
 
 const saveCharacterState = `-- name: SaveCharacterState :exec
 INSERT INTO dnd.character_state (character_id, hp_current, hp_max, hp_temp, armor_class, effects, exhaustion,
-                                 death_successes, death_failures, concentrating_on, slots_used, pact_slots_used,
-                                 uses_used, created_by, updated_by)
+                                 death_successes, death_failures, stable, concentrating_on, concentration_save_dc,
+                                 slots_used, pact_slots_used, uses_used, created_by, updated_by)
 VALUES ($1::uuid, $2::int, $3::int,
         $4::int, $5::int, $6::jsonb, $7::smallint,
-        $8::smallint, $9::smallint, $10::varchar,
-        $11::smallint[], $12::smallint, $13::jsonb, $14::uuid, $14::uuid)
+        $8::smallint, $9::smallint, $10::boolean, $11::varchar,
+        $12::smallint, $13::smallint[], $14::smallint,
+        $15::jsonb, $16::uuid, $16::uuid)
 ON CONFLICT (character_id) DO UPDATE
 SET hp_current = EXCLUDED.hp_current, hp_max = EXCLUDED.hp_max, hp_temp = EXCLUDED.hp_temp,
     armor_class = EXCLUDED.armor_class, effects = EXCLUDED.effects, exhaustion = EXCLUDED.exhaustion,
-    death_successes = EXCLUDED.death_successes, death_failures = EXCLUDED.death_failures,
-    concentrating_on = EXCLUDED.concentrating_on, slots_used = EXCLUDED.slots_used,
+    death_successes = EXCLUDED.death_successes, death_failures = EXCLUDED.death_failures, stable = EXCLUDED.stable,
+    concentrating_on = EXCLUDED.concentrating_on, concentration_save_dc = EXCLUDED.concentration_save_dc,
+    slots_used = EXCLUDED.slots_used,
     pact_slots_used = EXCLUDED.pact_slots_used, uses_used = EXCLUDED.uses_used, updated_at = now(),
     updated_by = EXCLUDED.updated_by
 `
 
 type SaveCharacterStateParams struct {
-	CharacterID     uuid.UUID `json:"character_id"`
-	HpCurrent       *int32    `json:"hp_current"`
-	HpMax           *int32    `json:"hp_max"`
-	HpTemp          int32     `json:"hp_temp"`
-	ArmorClass      *int32    `json:"armor_class"`
-	Effects         []byte    `json:"effects"`
-	Exhaustion      int16     `json:"exhaustion"`
-	DeathSuccesses  int16     `json:"death_successes"`
-	DeathFailures   int16     `json:"death_failures"`
-	ConcentratingOn *string   `json:"concentrating_on"`
-	SlotsUsed       []int16   `json:"slots_used"`
-	PactSlotsUsed   int16     `json:"pact_slots_used"`
-	UsesUsed        []byte    `json:"uses_used"`
-	By              uuid.UUID `json:"by"`
+	CharacterID         uuid.UUID `json:"character_id"`
+	HpCurrent           *int32    `json:"hp_current"`
+	HpMax               *int32    `json:"hp_max"`
+	HpTemp              int32     `json:"hp_temp"`
+	ArmorClass          *int32    `json:"armor_class"`
+	Effects             []byte    `json:"effects"`
+	Exhaustion          int16     `json:"exhaustion"`
+	DeathSuccesses      int16     `json:"death_successes"`
+	DeathFailures       int16     `json:"death_failures"`
+	Stable              bool      `json:"stable"`
+	ConcentratingOn     *string   `json:"concentrating_on"`
+	ConcentrationSaveDc *int16    `json:"concentration_save_dc"`
+	SlotsUsed           []int16   `json:"slots_used"`
+	PactSlotsUsed       int16     `json:"pact_slots_used"`
+	UsesUsed            []byte    `json:"uses_used"`
+	By                  uuid.UUID `json:"by"`
 }
 
 func (q *Queries) SaveCharacterState(ctx context.Context, arg SaveCharacterStateParams) error {
@@ -3209,7 +3222,9 @@ func (q *Queries) SaveCharacterState(ctx context.Context, arg SaveCharacterState
 		arg.Exhaustion,
 		arg.DeathSuccesses,
 		arg.DeathFailures,
+		arg.Stable,
 		arg.ConcentratingOn,
+		arg.ConcentrationSaveDc,
 		arg.SlotsUsed,
 		arg.PactSlotsUsed,
 		arg.UsesUsed,
@@ -3721,7 +3736,8 @@ SELECT t.id, t.campaign_id, t.scene_id, t.kind, t.character_id, t.controller_cha
        t.armor_class AS token_armor_class, t.effects AS token_effects,
        c.name AS character_name, COALESCE(c.details ->> 'portrait', '')::varchar AS character_portrait,
        cs.hp_current, cs.hp_max, cs.hp_temp, cs.armor_class, cs.effects, cs.exhaustion, cs.death_successes,
-       cs.death_failures, cs.concentrating_on, cs.slots_used, cs.pact_slots_used, cs.uses_used,
+       cs.death_failures, cs.stable, cs.concentrating_on, cs.concentration_save_dc, cs.slots_used, cs.pact_slots_used,
+       cs.uses_used,
        dnd_vtt.character_players_at(t.campaign_id, COALESCE(t.character_id, t.controller_character_id))::uuid[] AS players_at
 FROM dnd_vtt.scene_token t
 LEFT JOIN dnd."character" c ON c.id = t.character_id
@@ -3772,7 +3788,9 @@ type SceneTokenRow struct {
 	Exhaustion            *int16             `json:"exhaustion"`
 	DeathSuccesses        *int16             `json:"death_successes"`
 	DeathFailures         *int16             `json:"death_failures"`
+	Stable                *bool              `json:"stable"`
 	ConcentratingOn       *string            `json:"concentrating_on"`
+	ConcentrationSaveDc   *int16             `json:"concentration_save_dc"`
 	SlotsUsed             []int16            `json:"slots_used"`
 	PactSlotsUsed         *int16             `json:"pact_slots_used"`
 	UsesUsed              []byte             `json:"uses_used"`
@@ -3821,7 +3839,9 @@ func (q *Queries) SceneToken(ctx context.Context, arg SceneTokenParams) (SceneTo
 		&i.Exhaustion,
 		&i.DeathSuccesses,
 		&i.DeathFailures,
+		&i.Stable,
 		&i.ConcentratingOn,
+		&i.ConcentrationSaveDc,
 		&i.SlotsUsed,
 		&i.PactSlotsUsed,
 		&i.UsesUsed,
@@ -3838,7 +3858,8 @@ SELECT t.id, t.campaign_id, t.scene_id, t.kind, t.character_id, t.controller_cha
        t.armor_class AS token_armor_class, t.effects AS token_effects,
        c.name AS character_name, COALESCE(c.details ->> 'portrait', '')::varchar AS character_portrait,
        cs.hp_current, cs.hp_max, cs.hp_temp, cs.armor_class, cs.effects, cs.exhaustion, cs.death_successes,
-       cs.death_failures, cs.concentrating_on, cs.slots_used, cs.pact_slots_used, cs.uses_used,
+       cs.death_failures, cs.stable, cs.concentrating_on, cs.concentration_save_dc, cs.slots_used, cs.pact_slots_used,
+       cs.uses_used,
        dnd_vtt.character_players_at(t.campaign_id, COALESCE(t.character_id, t.controller_character_id))::uuid[] AS players_at
 FROM dnd_vtt.scene_token t
 LEFT JOIN dnd."character" c ON c.id = t.character_id
@@ -3885,7 +3906,9 @@ type SceneTokensRow struct {
 	Exhaustion            *int16             `json:"exhaustion"`
 	DeathSuccesses        *int16             `json:"death_successes"`
 	DeathFailures         *int16             `json:"death_failures"`
+	Stable                *bool              `json:"stable"`
 	ConcentratingOn       *string            `json:"concentrating_on"`
+	ConcentrationSaveDc   *int16             `json:"concentration_save_dc"`
 	SlotsUsed             []int16            `json:"slots_used"`
 	PactSlotsUsed         *int16             `json:"pact_slots_used"`
 	UsesUsed              []byte             `json:"uses_used"`
@@ -3942,7 +3965,9 @@ func (q *Queries) SceneTokens(ctx context.Context, sceneID uuid.UUID) ([]SceneTo
 			&i.Exhaustion,
 			&i.DeathSuccesses,
 			&i.DeathFailures,
+			&i.Stable,
 			&i.ConcentratingOn,
+			&i.ConcentrationSaveDc,
 			&i.SlotsUsed,
 			&i.PactSlotsUsed,
 			&i.UsesUsed,

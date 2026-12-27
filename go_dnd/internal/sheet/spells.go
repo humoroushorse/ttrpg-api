@@ -97,8 +97,9 @@ func (k *casting) isSpellPick(ch Choice, kind string) bool {
 
 // GrantedSpell is a spell a feat or species trait gives (class spells are prepared, not granted).
 type GrantedSpell struct {
-	Spell   string `json:"spell,omitempty"` // the catalog slug of a fixed spell (misty-step)
-	Name    string `json:"name,omitempty"`  // a picked spell's name
+	Spell   string `json:"spell,omitempty"`    // the catalog slug of a fixed spell (misty-step)
+	Name    string `json:"name,omitempty"`     // a picked spell's name
+	SpellID string `json:"spell_id,omitempty"` // a picked spell's id
 	Source  string `json:"source"`
 	Uses    string `json:"uses,omitempty"` // "1/long rest"; empty: cast as usual
 	Ability string `json:"ability,omitempty"`
@@ -152,10 +153,10 @@ func (c *computer) spellcasting() {
 	out.SaveDC.add("Base", "base", 8, "")
 	out.SaveDC.add("Proficiency bonus", "add", c.pb, "")
 	out.SaveDC.add(abilityLabel(sc.Ability), "add", mod, "")
-	c.applyModifiers(&out.SaveDC, "spell.dc")
+	c.applyModifiers(&out.SaveDC, "spell:dc")
 	out.Attack.add("Proficiency bonus", "base", c.pb, "")
 	out.Attack.add(abilityLabel(sc.Ability), "add", mod, "")
-	c.applyModifiers(&out.Attack, "spell.attack")
+	c.applyModifiers(&out.Attack, "spell:attack")
 	out.SaveDC.Roll, out.SaveDC.Advantage, out.SaveDC.Disadvantage = "", nil, nil
 	if slices.ContainsFunc(k.table, func(t LevelRow) bool { return t.Cantrips > 0 }) {
 		limit := r.Cantrips
@@ -306,7 +307,7 @@ func (c *computer) grantedSpells() {
 			for _, ch := range c.choices {
 				if ch.Kind == "spell" && ch.GrantedBy == src.grantedBy && ch.Slot == src.slots[j] {
 					picked := base
-					picked.Name = ch.RefName
+					picked.Name, picked.SpellID = ch.RefName, ch.SpellID
 					out = append(out, picked)
 				}
 			}

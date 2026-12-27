@@ -9,6 +9,7 @@ import (
 	"github.com/humoroushorse/go_dnd/internal/clock"
 	"github.com/humoroushorse/go_dnd/internal/dice"
 	"github.com/humoroushorse/go_dnd/internal/httpx"
+	"github.com/humoroushorse/go_dnd/internal/playlog"
 	db "github.com/humoroushorse/go_dnd/internal/repository/tabletop"
 )
 
@@ -21,8 +22,9 @@ type rechargedItem struct {
 	All      bool   `json:"all,omitempty"`
 	Regained *int   `json:"regained,omitempty"`
 	Rolls    []int  `json:"rolls,omitempty"`
-	// the roll as the log shows it
+	// the roll as the log shows it; told: the total rolled at the table (terms then unrolled)
 	terms dice.Expression
+	told  *int
 	// the campaign's players roll their own: item.recharge with theirs, or Roll for me
 	Pending     bool `json:"pending,omitempty"`
 	ChargesLeft int  `json:"charges_left"`
@@ -35,43 +37,30 @@ type itemsRechargedPayload struct {
 	UndoID      uuid.UUID       `json:"undo_id"`
 }
 
-// rollRecharge rolls a recharge's dice: the player's (rolled, each die in order, when the campaign's players roll
-// their own) or the server's.
-func (c *command) rollRecharge(text string) (int, dice.Expression, error) {
+// rollRecharge rolls a recharge's dice, or takes the total its player rolled at the table (entered, when the
+// campaign's players roll their own, checked against what the dice can come to): the total (at least 0), the terms
+// (unrolled when entered), and whether it was entered.
+func (c *command) rollRecharge(text string) (int, dice.Expression, bool, error) {
 	expression, err := dice.Parse(text)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, false, err
 	}
-	die := rollDie
-	if c.f.has("rolled") {
-		var rolled []int
-		if _, err := c.f.decode("rolled", &rolled, false); err != nil {
-			return 0, nil, err
+	if c.f.has("entered") {
+		var entered playlog.Entered
+		if _, err := c.f.decode("entered", &entered, false); err != nil {
+			return 0, nil, false, err
 		}
-		if c.who.Play.Dice != access.DicePlayers {
-			return 0, nil, httpx.Unprocessable("rolled: this campaign's dice are rolled by the app (its play settings)")
+		if err := playlog.AllowEntered(&entered, c.who.Play.Dice, true); err != nil {
+			return 0, nil, false, err
 		}
-		// each die in order, within its sides
-		at := 0
-		for _, t := range expression {
-			for range t.Count {
-				if at >= len(rolled) || rolled[at] < 1 || rolled[at] > t.Sides {
-					return 0, nil, httpx.Unprocessable("rolled: each die of %s, 1 to its sides, in order", text)
-				}
-				at++
-			}
+		var told playlog.RollPayload
+		if err := playlog.Enter(&told, "recharge", expression, dice.Normal, false, entered); err != nil {
+			return 0, nil, false, err
 		}
-		if at != len(rolled) {
-			return 0, nil, httpx.Unprocessable("rolled: %d dice for %s", at, text)
-		}
-		die = func(int) int {
-			n := rolled[0]
-			rolled = rolled[1:]
-			return n
-		}
+		return max(told.Total, 0), expression, true, nil
 	}
-	terms, total, err := dice.Roll(expression, dice.Normal, die)
-	return max(total, 0), terms, err
+	terms, total, err := dice.Roll(expression, dice.Normal, rollDie)
+	return max(total, 0), terms, false, err
 }
 
 func rollsOf(terms dice.Expression) []int {
@@ -116,7 +105,7 @@ func (c *command) rechargeOnClock(passed []clock.Passed) ([]Event, error) {
 		case c.who.Play.Dice == access.DicePlayers:
 			pending, item.Pending = true, true
 		default:
-			total, terms, err := c.rollRecharge(r.Dice)
+			total, terms, _, err := c.rollRecharge(r.Dice)
 			var mistake *dice.Error
 			if errors.As(err, &mistake) {
 				continue // dice the reader got wrong: left to the player, by hand
@@ -185,9 +174,13 @@ func (c *command) rechargeItem() ([]Event, error) {
 	result := &ItemUseResult{CharacterItemID: row.ID, Name: row.Name, Quantity: int(row.Quantity)}
 	back := used
 	var terms dice.Expression
+	var told *int
 	if !r.All {
-		total, rolled, err := c.rollRecharge(r.Dice)
+		total, rolled, entered, err := c.rollRecharge(r.Dice)
 		terms = rolled
+		if entered {
+			told = &total
+		}
 		var mistake *dice.Error
 		if errors.As(err, &mistake) {
 			return nil, httpx.Unprocessable("%s's recharge doesn't read (%s): set its charges by hand", row.Name, r.Dice)
@@ -206,7 +199,8 @@ func (c *command) rechargeItem() ([]Event, error) {
 	}
 	c.itemResult = result
 	if err := c.logRecharges(characterID, []rechargedItem{{CharacterItemID: row.ID, Name: row.Name, Dice: r.Dice,
-		All: r.All, Regained: &back, Rolls: result.Rolls, terms: terms, ChargesLeft: left, ChargesMax: max}}); err != nil {
+		All: r.All, Regained: &back, Rolls: result.Rolls, terms: terms, told: told, ChargesLeft: left,
+		ChargesMax: max}}); err != nil {
 		return nil, err
 	}
 	return c.itemsChanged(characterID)

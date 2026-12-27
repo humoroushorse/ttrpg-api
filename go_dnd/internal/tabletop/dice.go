@@ -24,7 +24,7 @@ const (
 var diceCommandFields = map[string][]string{
 	DiceRoll: {"expression", "mode", "audience", "purpose", "character_id"},
 	SheetRoll: {"kind", "character_id", "attack", "ability", "skill", "grip", "damage_type", "mode", "parent_entry_id",
-		"use", "skip"},
+		"use", "skip", "entered"},
 }
 
 // Who a roll or a measure is for, as the API names it, and as events and rows store it.

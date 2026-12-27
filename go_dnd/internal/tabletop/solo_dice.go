@@ -27,6 +27,6 @@ func (s solo) rollDice() (playlog.Entry, error) {
 	if err != nil {
 		return playlog.Entry{}, diceError(err)
 	}
-	return playlog.WriteOwnRoll(s.ctx, s.q.Conn(), s.characterID, s.userID, asked.title(),
-		asked.payload(rolled, total), commandID)
+	return playlog.WriteOwnRoll(s.ctx, s.q.Conn(), s.characterID, s.userID,
+		playlog.RollBody(asked.title(), rolled, total), asked.payload(rolled, total), commandID)
 }

@@ -22,7 +22,15 @@ import (
 
 // tableExtras fills in the lists' feats, items, class table, proficiency bonus and ability modifiers.
 func tableExtras(ctx context.Context, q *db.Queries, id uuid.UUID, sh sheet.Sheet, out *tabletop.CharacterSpells) error {
-	out.ClassTable, out.ProficiencyBonus = sh.ClassTable, sh.ProficiencyBonus.Value
+	out.ProficiencyBonus = sh.ProficiencyBonus.Value
+	for _, r := range sh.Resources {
+		out.Resources = append(out.Resources, tabletop.CharacterResource{Code: r.Code, Name: r.Name, Feature: r.Feature,
+			Max: r.Max, ShortRest: r.ShortRest, Pool: r.Pool})
+	}
+	for _, g := range sh.GrantedActions {
+		out.GrantedActions = append(out.GrantedActions, tabletop.GrantedAction{Source: g.Source, Action: g.Action,
+			Actions: g.Actions, Text: g.Text})
+	}
 	out.Modifiers = make(map[string]int, len(sh.Abilities))
 	for code, a := range sh.Abilities {
 		out.Modifiers[code] = a.Modifier

@@ -12,13 +12,13 @@ import (
 func (c *computer) initiative() {
 	st := Stat{}
 	st.add("Dex modifier", "base", c.abilityMod("dex"), "")
-	addsPB := false
+	proficient := false
 	for _, e := range c.effects(false, "initiative_bonus") {
 		n, note := c.amount(e.Effect, c.level)
 		st.add(e.src.label, "add", n, note)
-		addsPB = addsPB || e.Scale == "pb"
+		proficient = proficient || e.Proficient
 	}
-	if !addsPB { // Initiative is a Dexterity check: Jack of All Trades counts unless Alert added the bonus
+	if !proficient { // Initiative is a Dexterity check: Jack of All Trades counts unless a bonus is proficiency (Alert)
 		c.halfProficiency(&st)
 	}
 	c.rollModifiers(&st, "initiative", "ability_check", "ability_check:dex")
@@ -77,7 +77,7 @@ func (c *computer) armorClass() {
 		if e.Amount == nil {
 			continue
 		}
-		if ok, why := c.wears(e.On); !ok {
+		if ok, why := c.wears(e.While); !ok {
 			inactive = append(inactive, Contribution{Source: e.src.label, Op: "add", Value: *e.Amount, Note: why})
 			continue
 		}
@@ -98,7 +98,7 @@ func (c *computer) armorClass() {
 		if e.Ability != "" {
 			b.ability, b.mod = e.Ability, c.abilityMod(e.Ability)
 		}
-		if ok, why := c.wears(e.On); !ok {
+		if ok, why := c.wears(e.While); !ok {
 			inactive = append(inactive, Contribution{Source: b.source, Op: "base", Value: b.value + b.dex + b.mod, Note: why})
 			continue
 		}
@@ -158,15 +158,9 @@ func (c *computer) armorClass() {
 	for _, a := range adds {
 		st.add(a.Source, "add", a.Value, a.Note)
 	}
-	for _, m := range c.modifiersFor("ac") {
-		if (m.Op == "add" || m.Op == "set") && json.Valid(m.Value) {
-			if n, ok := number(m.Value); ok {
-				st.add(modifierSource(m), m.Op, n, "")
-			}
-		}
-	}
 	st.Inactive = inactive
-	c.listOff(&st, "ac")
+	c.applyModifiers(&st, "ac") // a base modifier was a candidate above; set, add and min here
+	st.Roll, st.Advantage, st.Disadvantage = "", nil, nil
 	c.sheet.ArmorClass = st
 	if armorWorn > 1 {
 		c.warn("armor.two", "more than one suit of armor is equipped; the best one counts")
@@ -217,12 +211,12 @@ func (c *computer) hitPoints() {
 		n, note := c.amount(e.Effect, counted)
 		st.add(e.src.label, "add", n, note)
 	}
-	for _, m := range c.modifiersFor("hp.per_level") {
+	for _, m := range c.modifiersFor("hp:per_level") {
 		if n, ok := number(m.Value); ok && m.Op == "add" {
 			st.add(modifierSource(m)+fmt.Sprintf(" × %d", counted), "add", n*counted, "")
 		}
 	}
-	c.applyModifiers(&st, "hp.max")
+	c.applyModifiers(&st, "hp:max")
 	st.Roll, st.Advantage, st.Disadvantage = "", nil, nil
 	if st.Value < counted { // at least 1 per level
 		st.add("Minimum", "set", counted, "at least 1 HP per level")
@@ -247,8 +241,8 @@ func (c *computer) speed() {
 	}
 	atoms := c.effects(false, "speed")
 	for _, e := range atoms {
-		if ok, _ := c.wears(e.On); e.Value != nil && ok {
-			bases[e.Kind] = append(bases[e.Kind], base{e.src.label, *e.Value})
+		if ok, _ := c.wears(e.While); e.Value != nil && ok {
+			bases[e.speedKind()] = append(bases[e.speedKind()], base{e.src.label, *e.Value})
 		}
 	}
 	speeds := map[string]Stat{}
@@ -270,37 +264,37 @@ func (c *computer) speed() {
 			}
 		}
 		for _, e := range atoms {
-			if e.Kind != kind || (e.Amount == nil && e.Table == "") {
+			if e.speedKind() != kind || (e.Amount == nil && e.Table == "") {
 				continue
 			}
 			n, note := c.amount(e.Effect, c.level)
-			if ok, why := c.wears(e.On); !ok {
+			if ok, why := c.wears(e.While); !ok {
 				st.Inactive = append(st.Inactive, Contribution{Source: e.src.label, Op: "add", Value: n, Note: why})
 			} else if n != 0 {
 				st.add(e.src.label, "add", n, note)
 			}
 		}
-		c.applyModifiers(&st, "speed."+kind)
+		c.applyModifiers(&st, "speed:"+kind)
 		st.Roll, st.Advantage, st.Disadvantage = "", nil, nil
 		return st
 	}
 	speeds["walk"] = build("walk")
 	for _, e := range atoms {
-		if e.Kind == "walk" || e.Kind == "" {
+		if e.speedKind() == "walk" || e.speedKind() == "" {
 			continue
 		}
-		if _, done := speeds[e.Kind]; done {
+		if _, done := speeds[e.speedKind()]; done {
 			continue
 		}
-		if ok, _ := c.wears(e.On); !ok && e.Value == nil && e.Amount == nil && e.Table == "" {
+		if ok, _ := c.wears(e.While); !ok && e.Value == nil && e.Amount == nil && e.Table == "" {
 			continue // Roving's climb speed in Heavy armor
 		}
-		if len(bases[e.Kind]) == 0 {
-			bases[e.Kind] = []base{{e.src.label + " (equal to walking speed)", speeds["walk"].Value}}
+		if len(bases[e.speedKind()]) == 0 {
+			bases[e.speedKind()] = []base{{e.src.label + " (equal to walking speed)", speeds["walk"].Value}}
 		}
-		speeds[e.Kind] = build(e.Kind)
+		speeds[e.speedKind()] = build(e.speedKind())
 	}
-	for _, kind := range c.setTargets("speed.") { // a Fly spell as a modifier: speed.fly set 60
+	for _, kind := range c.setTargets("speed:") { // a Fly spell as a modifier: speed:fly set 60
 		if _, done := speeds[kind]; !done {
 			speeds[kind] = build(kind)
 		}
@@ -350,7 +344,7 @@ func (c *computer) senses() {
 			found[e.Kind] = append(found[e.Kind], sense{e.src.label, *e.Range})
 		}
 	}
-	for _, kind := range c.setTargets("sense.") { // a Darkvision spell as a modifier: sense.darkvision set 150
+	for _, kind := range c.setTargets("sense:") { // a Darkvision spell as a modifier: sense:darkvision set 150
 		if _, ok := found[kind]; !ok {
 			found[kind] = nil
 		}
@@ -375,14 +369,14 @@ func (c *computer) senses() {
 		for _, e := range extended[kind] {
 			st.add(e.src.label, "add", *e.Amount, "")
 		}
-		c.applyModifiers(&st, "sense."+kind)
+		c.applyModifiers(&st, "sense:"+kind)
 		st.Roll, st.Advantage, st.Disadvantage = "", nil, nil
 		out[kind] = st
 	}
 	c.sheet.Senses = out
 }
 
-// setTargets are the kinds a "set" modifier gives under a prefix (speed.fly -> fly).
+// setTargets are the kinds a "set" modifier gives under a prefix (speed:fly -> fly).
 func (c *computer) setTargets(prefix string) []string {
 	var out []string
 	for _, m := range c.modifiers {
