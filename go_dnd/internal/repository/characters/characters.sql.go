@@ -1114,7 +1114,7 @@ func (q *Queries) FeatsForSheet(ctx context.Context, characterID uuid.UUID) ([]F
 }
 
 const getCharacter = `-- name: GetCharacter :one
-SELECT c.id, c.owner_id, c.name, c.current_level, c.rules, c.ability_method, c.base_scores, c.ability_rolls, c.ability_roll_count, c.currency, c.details, c.version, c.created_at, c.created_by, c.updated_at, c.updated_by, c.deleted_at, c.deleted_by, cc.campaign_id::uuid AS campaign_id
+SELECT c.id, c.owner_id, c.name, c.current_level, c.rules, c.ability_method, c.base_scores, c.ability_rolls, c.ability_roll_count, c.currency, c.details, c.version, c.created_at, c.created_by, c.updated_at, c.updated_by, c.deleted_at, c.deleted_by, c.play, cc.campaign_id::uuid AS campaign_id
 FROM dnd."character" c
 LEFT JOIN LATERAL (SELECT campaign_id FROM dnd.campaign_character WHERE character_id = c.id LIMIT 1) cc ON TRUE
 WHERE c.id = $1 AND c.deleted_at IS NULL
@@ -1147,6 +1147,7 @@ func (q *Queries) GetCharacter(ctx context.Context, id uuid.UUID) (GetCharacterR
 		&i.DndCharacter.UpdatedBy,
 		&i.DndCharacter.DeletedAt,
 		&i.DndCharacter.DeletedBy,
+		&i.DndCharacter.Play,
 		&i.CampaignID,
 	)
 	return i, err
@@ -1795,7 +1796,7 @@ func (q *Queries) LinkCampaign(ctx context.Context, arg LinkCampaignParams) erro
 }
 
 const listAlwaysOn = `-- name: ListAlwaysOn :many
-SELECT a.spell_id, s.name, s.effects
+SELECT a.spell_id, s.slug, s.name, s.effects
 FROM dnd.character_always_on a
 JOIN dnd.spell s ON s.id = a.spell_id AND s.deleted_at IS NULL
 WHERE a.character_id = $1
@@ -1804,6 +1805,7 @@ ORDER BY s.name, a.spell_id
 
 type ListAlwaysOnRow struct {
 	SpellID uuid.UUID `json:"spell_id"`
+	Slug    string    `json:"slug"`
 	Name    string    `json:"name"`
 	Effects []byte    `json:"effects"`
 }
@@ -1818,7 +1820,12 @@ func (q *Queries) ListAlwaysOn(ctx context.Context, characterID uuid.UUID) ([]Li
 	items := []ListAlwaysOnRow{}
 	for rows.Next() {
 		var i ListAlwaysOnRow
-		if err := rows.Scan(&i.SpellID, &i.Name, &i.Effects); err != nil {
+		if err := rows.Scan(
+			&i.SpellID,
+			&i.Slug,
+			&i.Name,
+			&i.Effects,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1831,7 +1838,7 @@ func (q *Queries) ListAlwaysOn(ctx context.Context, characterID uuid.UUID) ([]Li
 
 const listCharacters = `-- name: ListCharacters :many
 
-SELECT c.id, c.owner_id, c.name, c.current_level, c.rules, c.ability_method, c.base_scores, c.ability_rolls, c.ability_roll_count, c.currency, c.details, c.version, c.created_at, c.created_by, c.updated_at, c.updated_by, c.deleted_at, c.deleted_by, cc.campaign_id::uuid AS campaign_id, count(*) OVER () AS total
+SELECT c.id, c.owner_id, c.name, c.current_level, c.rules, c.ability_method, c.base_scores, c.ability_rolls, c.ability_roll_count, c.currency, c.details, c.version, c.created_at, c.created_by, c.updated_at, c.updated_by, c.deleted_at, c.deleted_by, c.play, cc.campaign_id::uuid AS campaign_id, count(*) OVER () AS total
 FROM dnd."character" c
 LEFT JOIN LATERAL (SELECT campaign_id FROM dnd.campaign_character WHERE character_id = c.id LIMIT 1) cc ON TRUE
 WHERE (c.owner_id = $1
@@ -1884,6 +1891,7 @@ func (q *Queries) ListCharacters(ctx context.Context, arg ListCharactersParams) 
 			&i.DndCharacter.UpdatedBy,
 			&i.DndCharacter.DeletedAt,
 			&i.DndCharacter.DeletedBy,
+			&i.DndCharacter.Play,
 			&i.CampaignID,
 			&i.Total,
 		); err != nil {
@@ -3207,8 +3215,8 @@ func (q *Queries) UnlinkCampaign(ctx context.Context, arg UnlinkCampaignParams) 
 const updateCharacter = `-- name: UpdateCharacter :exec
 UPDATE dnd."character"
 SET name = $1, current_level = $2, rules = $3::jsonb, currency = $4,
-    details = $5, version = version + 1, updated_at = now(), updated_by = $6
-WHERE id = $7
+    details = $5, play = $6, version = version + 1, updated_at = now(), updated_by = $7
+WHERE id = $8
 `
 
 type UpdateCharacterParams struct {
@@ -3217,6 +3225,7 @@ type UpdateCharacterParams struct {
 	Rules        []byte     `json:"rules"`
 	Currency     []byte     `json:"currency"`
 	Details      []byte     `json:"details"`
+	Play         []byte     `json:"play"`
 	UserID       *uuid.UUID `json:"user_id"`
 	ID           uuid.UUID  `json:"id"`
 }
@@ -3228,6 +3237,7 @@ func (q *Queries) UpdateCharacter(ctx context.Context, arg UpdateCharacterParams
 		arg.Rules,
 		arg.Currency,
 		arg.Details,
+		arg.Play,
 		arg.UserID,
 		arg.ID,
 	)

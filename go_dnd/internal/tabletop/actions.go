@@ -54,11 +54,26 @@ var standardActions = map[int][]standardAction{
 		{"help", "Help"}, {"hide", "Hide"}, {"ready", "Ready"}, {"search", "Search"}, {"use_an_object", "Use an Object"}},
 }
 
-// cunningAction is a Rogue's from level 2, as a bonus action, until class features carry their action cost.
-var cunningAction = []standardAction{{ActionDash, "Dash"}, {ActionDisengage, "Disengage"}, {"hide", "Hide"}}
-
 var actionCommandFields = map[string][]string{
 	ActionTake: {"character_id", "token_id", "action", "uses", "entry_key", "item_charges", "last_charge_roll"},
+}
+
+// CharacterResource is a class resource the sheet counts (Rage's uses): its code, name, the feature that spends it,
+// how many, and what a short rest gives back (RegainOne, RegainAll, RegainNone).
+type CharacterResource struct {
+	Code, Name, Feature string
+	Max                 int
+	ShortRest           string
+	Pool                bool
+}
+
+// GrantedAction is what a feature lets the character do (a granted_action atom): standard actions at its cost
+// (bonus, reaction, action) or, with none, what its text says (Alert's Initiative Swap, special).
+type GrantedAction struct {
+	Source  string
+	Action  string
+	Actions []string
+	Text    string
 }
 
 // CharacterSpells is what a character can cast. The characters package computes it (it imports this one, so main
@@ -86,8 +101,10 @@ type CharacterSpells struct {
 	ClassName string
 	Year      int
 	Level     int
-	// for its limited uses: the class table's columns at its level, its proficiency bonus, its ability modifiers
-	ClassTable       map[string]any
+	// its class resources (the sheet's, from uses atoms) and what its features let it do (Cunning Action)
+	Resources      []CharacterResource
+	GrantedActions []GrantedAction
+	// for its limited uses: its proficiency bonus, its ability modifiers
 	ProficiencyBonus int
 	Modifiers        map[string]int
 	// the 2024 rules glossary's text of each standard action, by lowercase name (2014 has no glossary)

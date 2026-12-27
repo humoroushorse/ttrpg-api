@@ -41,6 +41,8 @@ type DamageRoll struct {
 	// the types the roller may pick instead of Type (True Strike: radiant), and dice added (its extra radiant)
 	Types []string      `json:"types,omitempty"`
 	Extra []ExtraDamage `json:"extra,omitempty"`
+	// the situation's damage rows (a spell's extra die): added when rolled
+	Bonuses []Bonus `json:"bonuses,omitempty"`
 }
 
 // ExtraDamage is dice an attack adds to its damage, of their own type (True Strike's 1d6 radiant).
@@ -123,9 +125,10 @@ func (c *computer) attacks() {
 		categories = append(categories, e.Kind)
 	}
 	str, dex := c.abilityMod("str"), c.abilityMod("dex")
-	maDie, maSource := "", "" // Martial Arts: Dex and the class table's die for unarmed strikes and Monk weapons
+	// Martial Arts: Dex and the class table's die for unarmed strikes and the atom's Monk weapons
+	maDie, maSource, maWeapons := "", "", []WeaponKind(nil)
 	for _, e := range c.effects(false, "martial_arts") {
-		maDie, maSource = c.tableText(e.Table), e.src.label
+		maDie, maSource, maWeapons = c.tableText(e.Table), e.src.label, e.WeaponKinds
 	}
 	out := []Attack{}
 	unarmed := Attack{Name: "Unarmed Strike", Kind: "melee", Ability: "str", Proficient: true, Properties: []string{}}
@@ -135,7 +138,7 @@ func (c *computer) attacks() {
 	unarmedMod := c.abilityMod(unarmed.Ability)
 	unarmed.Bonus.add(abilityLabel(unarmed.Ability), "base", unarmedMod, "")
 	unarmed.Bonus.add("Proficiency bonus", "add", c.pb, "")
-	c.applyModifiers(&unarmed.Bonus, "attack.melee")
+	c.applyModifiers(&unarmed.Bonus, "attack:melee")
 	unarmed.Damage = fmt.Sprintf("%d Bludgeoning", max(1+unarmedMod, 0))
 	unarmed.DamageRoll = damageRoll("1", "bludgeoning", unarmed.Ability, unarmedMod)
 	if maDie != "" {
@@ -152,9 +155,9 @@ func (c *computer) attacks() {
 		if strings.Contains(strings.ToLower(it.Subcategory), "ranged") {
 			a.Kind, a.Ability = "ranged", "dex"
 		}
-		sub := strings.ToLower(it.Subcategory)
-		monkWeapon := maDie != "" && strings.Contains(sub, "melee") &&
-			(strings.HasPrefix(sub, "simple") || hasProperty(props, "light"))
+		monkWeapon := maDie != "" && slices.ContainsFunc(maWeapons, func(w WeaponKind) bool {
+			return w.fits(it.Subcategory, props)
+		})
 		if (hasProperty(props, "finesse") || monkWeapon) && dex > str {
 			a.Ability = "dex"
 		}
@@ -166,7 +169,7 @@ func (c *computer) attacks() {
 		} else {
 			a.Bonus.Inactive = append(a.Bonus.Inactive, Contribution{Source: "Proficiency bonus", Op: "add", Value: c.pb, Note: "not proficient"})
 		}
-		c.applyModifiers(&a.Bonus, "attack."+a.Kind)
+		c.applyModifiers(&a.Bonus, "attack:"+a.Kind)
 		if m := damageText.FindStringSubmatch(damage); m != nil {
 			die := m[1]
 			if monkWeapon && dieAverage(maDie) > dieAverage(die) {
@@ -189,13 +192,20 @@ func (c *computer) attacks() {
 		for _, spell := range c.s.AlwaysOn {
 			for _, e := range spell.Effects {
 				if e.Type == "attack_variant" && variantFits(e, cmp.Or(it.CatalogName, it.Name)) {
-					a = c.withVariant(a, spell.Name, e)
+					a = c.withVariant(a, spell, e)
 				}
 			}
 		}
 		out = append(out, a)
 	}
 	c.sheet.Attacks = append(out, unarmed)
+}
+
+// fits: a weapon of this kind (its subcategory "Simple Melee Weapon", its properties).
+func (w WeaponKind) fits(subcategory string, props []string) bool {
+	sub := strings.ToLower(subcategory)
+	return (w.Category == "" || strings.Contains(sub, w.Category)) && (w.Kind == "" || strings.Contains(sub, w.Kind)) &&
+		(w.Property == "" || hasProperty(props, w.Property))
 }
 
 // variantFits: an attack_variant with no weapons changes every weapon; else the ones named, as a whole word of the
@@ -212,15 +222,16 @@ func variantFits(e Effect, weapon string) bool {
 
 // withVariant is the attack as an Always on spell changes it: the spellcasting ability for its attack and damage, the
 // spell's damage die and extra dice at the character's level, and the damage types it may deal.
-func (c *computer) withVariant(a Attack, spell string, e Effect) Attack {
-	if ability := c.castingAbility(spell); e.UseSpellcasting && ability != "" {
+func (c *computer) withVariant(a Attack, always AlwaysOnSpell, e Effect) Attack {
+	spell := always.Name
+	if ability := c.castingAbility(always); e.UseSpellcasting && ability != "" {
 		a.Ability = ability
 		a.Bonus = Stat{}
 		a.Bonus.add(abilityLabel(ability), "base", c.abilityMod(ability), spell)
 		if a.Proficient {
 			a.Bonus.add("Proficiency bonus", "add", c.pb, "")
 		}
-		c.applyModifiers(&a.Bonus, "attack."+a.Kind)
+		c.applyModifiers(&a.Bonus, "attack:"+a.Kind)
 	}
 	mod := c.abilityMod(a.Ability)
 	d := &a.DamageRoll
@@ -253,10 +264,11 @@ func (c *computer) withVariant(a Attack, spell string, e Effect) Attack {
 
 // castingAbility is the ability the character casts the spell with: a feat's or trait's grant of it (Magic
 // Initiate), else its class's, else its best of Int, Wis and Cha.
-func (c *computer) castingAbility(spell string) string {
-	slug := strings.ReplaceAll(strings.ToLower(spell), " ", "-")
+func (c *computer) castingAbility(spell AlwaysOnSpell) string {
 	for _, g := range c.sheet.Spells {
-		if (strings.EqualFold(g.Name, spell) || g.Spell == slug) && g.Ability != "" {
+		picked := g.SpellID != "" && g.SpellID == spell.SpellID.String()
+		fixed := g.Spell != "" && g.Spell == spell.Slug
+		if (picked || fixed) && g.Ability != "" {
 			return g.Ability
 		}
 	}

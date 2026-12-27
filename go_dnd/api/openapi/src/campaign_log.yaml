@@ -99,75 +99,6 @@ paths:
         '401': {$ref: '#/components/responses/Error'}
         '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
-  /api/v1/campaigns/{entity_id}/log/rolls:
-    parameters:
-    - $ref: '#/components/parameters/EntityId'
-    post:
-      tags: [Campaigns]
-      operationId: rollCampaignLog
-      summary: Roll from a character's sheet into the log (the character's owner, or the campaign's DMs)
-      description: >-
-        The server builds the roll from the sheet, each term labelled with where it came from: an attack (its
-        to-hit), its damage, a save, an ability check, a skill check. The entry is a rolls entry with payload source
-        sheet, kind, sheet (what it came from), and for an attack damage (what its card's Roll damage rolls). With
-        parent_entry_id (an attack roll's entry), its damage: that attack's, its dice doubled after a natural 20,
-        once; the attack's entry gets damage_entry_id (log.updated). The table sends roll.sheet instead, so the roll
-        belongs to the fight. Counts toward the log's ten messages and rolls per 10 seconds.
-      parameters:
-      - $ref: '#/components/parameters/OpId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/CampaignLogSheetRoll'}
-      responses:
-        '200':
-          description: The roll's entry (the one already written, for an Op-Id sent again)
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/CampaignLogEntry'}
-        '401': {$ref: '#/components/responses/Error'}
-        '403': {$ref: '#/components/responses/Error'}
-        '404': {$ref: '#/components/responses/Error'}
-        '409': {$ref: '#/components/responses/Error'}
-        '422': {$ref: '#/components/responses/Error'}
-        '429': {$ref: '#/components/responses/Error'}
-  /api/v1/campaigns/{entity_id}/log/rolls/preview:
-    parameters:
-    - $ref: '#/components/parameters/EntityId'
-    post:
-      tags: [Campaigns]
-      operationId: previewCampaignLogRoll
-      summary: What a sheet roll would add, nothing rolled or written (the character's owner, or the campaign's DMs)
-      description: >-
-        For a table without the app's dice: the labelled terms the roll would have (its sheet bonuses and its
-        situation's), its mode and why, and the offered bonuses it could use. The same body as POST .../log/rolls,
-        without parent_entry_id.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/CampaignLogSheetRoll'}
-      responses:
-        '200':
-          description: The roll as it would be built
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [purpose, kind, terms, mode]
-                properties:
-                  purpose: {type: string}
-                  kind: {type: string}
-                  terms: {type: array, items: {type: object, additionalProperties: true}, description: The dice terms, labelled, unrolled.}
-                  mode: {type: string, enum: [normal, advantage, disadvantage]}
-                  mode_reasons: {type: array, items: {type: string}}
-                  skipped: {type: array, items: {type: string}}
-                  optional: {type: array, items: {type: object, additionalProperties: true}, description: Offered bonuses that would apply if used.}
-        '401': {$ref: '#/components/responses/Error'}
-        '403': {$ref: '#/components/responses/Error'}
-        '404': {$ref: '#/components/responses/Error'}
-        '422': {$ref: '#/components/responses/Error'}
   /api/v1/characters/{entity_id}/log:
     parameters:
     - $ref: '#/components/parameters/EntityId'
@@ -211,13 +142,18 @@ paths:
       operationId: rollCharacter
       summary: Roll from the character's sheet, in a campaign or not
       description: >-
-        In a campaign, POST /campaigns/{id}/log/rolls for its campaign (the same rules and entry; character_id defaults
-        to this character), but for initiative: when a fight running in its campaign has this character's token in it
-        and its initiative isn't rolled yet, the roll is that combatant's initiative, as the fight's initiative.roll
-        (the same roll, order, encounter events and initiative card), for its owner or the campaign's DMs, and the
-        answer is that card. With no fight waiting for it (or the DM's curtain down for a player), initiative is a card
-        like any other roll. With no campaign, its owner and editors roll into its own log, the same way: built from
-        the sheet and what's on it, an attack's damage from its card (parent_entry_id) once, ten rolls per 10 seconds.
+        The server builds the roll from the sheet and what's on the character, each term labelled with where it came
+        from: an attack (its to-hit), its damage, a save, an ability check, a skill check, initiative. The entry is a
+        rolls entry with payload source sheet, kind, sheet (what it came from), and for an attack damage (what its
+        card's Roll damage rolls). With parent_entry_id (an attack roll's entry), its damage: that attack's, its dice
+        doubled after a natural 20, once; the attack's entry gets damage_entry_id. In a campaign it goes to the
+        campaign's log, for the character's owner or the campaign's DMs (character_id defaults to this character; a
+        DM may name another of the campaign's), ten messages and rolls per 10 seconds; the table sends roll.sheet
+        instead, so the roll belongs to the fight. Initiative: when a fight running in its campaign has this
+        character's token in it and its initiative isn't rolled yet, the roll is that combatant's initiative, as the
+        fight's initiative.roll (the same roll, order, encounter events and card); with no fight waiting for it (or
+        the DM's curtain down for a player), a card like any other roll. With no campaign, its owner and editors roll
+        into its own log, the same way.
       parameters:
       - $ref: '#/components/parameters/OpId'
       requestBody:
@@ -245,8 +181,10 @@ paths:
       operationId: previewCharacterRoll
       summary: What a roll from the character's sheet would add, nothing rolled or written, in a campaign or not
       description: >-
-        In a campaign, POST /campaigns/{id}/log/rolls/preview for its campaign; with none, the same for its owner and
-        editors.
+        For a table without the app's dice: the labelled terms the roll would have (its sheet bonuses and its
+        situation's), its mode and why, and the offered bonuses it could use. The same body as POST
+        /characters/{id}/rolls, without parent_entry_id; in a campaign for its owner and the campaign's DMs, with none
+        its owner and editors.
       requestBody:
         required: true
         content:
@@ -268,6 +206,7 @@ paths:
                   mode_reasons: {type: array, items: {type: string}}
                   skipped: {type: array, items: {type: string}}
                   optional: {type: array, items: {type: object, additionalProperties: true}, description: Offered bonuses that would apply if used.}
+                  auto_fail: {type: string, description: "A save that would fail without a roll, and why (Paralyzed)."}
         '401': {$ref: '#/components/responses/Error'}
         '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
@@ -376,7 +315,9 @@ components:
         payload:
           type: object
           additionalProperties: true
-          description: What its kind shows besides the text (a roll's dice and total, a spell's level).
+          description: >-
+            What its kind shows besides the text (a roll's dice and total, a spell's level). A roll's origin is server
+            or entered (rolled with real dice; see SheetRollEntered); a roll written before origins is the server's.
         edited_at: {type: string, format: date-time, nullable: true}
         created_at: {type: string, format: date-time}
     CampaignLogPage:
@@ -428,6 +369,23 @@ components:
           description: >-
             Bonuses and modes to leave off this roll, by the same keys, and exhaustion. A player skips only what helps
             (Bless); what hurts (Bane, Poisoned, exhaustion) only a DM. The entry's payload says what was skipped.
+        entered: {$ref: '#/components/schemas/SheetRollEntered'}
+    SheetRollEntered:
+      type: object
+      nullable: true
+      additionalProperties: false
+      description: >-
+        Rolled with real dice: what the player rolled at the table, when the campaign's play.dice is players (with no
+        campaign, the character's own play.dice); otherwise a 422. Give the total, or for a save only its outcome. The
+        total is checked against what the roll can come to (the d20's mode, a natural 20 or 1 when given; damage up
+        to a critical hit's most, with a note for the DM past the most without one); outside that, a 422 saying the
+        range. The entry's payload has origin entered, the terms unrolled, the total or outcome, expected (min, max,
+        average), for damage that isn't a critical hit expected_critical, and note. A save that fails without a roll
+        (Paralyzed: Strength and Dexterity) ignores it: the payload has outcome failed, auto_fail (why) and no terms.
+      properties:
+        total: {type: integer, nullable: true, description: The total rolled, every bonus included.}
+        natural: {type: integer, enum: [1, 20], description: "The d20 that counted came up 20 or 1 (a natural 20 attack's damage is a critical hit's)."}
+        outcome: {type: string, enum: [passed, failed], description: "A save, when the player knows only that: no total."}
     CampaignLogMessage:
       type: object
       required: [body]

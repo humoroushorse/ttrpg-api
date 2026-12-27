@@ -41,7 +41,8 @@ type Querier interface {
 	// A character's item with its name and text, for a move.
 	CarriedItem(ctx context.Context, arg CarriedItemParams) (CarriedItemRow, error)
 	CatalogItemLive(ctx context.Context, id uuid.UUID) (bool, error)
-	// A live character: its owner, whether the caller may edit it, and the caller's role in its campaign.
+	// A live character: its owner, whether the caller may edit it, the caller's role in its campaign, and its own play
+	// settings (who rolls its dice with no campaign).
 	CharacterAccess(ctx context.Context, arg CharacterAccessParams) (CharacterAccessRow, error)
 	CharacterCampaign(ctx context.Context, characterID uuid.UUID) (uuid.UUID, error)
 	// The character's class (level 1's; single class until multiclassing).

@@ -53,6 +53,23 @@ type RollPayload struct {
 	// why the d20 had advantage or disadvantage ("Disadvantage: Poisoned"), and what the roll left off ("Bless")
 	ModeReasons []string `json:"mode_reasons,omitempty"`
 	Skipped     []string `json:"skipped,omitempty"`
+	// server, or entered: rolled with real dice and told (Terms then unrolled, Total as told); an entry without it
+	// is the server's
+	Origin string `json:"origin,omitempty"`
+	// an entered roll's d20 that counted, when the player said it came up 20 or 1
+	Natural int `json:"natural,omitempty"`
+	// an entered save told only as passed or failed (no total)
+	Outcome string `json:"outcome,omitempty"`
+	// an entered roll's: what its expression can come to; for damage that wasn't a critical hit, what one's could;
+	// and the DM's note when the total only fits a critical hit
+	Expected         *dice.Spread `json:"expected,omitempty"`
+	ExpectedCritical *dice.Spread `json:"expected_critical,omitempty"`
+	Note             string       `json:"note,omitempty"`
+	// a save the game asked for (save.roll): a concentration save's DC, and what it did ("Two failures", "Kept")
+	DC     int    `json:"dc,omitempty"`
+	Result string `json:"result,omitempty"`
+	// a save that failed without a roll, and why (Paralyzed): Outcome failed, nothing rolled
+	AutoFail string `json:"auto_fail,omitempty"`
 }
 
 // SheetSource is what on the sheet a roll came from.
@@ -109,19 +126,18 @@ type SheetRoll struct {
 	EncounterID   *uuid.UUID
 	// the request's Op-Id: a roll sent again is answered with the first one's entry (the REST route checks)
 	OpID *uuid.UUID
+	// what the player rolled with real dice, allowed when Dice (the campaign's play.dice) is players
+	Entered *Entered
+	Dice    string
 }
 
 // RollFromSheet rolls in.Request for its character and writes the entry in tx. From an attack's card it also gives
 // the attack its damage entry, once: the second try is a 409. Send both after the commit (Publisher.Added, Updated).
 func RollFromSheet(ctx context.Context, tx db.DBTX, build BuildFunc, die func(int) int, in SheetRoll) (
 	RollResult, error) {
-	written, updated, characterID, spent, err := rollFromSheet(ctx, tx, build, die, in)
-	return RollResult{Entry: written, Updated: updated, CharacterID: characterID, Spent: spent}, err
-}
-
-func rollFromSheet(ctx context.Context, tx db.DBTX, build BuildFunc, die func(int) int, in SheetRoll) (
-	Entry, *Entry, uuid.UUID, []uuid.UUID, error) {
-	none := uuid.Nil
+	if err := AllowEntered(in.Entered, in.Dice, true); err != nil {
+		return RollResult{}, err
+	}
 	q := db.New(tx)
 	request := in.Request
 	characterID := in.CharacterID
@@ -129,71 +145,70 @@ func rollFromSheet(ctx context.Context, tx db.DBTX, build BuildFunc, die func(in
 	if in.ParentEntryID != nil {
 		attack, payload, err := attackEntry(ctx, q, in)
 		if err != nil {
-			return Entry{}, nil, none, nil, err
+			return RollResult{}, err
 		}
 		characterID, request.Attack = &payload.Sheet.CharacterID, payload.Damage.Attack
-		request.Critical = natural20(payload.Terms)
+		request.Critical = payload.natural20()
 		if encounterID == nil {
 			encounterID = attack.EncounterID
 		}
 	}
 	if characterID == nil {
-		return Entry{}, nil, none, nil, httpx.Unprocessable("character_id: field required")
+		return RollResult{}, httpx.Unprocessable("character_id: field required")
 	}
-	speaker, err := rollerFor(ctx, tx, in, *characterID)
+	speaker, built, err := prepare(ctx, tx, build, in, *characterID, request)
 	if err != nil {
-		return Entry{}, nil, none, nil, err
+		return RollResult{}, err
 	}
-	if build == nil {
-		return Entry{}, nil, none, nil, errors.New("playlog: no sheet roll builder (SetSheetRolls wasn't called)")
-	}
-	request.Mode, request.DM = in.Mode, in.DM
-	built, err := build(ctx, in.CampaignID, *characterID, request)
+	payload, err := sheetPayload(request, built, *characterID, in.ParentEntryID, in.Entered, die)
 	if err != nil {
-		return Entry{}, nil, none, nil, err
-	}
-	// the builder's: Next roll, conditions and the sheet's sources together
-	mode := built.Mode
-	rolled, total, err := dice.Roll(built.Expression, mode, die)
-	if err != nil {
-		return Entry{}, nil, none, nil, DiceError(err)
-	}
-	if request.Kind == sheetroll.KindDamage {
-		total = max(total, 0)
+		return RollResult{}, err
 	}
 	if err := CheckRate(ctx, tx, in.CampaignID, in.UserID); err != nil {
-		return Entry{}, nil, none, nil, err
+		return RollResult{}, err
 	}
 	share, err := RollShare(ctx, tx, in.CampaignID, in.UserID)
 	if err != nil {
-		return Entry{}, nil, none, nil, err
+		return RollResult{}, err
 	}
-	if mode == "" {
-		mode = dice.Normal
-	}
-	payload := RollPayload{Source: RollSourceSheet, Kind: request.Kind, Purpose: built.Purpose,
-		Expression: rolled.String(), Mode: mode, Terms: rolled, Total: total, Damage: built.Damage,
-		Sheet: &SheetSource{CharacterID: *characterID, Attack: request.Attack, Ability: request.Ability,
-			Skill: request.Skill, Grip: request.Grip, DamageType: request.DamageType},
-		ParentEntryID: in.ParentEntryID, Critical: request.Critical, ModeReasons: built.ModeReasons,
-		Skipped: built.Skipped}
 	userID := in.UserID
 	written, err := Write(ctx, tx, Draft{CampaignID: in.CampaignID, Kind: KindRolls, EncounterID: encounterID,
 		Audience: ShareAudience(share), CharacterID: characterID, UserID: &userID, Speaker: speaker,
-		Body: RollBody(built.Purpose, rolled, total), Payload: payload, OpID: in.OpID})
+		Body: payload.Body(), Payload: payload, OpID: in.OpID})
+	out := RollResult{Entry: written, CharacterID: *characterID, Spent: built.Spent}
 	if err != nil || in.ParentEntryID == nil {
-		return written, nil, *characterID, built.Spent, err
+		return out, err
 	}
 	row, err := q.SetLogDamageEntry(ctx, db.SetLogDamageEntryParams{DamageEntryID: written.ID,
 		UserID: in.UserID, ID: *in.ParentEntryID, CampaignID: in.CampaignID})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Entry{}, nil, none, nil, httpx.Conflict("this attack's damage is rolled already")
+		return RollResult{}, httpx.Conflict("this attack's damage is rolled already")
 	}
 	if err != nil {
-		return Entry{}, nil, none, nil, err
+		return RollResult{}, err
 	}
 	updated := entryView(row)
-	return written, &updated, *characterID, built.Spent, nil
+	out.Updated = &updated
+	return out, nil
+}
+
+// errNoBuilder: main didn't hand over the characters package's roll builder.
+var errNoBuilder = errors.New("playlog: no sheet roll builder (SetSheetRolls wasn't called)")
+
+// prepare is what a campaign roll and its preview share: the name it's written under (refused for a character the
+// caller can't roll for), and the roll built with the caller's Next roll and role.
+func prepare(ctx context.Context, tx db.DBTX, build BuildFunc, in SheetRoll, characterID uuid.UUID,
+	request sheetroll.Request) (string, sheetroll.Built, error) {
+	speaker, err := rollerFor(ctx, tx, in, characterID)
+	if err != nil {
+		return "", sheetroll.Built{}, err
+	}
+	if build == nil {
+		return "", sheetroll.Built{}, errNoBuilder
+	}
+	request.Mode, request.DM = in.Mode, in.DM
+	built, err := build(ctx, in.CampaignID, characterID, request)
+	return speaker, built, err
 }
 
 // attackEntry is the to-hit entry a damage roll comes from: one the caller sees, rolled by them unless they're a
@@ -241,6 +256,66 @@ func rollerFor(ctx context.Context, tx db.DBTX, in SheetRoll, characterID uuid.U
 	return name, err
 }
 
+// sheetPayload rolls the built roll (or takes what the player rolled with real dice) into its entry's payload.
+func sheetPayload(request sheetroll.Request, built sheetroll.Built, characterID uuid.UUID, parentEntryID *uuid.UUID,
+	entered *Entered, die func(int) int) (RollPayload, error) {
+	if request.Kind == sheetroll.KindDeath {
+		// it changes the character's death saves, so it's the table's (or the character's own) save.roll
+		return RollPayload{}, httpx.Unprocessable("kind: a death save is the save.roll command")
+	}
+	return SheetPayload(request, built, characterID, parentEntryID, entered, die)
+}
+
+// SheetPayload is a built sheet roll rolled with die (or as the player entered it) as its entry's payload: the
+// table's save.roll writes its card with it.
+func SheetPayload(request sheetroll.Request, built sheetroll.Built, characterID uuid.UUID, parentEntryID *uuid.UUID,
+	entered *Entered, die func(int) int) (RollPayload, error) {
+	// the builder's: Next roll, conditions and the sheet's sources together
+	mode := built.Mode
+	if mode == "" {
+		mode = dice.Normal
+	}
+	payload := RollPayload{Source: RollSourceSheet, Kind: request.Kind, Purpose: built.Purpose, Mode: mode,
+		Damage: built.Damage,
+		Sheet: &SheetSource{CharacterID: characterID, Attack: request.Attack, Ability: request.Ability,
+			Skill: request.Skill, Grip: request.Grip, DamageType: request.DamageType},
+		ParentEntryID: parentEntryID, Critical: request.Critical, ModeReasons: built.ModeReasons,
+		Skipped: built.Skipped}
+	if built.AutoFail != "" {
+		// nothing to roll or enter: it fails
+		payload.Origin, payload.Outcome, payload.AutoFail, payload.Terms = OriginServer, OutcomeFailed, built.AutoFail,
+			dice.Expression{}
+		return payload, nil
+	}
+	if entered != nil {
+		err := Enter(&payload, request.Kind, built.Expression, mode, request.Critical, *entered)
+		return payload, err
+	}
+	rolled, total, err := dice.Roll(built.Expression, mode, die)
+	if err != nil {
+		return RollPayload{}, DiceError(err)
+	}
+	if request.Kind == sheetroll.KindDamage {
+		total = max(total, 0)
+	}
+	payload.Origin, payload.Expression, payload.Terms, payload.Total = OriginServer, rolled.String(), rolled, total
+	return payload, nil
+}
+
+// Body is the entry's text: the dice rolled, or what the player entered.
+func (p RollPayload) Body() string {
+	if p.AutoFail != "" {
+		return p.Purpose + ": fails automatically (" + p.AutoFail + ")"
+	}
+	if p.Origin == OriginEntered {
+		return EnteredBody(p.Purpose, p)
+	}
+	return RollBody(p.Purpose, p.Terms, p.Total)
+}
+
+// natural20: the attack's d20 that counted came up 20, rolled or as entered.
+func (p RollPayload) natural20() bool { return p.Natural == 20 || natural20(p.Terms) }
+
 // natural20: the attack's d20 that counted came up 20.
 func natural20(terms dice.Expression) bool {
 	for _, t := range terms {
@@ -267,6 +342,8 @@ type RollPreview struct {
 	Skipped     []string        `json:"skipped,omitempty"`
 	// offered bonuses that would apply if used (a Bardic Inspiration die), each used up when it is
 	Optional []sheetroll.Bonus `json:"optional,omitempty"`
+	// a save that would fail without a roll, and why (Paralyzed)
+	AutoFail string `json:"auto_fail,omitempty"`
 }
 
 // PreviewSheetRoll builds in.Request as RollFromSheet would, for whoever may roll it, and rolls nothing.
@@ -277,18 +354,15 @@ func PreviewSheetRoll(ctx context.Context, tx db.DBTX, build BuildFunc, in Sheet
 	if in.ParentEntryID != nil {
 		return RollPreview{}, httpx.Unprocessable("parent_entry_id: an attack card's damage is rolled, not previewed")
 	}
-	if _, err := rollerFor(ctx, tx, in, *in.CharacterID); err != nil {
-		return RollPreview{}, err
-	}
-	if build == nil {
-		return RollPreview{}, errors.New("playlog: no sheet roll builder (SetSheetRolls wasn't called)")
-	}
-	request := in.Request
-	request.Mode, request.DM = in.Mode, in.DM
-	built, err := build(ctx, in.CampaignID, *in.CharacterID, request)
+	_, built, err := prepare(ctx, tx, build, in, *in.CharacterID, in.Request)
 	if err != nil {
 		return RollPreview{}, err
 	}
-	return RollPreview{Purpose: built.Purpose, Kind: request.Kind, Terms: built.Expression, Mode: built.Mode,
-		ModeReasons: built.ModeReasons, Skipped: built.Skipped, Optional: built.Optional}, nil
+	return previewOf(in.Request.Kind, built), nil
+}
+
+// previewOf is a built roll as its preview.
+func previewOf(kind string, built sheetroll.Built) RollPreview {
+	return RollPreview{Purpose: built.Purpose, Kind: kind, Terms: built.Expression, Mode: built.Mode,
+		ModeReasons: built.ModeReasons, Skipped: built.Skipped, Optional: built.Optional, AutoFail: built.AutoFail}
 }

@@ -23,7 +23,8 @@ type Querier interface {
 	CampaignAccess(ctx context.Context, arg CampaignAccessParams) (CampaignAccessRow, error)
 	// A live character of the campaign's, whoever owns it: what a DM may roll for.
 	CampaignCharacterName(ctx context.Context, arg CampaignCharacterNameParams) (string, error)
-	// A live character: its owner, whether the caller may edit it, and the caller's role in its campaign.
+	// A live character: its owner, whether the caller may edit it, the caller's role in its campaign, and its own play
+	// settings (who rolls its dice with no campaign).
 	CharacterAccess(ctx context.Context, arg CharacterAccessParams) (CharacterAccessRow, error)
 	CharacterLogEntry(ctx context.Context, arg CharacterLogEntryParams) (DndPlayLog, error)
 	CharacterLogEntryByOp(ctx context.Context, arg CharacterLogEntryByOpParams) (DndPlayLog, error)

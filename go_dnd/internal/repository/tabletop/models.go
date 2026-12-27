@@ -178,6 +178,7 @@ type DndCharacter struct {
 	UpdatedBy        *uuid.UUID         `json:"updated_by"`
 	DeletedAt        pgtype.Timestamptz `json:"deleted_at"`
 	DeletedBy        *uuid.UUID         `json:"deleted_by"`
+	Play             []byte             `json:"play"`
 }
 
 type DndCharacterAlwaysOn struct {
@@ -301,23 +302,25 @@ type DndCharacterPreparedSpell struct {
 }
 
 type DndCharacterState struct {
-	CharacterID     uuid.UUID          `json:"character_id"`
-	HpCurrent       *int32             `json:"hp_current"`
-	HpMax           *int32             `json:"hp_max"`
-	HpTemp          int32              `json:"hp_temp"`
-	ArmorClass      *int32             `json:"armor_class"`
-	Effects         []byte             `json:"effects"`
-	Exhaustion      int16              `json:"exhaustion"`
-	DeathSuccesses  int16              `json:"death_successes"`
-	DeathFailures   int16              `json:"death_failures"`
-	ConcentratingOn *string            `json:"concentrating_on"`
-	SlotsUsed       []int16            `json:"slots_used"`
-	PactSlotsUsed   int16              `json:"pact_slots_used"`
-	UsesUsed        []byte             `json:"uses_used"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	CreatedBy       *uuid.UUID         `json:"created_by"`
-	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy       *uuid.UUID         `json:"updated_by"`
+	CharacterID         uuid.UUID          `json:"character_id"`
+	HpCurrent           *int32             `json:"hp_current"`
+	HpMax               *int32             `json:"hp_max"`
+	HpTemp              int32              `json:"hp_temp"`
+	ArmorClass          *int32             `json:"armor_class"`
+	Effects             []byte             `json:"effects"`
+	Exhaustion          int16              `json:"exhaustion"`
+	DeathSuccesses      int16              `json:"death_successes"`
+	DeathFailures       int16              `json:"death_failures"`
+	ConcentratingOn     *string            `json:"concentrating_on"`
+	SlotsUsed           []int16            `json:"slots_used"`
+	PactSlotsUsed       int16              `json:"pact_slots_used"`
+	UsesUsed            []byte             `json:"uses_used"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	CreatedBy           *uuid.UUID         `json:"created_by"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	UpdatedBy           *uuid.UUID         `json:"updated_by"`
+	Stable              bool               `json:"stable"`
+	ConcentrationSaveDc *int16             `json:"concentration_save_dc"`
 }
 
 type DndCharacterTransfer struct {

@@ -42,6 +42,12 @@ const (
 	CastWithoutSlotDMs     = "dms"
 )
 
+// Who brings a dead character back (health.revive): the DMs, or its players too.
+const (
+	ReviveDMs     = "dms"
+	RevivePlayers = "players"
+)
+
 // What players see of a marker's hit points (the DMs and a summon's controller see the numbers).
 const (
 	// healthy, wounded, bloodied, down
@@ -59,13 +65,14 @@ type TableSettings struct {
 	MarkerHealth        string `json:"marker_health"`
 	SpellAreas          string `json:"spell_areas"`
 	CastWithoutSlot     string `json:"cast_without_slot"`
+	Revive              string `json:"revive"`
 }
 
 const maxSummonsPerCharacter = 20
 
 func defaultTableSettings() TableSettings {
 	return TableSettings{Arrival: ArrivalDM, Summons: SummonsDMs, SummonsPerCharacter: 8, MarkerHealth: MarkerHealthCue,
-		SpellAreas: SpellAreasDMs, CastWithoutSlot: CastWithoutSlotPlayers}
+		SpellAreas: SpellAreasDMs, CastWithoutSlot: CastWithoutSlotPlayers, Revive: ReviveDMs}
 }
 
 // parseTableSettings reads stored settings; a missing or unknown value is its default.
@@ -78,6 +85,7 @@ func parseTableSettings(raw []byte) TableSettings {
 		MarkerHealth        *string `json:"marker_health"`
 		SpellAreas          *string `json:"spell_areas"`
 		CastWithoutSlot     *string `json:"cast_without_slot"`
+		Revive              *string `json:"revive"`
 	}
 	if len(raw) == 0 || json.Unmarshal(raw, &stored) != nil {
 		return out
@@ -99,6 +107,9 @@ func parseTableSettings(raw []byte) TableSettings {
 	}
 	if stored.CastWithoutSlot != nil && *stored.CastWithoutSlot == CastWithoutSlotDMs {
 		out.CastWithoutSlot = CastWithoutSlotDMs
+	}
+	if stored.Revive != nil && *stored.Revive == RevivePlayers {
+		out.Revive = RevivePlayers
 	}
 	return out
 }
@@ -147,6 +158,12 @@ func (f fields) tableSettings(current TableSettings) (TableSettings, error) {
 	if err := oneOf("cast_without_slot", out.CastWithoutSlot, CastWithoutSlotPlayers, CastWithoutSlotDMs); err != nil {
 		return current, err
 	}
+	if _, err := f.decode("revive", &out.Revive, false); err != nil {
+		return current, err
+	}
+	if err := oneOf("revive", out.Revive, ReviveDMs, RevivePlayers); err != nil {
+		return current, err
+	}
 	return out, nil
 }
 
@@ -159,7 +176,7 @@ type tableSettingsPayload struct {
 func (h *TableRoutes) UpdateVttTableSettings(w http.ResponseWriter, r *http.Request, id api.EntityId) {
 	ctx := r.Context()
 	f, err := readFields(r, "arrival", "summons", "summons_per_character", "marker_health", "spell_areas",
-		"cast_without_slot")
+		"cast_without_slot", "revive")
 	if err != nil {
 		writeError(w, r, err)
 		return

@@ -22,7 +22,7 @@ import (
 // same routes and rules); with none, its own (campaign_id null), the rolls made from its sheet, seen by whoever may
 // see the sheet and written by its owner and editors.
 
-// sheetRollBody is a roll's request, as POST /campaigns/{id}/log/rolls reads it.
+// sheetRollBody is a roll's request, as POST /characters/{id}/rolls reads it.
 type sheetRollBody struct {
 	Kind          string     `json:"kind"`
 	CharacterID   *uuid.UUID `json:"character_id"`
@@ -35,6 +35,8 @@ type sheetRollBody struct {
 	ParentEntryID *uuid.UUID `json:"parent_entry_id"`
 	Use           []string   `json:"use"`
 	Skip          []string   `json:"skip"`
+	// rolled with real dice (the dice setting's players)
+	Entered *Entered `json:"entered"`
 }
 
 func (b sheetRollBody) request() sheetroll.Request {
@@ -52,7 +54,7 @@ func characterAccess(ctx context.Context, q *db.Queries, id, userID uuid.UUID) (
 		return access.Character{}, err
 	}
 	return access.CharacterFrom(id, userID, row.OwnerID, row.Editor, row.CampaignID, row.CampaignOwnerID,
-		row.CampaignRole, row.CampaignSettings), nil
+		row.CampaignRole, row.CampaignSettings).WithPlay(row.CharacterPlay), nil
 }
 
 // characterFor is the caller's access to the character, and its campaign (nil when it has none).
@@ -126,18 +128,15 @@ func (h *LogRoutes) RollCharacter(w http.ResponseWriter, r *http.Request, id api
 		if err != nil {
 			return err
 		}
-		if err := who.Require(access.EditBuild); err != nil {
-			return err
-		}
-		var body sheetRollBody
-		if err := decodeBody(r, &body); err != nil {
-			return err
-		}
-		if err := checkMode(&body.Mode); err != nil {
+		body, err := ownRollBody(r, who)
+		if err != nil {
 			return err
 		}
 		if body.CharacterID != nil && *body.CharacterID != id {
 			return httpx.Unprocessable("character_id: with no campaign, only the character itself")
+		}
+		if err := AllowEntered(body.Entered, who.Dice(), false); err != nil {
+			return err
 		}
 		return pgx.BeginFunc(ctx, h.master, func(tx pgx.Tx) error {
 			var err error
@@ -152,8 +151,8 @@ func (h *LogRoutes) RollCharacter(w http.ResponseWriter, r *http.Request, id api
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
-// rollInItsCampaign is a roll from the sheet of a character in a campaign: POST /campaigns/{id}/log/rolls for it
-// (whose sheet: this character unless the body says), but initiative goes to the fight waiting for it first.
+// rollInItsCampaign is a roll from the sheet of a character in a campaign, into the campaign's log (whose sheet: this
+// character unless the body says); initiative goes to the fight waiting for it first.
 func (h *LogRoutes) rollInItsCampaign(w http.ResponseWriter, r *http.Request, characterID, campaignID uuid.UUID,
 	opID *uuid.UUID) {
 	var body sheetRollBody
@@ -166,13 +165,34 @@ func (h *LogRoutes) rollInItsCampaign(w http.ResponseWriter, r *http.Request, ch
 	}
 	var out Entry
 	if err == nil {
-		out, err = h.rollInCampaign(r.Context(), campaignID, body, opID, true)
+		out, err = h.rollInCampaign(r.Context(), campaignID, body, opID)
 	}
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+// ownRollBody is what a roll and a preview with no campaign share: the caller may write the character's log, and
+// the body with its mode checked.
+func ownRollBody(r *http.Request, who access.Character) (sheetRollBody, error) {
+	var body sheetRollBody
+	if err := who.Require(access.EditBuild); err != nil {
+		return body, err
+	}
+	if err := decodeBody(r, &body); err != nil {
+		return body, err
+	}
+	return body, checkMode(&body.Mode)
+}
+
+// buildOwn builds a roll with no campaign.
+func (h *LogRoutes) buildOwn(ctx context.Context, characterID uuid.UUID, request sheetroll.Request) (sheetroll.Built, error) {
+	if h.rolls == nil {
+		return sheetroll.Built{}, errNoBuilder
+	}
+	return h.rolls(ctx, uuid.Nil, characterID, request)
 }
 
 func checkMode(mode *string) error {
@@ -204,29 +224,17 @@ func (h *LogRoutes) rollOwn(ctx context.Context, tx pgx.Tx, characterID, userID 
 		if err != nil {
 			return Entry{}, err
 		}
-		request.Attack, request.Critical = payload.Damage.Attack, natural20(payload.Terms)
+		request.Attack, request.Critical = payload.Damage.Attack, payload.natural20()
 	}
-	if h.rolls == nil {
-		return Entry{}, errors.New("playlog: no sheet roll builder (SetSheetRolls wasn't called)")
-	}
-	built, err := h.rolls(ctx, uuid.Nil, characterID, request)
+	built, err := h.buildOwn(ctx, characterID, request)
 	if err != nil {
 		return Entry{}, err
 	}
-	rolled, total, err := dice.Roll(built.Expression, built.Mode, rollDie)
+	payload, err := sheetPayload(request, built, characterID, body.ParentEntryID, body.Entered, rollDie)
 	if err != nil {
-		return Entry{}, DiceError(err)
+		return Entry{}, err
 	}
-	if request.Kind == sheetroll.KindDamage {
-		total = max(total, 0)
-	}
-	row, err := writeOwnRoll(ctx, q, characterID, userID, built.Purpose, RollPayload{Source: RollSourceSheet,
-		Kind: request.Kind, Purpose: built.Purpose, Expression: rolled.String(), Mode: built.Mode, Terms: rolled,
-		Total: total, Damage: built.Damage,
-		Sheet: &SheetSource{CharacterID: characterID, Attack: request.Attack, Ability: request.Ability,
-			Skill: request.Skill, Grip: request.Grip, DamageType: request.DamageType},
-		ParentEntryID: body.ParentEntryID, Critical: request.Critical, ModeReasons: built.ModeReasons,
-		Skipped: built.Skipped}, opID)
+	row, err := writeOwnRoll(ctx, q, characterID, userID, payload.Body(), payload, opID)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -249,9 +257,10 @@ func (h *LogRoutes) rollOwn(ctx context.Context, tx pgx.Tx, characterID, userID 
 	return entryView(row), nil
 }
 
-// WriteOwnRoll writes a roll (the dice panel's, with no campaign) into a character's own log in tx, under the
-// character's name and counted in its writer's rate limit. With opID, a roll sent again gets the first one's entry.
-func WriteOwnRoll(ctx context.Context, tx db.DBTX, characterID, userID uuid.UUID, title string, payload RollPayload,
+// WriteOwnRoll writes a roll (the dice panel's, a save's, with no campaign) into a character's own log in tx, with
+// body as its text, under the character's name and counted in its writer's rate limit. With opID, a roll sent again
+// gets the first one's entry.
+func WriteOwnRoll(ctx context.Context, tx db.DBTX, characterID, userID uuid.UUID, body string, payload RollPayload,
 	opID *uuid.UUID) (Entry, error) {
 	q := db.New(tx)
 	if opID != nil {
@@ -263,15 +272,33 @@ func WriteOwnRoll(ctx context.Context, tx db.DBTX, characterID, userID uuid.UUID
 			return Entry{}, err
 		}
 	}
-	row, err := writeOwnRoll(ctx, q, characterID, userID, title, payload, opID)
+	row, err := writeOwnRoll(ctx, q, characterID, userID, body, payload, opID)
 	if err != nil {
 		return Entry{}, err
 	}
 	return entryView(row), nil
 }
 
+// WriteOwnNote writes a note of what happened (it died, it's stable) into a character's own log in tx, under its
+// name. Not rate limited: it follows a change, not a person typing.
+func WriteOwnNote(ctx context.Context, tx db.DBTX, characterID, userID uuid.UUID, kind, body string,
+	payload any) error {
+	q := db.New(tx)
+	speaker, err := q.CharacterSpeaker(ctx, characterID)
+	if err != nil {
+		return err
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	_, err = q.AddCharacterLogEntry(ctx, db.AddCharacterLogEntryParams{Kind: kind, CharacterID: characterID,
+		Speaker: truncate(speaker.Name, 200), Body: truncate(body, maxBody), Payload: raw, UserID: &userID})
+	return err
+}
+
 // writeOwnRoll adds a roll entry to the character's own log once its writer is under the rate limit.
-func writeOwnRoll(ctx context.Context, q *db.Queries, characterID, userID uuid.UUID, title string, roll RollPayload,
+func writeOwnRoll(ctx context.Context, q *db.Queries, characterID, userID uuid.UUID, body string, roll RollPayload,
 	opID *uuid.UUID) (db.DndPlayLog, error) {
 	writes, err := q.CharacterRecentWrites(ctx, userID)
 	if err != nil {
@@ -289,7 +316,7 @@ func writeOwnRoll(ctx context.Context, q *db.Queries, characterID, userID uuid.U
 		return db.DndPlayLog{}, err
 	}
 	return q.AddCharacterLogEntry(ctx, db.AddCharacterLogEntryParams{Kind: KindRolls, CharacterID: characterID,
-		Speaker: truncate(speaker.Name, 200), Body: truncate(RollBody(title, roll.Terms, roll.Total), maxBody),
+		Speaker: truncate(speaker.Name, 200), Body: truncate(body, maxBody),
 		Payload: payload, OpID: opID, UserID: &userID})
 }
 
@@ -321,36 +348,26 @@ func (h *LogRoutes) PreviewCharacterRoll(w http.ResponseWriter, r *http.Request,
 	ctx := r.Context()
 	who, _, err := h.characterFor(r, id)
 	if err == nil && who.CampaignID != nil {
-		h.PreviewCampaignLogRoll(w, r, *who.CampaignID)
+		h.previewInCampaign(w, r, *who.CampaignID)
 		return
 	}
 	out, err := func() (RollPreview, error) {
 		if err != nil {
 			return RollPreview{}, err
 		}
-		if err := who.Require(access.EditBuild); err != nil {
-			return RollPreview{}, err
-		}
-		var body sheetRollBody
-		if err := decodeBody(r, &body); err != nil {
+		body, err := ownRollBody(r, who)
+		if err != nil {
 			return RollPreview{}, err
 		}
 		if body.ParentEntryID != nil {
 			return RollPreview{}, httpx.Unprocessable("parent_entry_id: an attack card's damage is rolled, not previewed")
 		}
-		if err := checkMode(&body.Mode); err != nil {
-			return RollPreview{}, err
-		}
-		if h.rolls == nil {
-			return RollPreview{}, errors.New("playlog: no sheet roll builder (SetSheetRolls wasn't called)")
-		}
 		request := body.request()
-		built, err := h.rolls(ctx, uuid.Nil, id, request)
+		built, err := h.buildOwn(ctx, id, request)
 		if err != nil {
 			return RollPreview{}, err
 		}
-		return RollPreview{Purpose: built.Purpose, Kind: request.Kind, Terms: built.Expression, Mode: built.Mode,
-			ModeReasons: built.ModeReasons, Skipped: built.Skipped, Optional: built.Optional}, nil
+		return previewOf(request.Kind, built), nil
 	}()
 	if err != nil {
 		httpx.WriteError(w, r, err)

@@ -16,11 +16,9 @@ import (
 	api "github.com/humoroushorse/go_dnd/api/generated"
 	"github.com/humoroushorse/go_dnd/internal/access"
 	"github.com/humoroushorse/go_dnd/internal/campaignfeed"
-	"github.com/humoroushorse/go_dnd/internal/dice"
 	"github.com/humoroushorse/go_dnd/internal/httpx"
 	"github.com/humoroushorse/go_dnd/internal/identity"
 	db "github.com/humoroushorse/go_dnd/internal/repository/playlog"
-	"github.com/humoroushorse/go_dnd/internal/sheetroll"
 )
 
 // a page of the log, unless the caller asks for another size (1 to maxPage)
@@ -375,47 +373,19 @@ func (h *LogRoutes) ClearCampaignLog(w http.ResponseWriter, r *http.Request, id 
 	httpx.WriteJSON(w, http.StatusOK, map[string]int64{"removed": removed})
 }
 
-// RollCampaignLog is POST /campaigns/{entity_id}/log/rolls: a roll from a character's sheet, built on the server
-// (the sheet page's; the table sends roll.sheet). With parent_entry_id, an attack's damage from its card.
-func (h *LogRoutes) RollCampaignLog(w http.ResponseWriter, r *http.Request, id api.EntityId, params api.RollCampaignLogParams) {
+// previewInCampaign is POST /characters/{entity_id}/rolls/preview for a character in a campaign: what a sheet roll
+// would add, nothing rolled or written (Show modifiers instead of rolling). The same body as a roll, but not from an
+// attack's card.
+func (h *LogRoutes) previewInCampaign(w http.ResponseWriter, r *http.Request, id uuid.UUID) {
+	ctx := r.Context()
 	var body sheetRollBody
 	err := decodeBody(r, &body)
 	if err == nil {
 		err = checkMode(&body.Mode)
 	}
-	var out Entry
-	if err == nil {
-		out, err = h.rollInCampaign(r.Context(), id, body, params.OpId, false)
-	}
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
-	}
-	httpx.WriteJSON(w, http.StatusOK, out)
-}
-
-// PreviewCampaignLogRoll is POST /campaigns/{entity_id}/log/rolls/preview: what a sheet roll would add, nothing
-// rolled or written (Show modifiers instead of rolling). The same body as a roll, but not from an attack's card.
-func (h *LogRoutes) PreviewCampaignLogRoll(w http.ResponseWriter, r *http.Request, id api.EntityId) {
-	ctx := r.Context()
-	var body struct {
-		Kind        string     `json:"kind"`
-		CharacterID *uuid.UUID `json:"character_id"`
-		Attack      string     `json:"attack"`
-		Ability     string     `json:"ability"`
-		Skill       string     `json:"skill"`
-		Grip        string     `json:"grip"`
-		DamageType  string     `json:"damage_type"`
-		Mode        string     `json:"mode"`
-		Use         []string   `json:"use"`
-		Skip        []string   `json:"skip"`
-	}
-	if err := decodeBody(r, &body); err != nil {
-		httpx.WriteError(w, r, err)
-		return
-	}
-	if body.Mode == "" {
-		body.Mode = dice.Normal
 	}
 	out, err := func() (RollPreview, error) {
 		userID, err := h.users.CurrentUserID(ctx)
@@ -428,9 +398,8 @@ func (h *LogRoutes) PreviewCampaignLogRoll(w http.ResponseWriter, r *http.Reques
 			return RollPreview{}, err
 		}
 		return PreviewSheetRoll(ctx, h.replica, h.rolls, SheetRoll{CampaignID: id, UserID: userID,
-			DM: who.Role == access.DM, CharacterID: body.CharacterID, Mode: body.Mode,
-			Request: sheetroll.Request{Kind: body.Kind, Attack: body.Attack, Ability: body.Ability, Skill: body.Skill,
-				Grip: body.Grip, DamageType: body.DamageType, Use: body.Use, Skip: body.Skip}})
+			DM: who.Role == access.DM, CharacterID: body.CharacterID, ParentEntryID: body.ParentEntryID,
+			Mode: body.Mode, Request: body.request()})
 	}()
 	if err != nil {
 		httpx.WriteError(w, r, err)

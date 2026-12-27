@@ -218,8 +218,12 @@ class CharacterState(MixinBookeeping, DndSchemaBase):
     exhaustion: Mapped[int] = mapped_column(SmallInteger, server_default="0", nullable=False)
     death_successes: Mapped[int] = mapped_column(SmallInteger, server_default="0", nullable=False)
     death_failures: Mapped[int] = mapped_column(SmallInteger, server_default="0", nullable=False)
+    # three death save successes: it stays at 0 hit points but rolls no more (the counts are back to 0)
+    stable: Mapped[bool] = mapped_column(server_default=text("false"), nullable=False)
     # the spell it concentrates on
     concentrating_on: Mapped[str | None] = mapped_column(nullable=True)
+    # damage while concentrating: the Constitution save waiting to be rolled (the higher of two); null for none
+    concentration_save_dc: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     # used per spell level, 1 to 9 (index 1 is level 1); empty: none used. A long rest empties it
     slots_used: Mapped[list[int]] = mapped_column(
         ARRAY(SmallInteger), server_default=text("'{}'::smallint[]"), nullable=False

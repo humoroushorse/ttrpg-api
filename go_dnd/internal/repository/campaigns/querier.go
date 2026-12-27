@@ -18,7 +18,8 @@ type Querier interface {
 	// inside its own transaction.
 	// A live campaign, and the caller's role in it (null when they aren't a member).
 	CampaignAccess(ctx context.Context, arg CampaignAccessParams) (CampaignAccessRow, error)
-	// A live character: its owner, whether the caller may edit it, and the caller's role in its campaign.
+	// A live character: its owner, whether the caller may edit it, the caller's role in its campaign, and its own play
+	// settings (who rolls its dice with no campaign).
 	CharacterAccess(ctx context.Context, arg CharacterAccessParams) (CharacterAccessRow, error)
 	CreateCampaign(ctx context.Context, arg CreateCampaignParams) (DndCampaign, error)
 	CreateInvite(ctx context.Context, arg CreateInviteParams) (uuid.UUID, error)

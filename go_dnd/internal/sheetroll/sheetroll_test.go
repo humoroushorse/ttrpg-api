@@ -12,15 +12,16 @@ func stat(value int, contributions ...sheet.Contribution) sheet.Stat {
 }
 
 func testSheet() sheet.Sheet {
-	longsword := sheet.Attack{Name: "Longsword", Ability: "str",
+	longsword := sheet.Attack{Name: "Longsword", Kind: "melee", Ability: "str",
 		Bonus:      stat(5, sheet.Contribution{Source: "Str modifier", Op: "base", Value: 3}, sheet.Contribution{Source: "Proficiency bonus", Op: "add", Value: 2}),
 		Damage:     "1d8+3 Slashing",
 		DamageRoll: sheet.DamageRoll{Dice: "1d8", Bonus: 3, Ability: "str", Type: "slashing", Versatile: "1d10"}}
 	unarmed := sheet.Attack{Name: "Unarmed Strike", Ability: "str", Bonus: stat(5),
 		DamageRoll: sheet.DamageRoll{Flat: 1, Bonus: 3, Ability: "str", Type: "bludgeoning"}}
 	return sheet.Sheet{
-		Attacks:      []sheet.Attack{longsword, unarmed},
-		Abilities:    map[string]sheet.Ability{"wis": {Modifier: -1}},
+		Attacks: []sheet.Attack{longsword, unarmed},
+		Abilities: map[string]sheet.Ability{"wis": {Modifier: -1,
+			Check: stat(-1, sheet.Contribution{Source: "Wisdom modifier", Op: "base", Value: -1})}},
 		SavingThrows: map[string]sheet.Save{"wis": {Stat: stat(1, sheet.Contribution{Source: "Wis modifier", Op: "base", Value: -1}, sheet.Contribution{Source: "Proficiency bonus", Op: "add", Value: 2})}},
 		Skills: map[string]sheet.Skill{"sleight_of_hand": {Stat: stat(7,
 			sheet.Contribution{Source: "Dex modifier", Op: "base", Value: 3},
@@ -39,7 +40,7 @@ func rollAll(t *testing.T, b Built) (dice.Expression, int) {
 }
 
 func TestAttackLabelsEachTermAndOffersDamage(t *testing.T) {
-	b, err := Build(testSheet(), Request{Kind: KindAttack, Attack: "Longsword"}, Situation{})
+	b, err := Build(testSheet(), Request{Kind: KindAttack, Attack: "Longsword"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +72,7 @@ func TestDamage(t *testing.T) {
 		{"a fixed amount", Request{Kind: KindDamage, Attack: "Unarmed Strike"}, "Unarmed Strike damage", "1[bludgeoning] + 3[STR]", 4},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			b, err := Build(testSheet(), c.request, Situation{})
+			b, err := Build(testSheet(), c.request)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -96,7 +97,7 @@ func TestSavesChecksAndSkills(t *testing.T) {
 		// a set (expertise here) doesn't add up term by term: one term keeps the sheet's total
 		{Request{Kind: KindSkill, Skill: "sleight_of_hand"}, "Sleight of Hand check", "1d20 + 7[Bonus]"},
 	} {
-		b, err := Build(testSheet(), c.request, Situation{})
+		b, err := Build(testSheet(), c.request)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -115,7 +116,7 @@ func TestRefusals(t *testing.T) {
 		{Kind: KindSkill, Skill: "cooking"},
 		{Kind: "juggling"},
 	} {
-		if _, err := Build(testSheet(), r, Situation{}); err == nil {
+		if _, err := Build(testSheet(), r); err == nil {
 			t.Errorf("%+v: no error", r)
 		}
 	}
@@ -127,7 +128,7 @@ func TestVariantDamage(t *testing.T) {
 	s.Attacks = append(s.Attacks, sheet.Attack{Name: "Longsword (True Strike)", Ability: "wis", Bonus: stat(5),
 		DamageRoll: sheet.DamageRoll{Dice: "1d8", Bonus: 3, Ability: "wis", Type: "slashing", Types: []string{"radiant"},
 			Extra: []sheet.ExtraDamage{{Dice: "1d6", Type: "radiant", Source: "True Strike"}}}})
-	attack, err := Build(s, Request{Kind: KindAttack, Attack: "Longsword (True Strike)"}, Situation{})
+	attack, err := Build(s, Request{Kind: KindAttack, Attack: "Longsword (True Strike)"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +146,7 @@ func TestVariantDamage(t *testing.T) {
 			"2d8[radiant] + 3[WIS] + 2d6[radiant (True Strike)]"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			b, err := Build(s, c.request, Situation{})
+			b, err := Build(s, c.request)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -154,7 +155,7 @@ func TestVariantDamage(t *testing.T) {
 			}
 		})
 	}
-	if _, err := Build(s, Request{Kind: KindDamage, Attack: "Longsword (True Strike)", DamageType: "fire"}, Situation{}); err == nil {
+	if _, err := Build(s, Request{Kind: KindDamage, Attack: "Longsword (True Strike)", DamageType: "fire"}); err == nil {
 		t.Error("fire: want a 422")
 	}
 }

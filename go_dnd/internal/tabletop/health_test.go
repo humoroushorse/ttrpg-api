@@ -16,42 +16,110 @@ func i16(n int16) *int16 { return &n }
 func TestHitPointRules(t *testing.T) {
 	full := emptyPlay()
 	// temporary hit points go first; damage stops at 0
-	s, err := full.apply(change{temp: i32(5)}, 20)
+	s, err := full.apply(change{temp: i32(5)}, 20, 2024)
 	if err != nil || s.Current != nil || *s.Max != 20 || s.Temp != 5 || s.cue() != CueHealthy {
 		t.Fatalf("5 temporary hit points at full: %+v, %v", s, err)
 	}
-	s, _ = s.apply(change{damage: i32(8)}, 20)
+	s, _ = s.apply(change{damage: i32(8)}, 20, 2024)
 	if *s.Current != 17 || s.Temp != 0 || s.cue() != CueWounded {
 		t.Errorf("8 damage takes the 5 temporary first, then 3: %d hp, %d temp, %s", *s.Current, s.Temp, s.cue())
 	}
-	s, _ = s.apply(change{damage: i32(7)}, 20)
+	s, _ = s.apply(change{damage: i32(7)}, 20, 2024)
 	if *s.Current != 10 || s.cue() != CueBloodied {
 		t.Errorf("at half it's bloodied: %d, %s", *s.Current, s.cue())
 	}
 	// dropping to 0 starts the death saves over; damage while down is a failure; healing ends them
 	s.DeathSuccesses = 2
-	s, _ = s.apply(change{damage: i32(50)}, 20)
+	s, _ = s.apply(change{damage: i32(15)}, 20, 2024)
 	if *s.Current != 0 || s.cue() != CueDown || s.DeathSuccesses != 0 {
 		t.Errorf("damage stops at 0 and the saves start over: %d, %s, %d", *s.Current, s.cue(), s.DeathSuccesses)
 	}
-	s, _ = s.apply(change{successes: i16(1)}, 20)
-	s, _ = s.apply(change{damage: i32(3)}, 20)
+	s, _ = s.apply(change{successes: i16(1)}, 20, 2024)
+	s, _ = s.apply(change{damage: i32(3)}, 20, 2024)
 	if s.DeathFailures != 1 || s.DeathSuccesses != 1 {
 		t.Errorf("damage at 0 is a failure: %d failures, %d successes", s.DeathFailures, s.DeathSuccesses)
 	}
 	// healing stops at the maximum, and full is stored as null so a level up keeps it full
-	s, _ = s.apply(change{heal: i32(100)}, 20)
+	s, _ = s.apply(change{heal: i32(100)}, 20, 2024)
 	if s.Current != nil || *s.hp() != 20 || s.DeathFailures != 0 {
 		t.Errorf("healed past the maximum, the saves gone: %v, %d", s.Current, s.DeathFailures)
 	}
-	if s, _ = s.apply(change{}, 27); *s.hp() != 27 {
+	if s, _ = s.apply(change{}, 27, 2024); *s.hp() != 27 {
 		t.Errorf("full after a level up: %d", *s.hp())
 	}
-	if s, _ = full.apply(change{setCurrent: true, current: i32(99)}, 20); s.Current != nil {
+	if s, _ = full.apply(change{setCurrent: true, current: i32(99)}, 20, 2024); s.Current != nil {
 		t.Errorf("hp_current over the maximum is full: %v", *s.Current)
 	}
-	if _, err := full.apply(change{damage: i32(-3)}, 20); err == nil {
+	if _, err := full.apply(change{damage: i32(-3)}, 20, 2024); err == nil {
 		t.Error("negative damage should be refused")
+	}
+}
+
+func TestDeathSaveRules(t *testing.T) {
+	down, err := emptyPlay().apply(change{damage: i32(25)}, 20, 2024)
+	if err != nil || !down.dying() || down.DeathFailures != 0 {
+		t.Fatalf("25 damage from 20: down and dying, %+v %v", down, err)
+	}
+	if s, _ := down.apply(change{damage: i32(3), critical: true}, 20, 2024); s.DeathFailures != 2 {
+		t.Errorf("a critical hit at 0 is two failures: %d", s.DeathFailures)
+	}
+	if s, _ := emptyPlay().apply(change{damage: i32(40)}, 20, 2024); !s.dead() {
+		t.Errorf("40 from 20 leaves 20 after 0, the maximum: dead, %+v", s)
+	}
+	if s, _ := down.apply(change{damage: i32(20)}, 20, 2024); !s.dead() {
+		t.Errorf("20 at 0 is the maximum: dead, %+v", s)
+	}
+	stable, err := down.apply(change{stable: ptr(true)}, 20, 2024)
+	if err != nil || !stable.Stable || stable.dying() || stable.DeathSuccesses != 0 {
+		t.Fatalf("Stabilize: %+v %v", stable, err)
+	}
+	if s, _ := down.apply(change{successes: i16(3)}, 20, 2024); !s.Stable || s.DeathSuccesses != 0 {
+		t.Errorf("the third success set by hand is stable: %+v", s)
+	}
+	if s, _ := stable.apply(change{damage: i32(2)}, 20, 2024); s.Stable || s.DeathFailures != 1 {
+		t.Errorf("damage while stable: dying again with a failure, %+v", s)
+	}
+	dead, _ := down.apply(change{failures: i16(3)}, 20, 2024)
+	if !dead.dead() {
+		t.Fatalf("three failures: dead, %+v", dead)
+	}
+	if _, err := dead.apply(change{heal: i32(5)}, 20, 2024); err == nil {
+		t.Error("healing the dead: want a refusal (Revive)")
+	}
+	if _, err := dead.apply(change{stable: ptr(true)}, 20, 2024); err == nil {
+		t.Error("stabilizing the dead: want a refusal")
+	}
+	if back := dead.revived(20); back.dead() || *back.hp() != 1 || back.DeathFailures != 0 {
+		t.Errorf("revived: 1 hit point, saves cleared, %+v", back)
+	}
+}
+
+func TestConcentrationDC(t *testing.T) {
+	bless := "Bless"
+	concentrating := emptyPlay()
+	concentrating.ConcentratingOn = &bless
+	for _, c := range []struct {
+		damage  int32
+		edition int
+		want    int16
+	}{{7, 2024, 10}, {25, 2024, 12}, {80, 2024, 30}, {80, 2014, 40}} {
+		s, _ := concentrating.apply(change{damage: i32(c.damage)}, 200, c.edition)
+		if s.ConcentrationSaveDC == nil || *s.ConcentrationSaveDC != c.want {
+			t.Errorf("%d damage (%d): DC %v, want %d", c.damage, c.edition, s.ConcentrationSaveDC, c.want)
+		}
+	}
+	s, _ := concentrating.apply(change{damage: i32(30)}, 200, 2024)
+	s, _ = s.apply(change{damage: i32(4)}, 200, 2024)
+	if *s.ConcentrationSaveDC != 15 {
+		t.Errorf("two hits keep the higher DC: %d", *s.ConcentrationSaveDC)
+	}
+	withTemp := concentrating
+	withTemp.Temp = 10
+	if s, _ := withTemp.apply(change{damage: i32(4)}, 200, 2024); s.ConcentrationSaveDC == nil {
+		t.Error("damage the temporary hit points take still calls for a save")
+	}
+	if s, _ := emptyPlay().apply(change{damage: i32(30)}, 200, 2024); s.ConcentrationSaveDC != nil {
+		t.Error("no concentration, no save")
 	}
 }
 

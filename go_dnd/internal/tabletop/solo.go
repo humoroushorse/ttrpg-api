@@ -26,7 +26,7 @@ import (
 // soloCommandFields are what each takes with no campaign: the table's, but for a marker, a fight and the map.
 var soloCommandFields = map[string][]string{
 	HealthUpdate: {"character_id", "damage", "heal", "hp_current", "hp_temp", "exhaustion", "death_successes",
-		"death_failures"},
+		"death_failures", "stable", "critical"},
 	EffectAdd: {"character_id", "effect_kind", "condition", "name", "polarity", "key", "concentration",
 		"source_character_id", "spell_id", "choice", "duration_amount", "duration_unit", "visibility"},
 	EffectRemove:      {"character_id", "effect_id"},
@@ -38,7 +38,9 @@ var soloCommandFields = map[string][]string{
 	SpellCancel:       {"active_spell_id"},
 	SpellEnd:          {"active_spell_id"},
 	// no audience: the sheet's log is for whoever sees the sheet
-	DiceRoll: {"expression", "mode", "purpose", "character_id"},
+	DiceRoll:     {"expression", "mode", "purpose", "character_id"},
+	SaveRoll:     {"character_id", "save", "mode", "use", "skip", "entered"},
+	HealthRevive: {"character_id"},
 }
 
 // characterAccess is who the caller is to a live character.
@@ -51,7 +53,7 @@ func characterAccess(ctx context.Context, q *db.Queries, id, userID uuid.UUID) (
 		return access.Character{}, err
 	}
 	return access.CharacterFrom(id, userID, row.OwnerID, row.Editor, row.CampaignID, row.CampaignOwnerID,
-		row.CampaignRole, row.CampaignSettings), nil
+		row.CampaignRole, row.CampaignSettings).WithPlay(row.CharacterPlay), nil
 }
 
 // PostCharacterCommand is POST /characters/{entity_id}/commands: the table's command for a character in a
@@ -83,7 +85,8 @@ func (h *TableRoutes) PostCharacterCommand(w http.ResponseWriter, r *http.Reques
 			if err := q.LockCharacterPlay(ctx, id); err != nil {
 				return err
 			}
-			s := solo{ctx: ctx, q: q, characterID: id, userID: userID, f: f, stats: h.table.stats, spells: h.table.spells}
+			s := solo{ctx: ctx, q: q, characterID: id, userID: userID, f: f, stats: h.table.stats, spells: h.table.spells,
+				rolls: h.table.rolls, dice: who.Dice()}
 			state, entry, err := s.run()
 			if err != nil {
 				return err
@@ -137,6 +140,9 @@ type solo struct {
 	f           fields
 	stats       StatsFunc
 	spells      SpellsFunc
+	rolls       playlog.BuildFunc
+	// who rolls its dice: its own setting (character.play)
+	dice string
 }
 
 // run checks the command's fields, applies it and saves the character's play state; the state after, and the
@@ -180,10 +186,19 @@ func (s solo) run() (PlayState, *playlog.Entry, error) {
 		}
 		return before, &entry, nil
 	}
+	if typ == SaveRoll {
+		after, entry, err := s.rollSave(before)
+		if err != nil {
+			return PlayState{}, nil, err
+		}
+		return after, &entry, saveCharacterPlay(s.ctx, s.q, s.characterID, s.userID, after)
+	}
 	var after PlayState
 	switch typ {
 	case HealthUpdate:
 		after, err = s.health(before)
+	case HealthRevive:
+		after, err = s.revive(before)
 	case EffectAdd:
 		after, err = s.addEffect(before)
 	case EffectRemove:
@@ -202,6 +217,9 @@ func (s solo) run() (PlayState, *playlog.Entry, error) {
 		after, err = s.endSpell(before, typ == SpellCancel)
 	}
 	if err != nil {
+		return PlayState{}, nil, err
+	}
+	if err := s.noteLife(before, after); err != nil {
 		return PlayState{}, nil, err
 	}
 	return after, nil, saveCharacterPlay(s.ctx, s.q, s.characterID, s.userID, after)
@@ -249,7 +267,7 @@ func (s solo) health(before PlayState) (PlayState, error) {
 	state := before
 	ac := int32(max(stats.ArmorClass, 0))
 	state.ArmorClass = &ac
-	return state.apply(ch, int32(max(stats.MaxHP, 1)))
+	return state.apply(ch, int32(max(stats.MaxHP, 1)), stats.Edition)
 }
 
 // addEffect is effect.add on itself: only it can be the source, and a concentration effect is its own concentration.
@@ -282,6 +300,7 @@ func (s solo) addEffect(before PlayState) (PlayState, error) {
 			return before, err
 		}
 		state.ConcentratingOn = &e.Name
+		state.ConcentrationSaveDC = nil // a new concentration: the old one's save is moot
 	}
 	list, err := withEffect(state.Effects, e)
 	if err != nil {

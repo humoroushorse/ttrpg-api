@@ -1,6 +1,7 @@
 package tabletop
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -114,5 +115,28 @@ func TestMoveRefusedGoesToWhoAsked(t *testing.T) {
 	}
 	if outs, _ := other.Apply(e); len(outs) != 0 {
 		t.Errorf("another player doesn't: %s", sent(t, outs))
+	}
+}
+
+// A sheet with a walking speed of 0 (Grappled) has a speed of 0, so moving is limited; a sheet with none (no
+// species) has none, so it isn't.
+func TestSpeedOfGrappled(t *testing.T) {
+	id := uuid.New()
+	for _, c := range []struct {
+		name  string
+		stats CharacterStats
+		want  *int32
+	}{
+		{"grappled", CharacterStats{Speed: 0, HasSpeed: true}, ptr(int32(0))},
+		{"no species", CharacterStats{}, nil},
+		{"walking", CharacterStats{Speed: 30, HasSpeed: true}, ptr(int32(30))},
+	} {
+		cmd := &command{ctx: context.Background(), stats: func(context.Context, uuid.UUID) (CharacterStats, error) {
+			return c.stats, nil
+		}}
+		got, err := cmd.speedOf(TokenRecord{CharacterID: &id})
+		if err != nil || (got == nil) != (c.want == nil) || got != nil && *got != *c.want {
+			t.Errorf("%s: %v %v, want %v", c.name, got, err, c.want)
+		}
 	}
 }

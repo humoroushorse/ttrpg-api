@@ -175,10 +175,12 @@
             {
               "type": "roll_modifier",
               "text": "Advantage on saving throws to avoid or end the Poisoned condition",
-              "condition": "poisoned",
               "mod": "advantage",
               "on": [
                 "saving_throw"
+              ],
+              "vs": [
+                "poisoned"
               ]
             }
           ]
@@ -254,10 +256,10 @@
             "type": "ac_bonus",
             "text": "While you're wearing Light, Medium, or Heavy armor, you gain a +1 bonus to Armor Class.",
             "amount": 1,
-            "on": [
+            "source": "Defense",
+            "while": [
               "armored"
-            ],
-            "source": "Defense"
+            ]
           }
         ]
       }

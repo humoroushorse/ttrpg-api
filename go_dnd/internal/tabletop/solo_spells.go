@@ -64,6 +64,7 @@ func (s solo) cast(before PlayState) (PlayState, error) {
 			return before, err
 		}
 		after.ConcentratingOn = &spell.Name
+		after.ConcentrationSaveDC = nil // a new concentration: the old one's save is moot
 	}
 	if instantaneous(spell.DurationKind) && !concentration {
 		return after, nil
@@ -172,7 +173,8 @@ func (h *TableRoutes) ReadCharacterPlay(w http.ResponseWriter, r *http.Request, 
 		if err != nil {
 			return characterCard{}, nil, err
 		}
-		out := characterCard{CharacterID: id, CanEdit: full, CanViewSheet: true, CanCastWithoutSlot: full}
+		out := characterCard{CharacterID: id, CanEdit: full, CanViewSheet: true, CanCastWithoutSlot: full,
+			CanRevive: full, Dice: who.Dice()}
 		if h.table.stats != nil {
 			stats, err := h.table.stats(ctx, id)
 			if err != nil {

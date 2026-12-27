@@ -23,7 +23,17 @@
             }
           ]
         },
-        "modifier": 0
+        "modifier": 0,
+        "check": {
+          "value": 0,
+          "contributions": [
+            {
+              "source": "Charisma modifier",
+              "op": "base",
+              "value": 0
+            }
+          ]
+        }
       },
       "con": {
         "score": {
@@ -41,7 +51,17 @@
             }
           ]
         },
-        "modifier": 2
+        "modifier": 2,
+        "check": {
+          "value": 2,
+          "contributions": [
+            {
+              "source": "Constitution modifier",
+              "op": "base",
+              "value": 2
+            }
+          ]
+        }
       },
       "dex": {
         "score": {
@@ -54,7 +74,17 @@
             }
           ]
         },
-        "modifier": 2
+        "modifier": 2,
+        "check": {
+          "value": 2,
+          "contributions": [
+            {
+              "source": "Dexterity modifier",
+              "op": "base",
+              "value": 2
+            }
+          ]
+        }
       },
       "int": {
         "score": {
@@ -72,7 +102,17 @@
             }
           ]
         },
-        "modifier": 3
+        "modifier": 3,
+        "check": {
+          "value": 3,
+          "contributions": [
+            {
+              "source": "Intelligence modifier",
+              "op": "base",
+              "value": 3
+            }
+          ]
+        }
       },
       "str": {
         "score": {
@@ -85,7 +125,17 @@
             }
           ]
         },
-        "modifier": -1
+        "modifier": -1,
+        "check": {
+          "value": -1,
+          "contributions": [
+            {
+              "source": "Strength modifier",
+              "op": "base",
+              "value": -1
+            }
+          ]
+        }
       },
       "wis": {
         "score": {
@@ -98,7 +148,17 @@
             }
           ]
         },
-        "modifier": 1
+        "modifier": 1,
+        "check": {
+          "value": 1,
+          "contributions": [
+            {
+              "source": "Wisdom modifier",
+              "op": "base",
+              "value": 1
+            }
+          ]
+        }
       }
     },
     "saving_throws": {
@@ -178,6 +238,10 @@
         ],
         "proficient": true
       }
+    },
+    "death_save": {
+      "value": 0,
+      "contributions": null
     },
     "skills": {
       "acrobatics": {
@@ -761,7 +825,7 @@
     ],
     "issues": [],
     "not_computed": [
-      "class resources and active features (Rage, Bardic Inspiration, Channel Divinity, Weapon Mastery picks)",
+      "active features (Weapon Mastery picks)",
       "magic weapon and armor bonuses (+1 Longsword)",
       "carrying capacity",
       "spellcasting: the class has no table in the catalog (load it with the 5e.tools fields)"

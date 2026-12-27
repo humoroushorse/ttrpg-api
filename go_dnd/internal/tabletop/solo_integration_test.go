@@ -8,14 +8,18 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/humoroushorse/go_dnd/internal/access"
+	"github.com/humoroushorse/go_dnd/internal/dice"
 	"github.com/humoroushorse/go_dnd/internal/playlog"
 	db "github.com/humoroushorse/go_dnd/internal/repository/tabletop"
+	"github.com/humoroushorse/go_dnd/internal/sheetroll"
 )
 
 func soloDatabase(t *testing.T) *pgxpool.Pool {
@@ -49,8 +53,10 @@ func soloCharacter(t *testing.T, pool *pgxpool.Pool) (characterID, userID, bless
 		}
 	}
 	sourceID := uuid.New()
+	// names of its own, so each test that calls this gets its own source
 	if _, err := pool.Exec(ctx, `INSERT INTO dnd.source (id, slug, name, name_short, dnd_version, dnd_version_year)
-		VALUES ($1, $2, 'Test', 'TST', '5.5e', 2024)`, sourceID, "source:"+sourceID.String()); err != nil {
+		VALUES ($1, $2, $3, $4, '5.5e', 2024)`, sourceID, "source:"+sourceID.String(),
+		"Test "+sourceID.String()[:8], "T"+sourceID.String()[:6]); err != nil {
 		t.Fatal(err)
 	}
 	for _, spell := range []struct {
@@ -88,10 +94,102 @@ func soloRun(t *testing.T, pool *pgxpool.Pool, characterID, userID uuid.UUID, bo
 			return err
 		}
 		var err error
-		state, entry, err = solo{ctx: ctx, q: q, characterID: characterID, userID: userID, f: f, stats: stats}.run()
+		state, entry, err = solo{ctx: ctx, q: q, characterID: characterID, userID: userID, f: f, stats: stats,
+			rolls: soloSaves, dice: soloDice}.run()
 		return err
 	})
 	return state, entry, err
+}
+
+// soloSaves builds a save as the sheet would: a d20, and +2 for a Constitution save. soloDice: who rolls.
+var soloDice = access.DiceApp
+
+func soloSaves(_ context.Context, _, _ uuid.UUID, r sheetroll.Request) (sheetroll.Built, error) {
+	terms := dice.Expression{{Sign: 1, Count: 1, Sides: 20}}
+	if r.Ability == "con" {
+		two := 2
+		terms = append(terms, dice.Term{Sign: 1, Value: &two, Label: "CON"})
+	}
+	return sheetroll.Built{Purpose: "a save", Mode: r.Mode, Expression: terms}, nil
+}
+
+// A dying character's death saves, its death and its revival, and a concentration save, with no campaign.
+func TestSoloSaves(t *testing.T) {
+	pool := soloDatabase(t)
+	character, user, bless, _ := soloCharacter(t, pool)
+	die := 10
+	was := rollDie
+	t.Cleanup(func() { rollDie, soloDice = was, access.DiceApp })
+	rollDie = func(int) int { return die }
+	run := func(body map[string]any) (PlayState, *playlog.Entry) {
+		t.Helper()
+		state, entry, err := soloRun(t, pool, character, user, body)
+		if err != nil {
+			t.Fatalf("%v: %v", body, err)
+		}
+		return state, entry
+	}
+	deathSave := map[string]any{"type": SaveRoll, "character_id": character, "save": SaveDeath}
+	if _, _, err := soloRun(t, pool, character, user, deathSave); err == nil {
+		t.Error("a death save at full hit points: want a refusal")
+	}
+	run(map[string]any{"type": HealthUpdate, "character_id": character, "damage": 25})
+	state, entry := run(deathSave)
+	if state.DeathSuccesses != 1 || entry == nil {
+		t.Fatalf("a 10: a success, %+v %v", state, entry)
+	}
+	die = 1
+	state, _ = run(deathSave)
+	if state.DeathFailures != 2 {
+		t.Errorf("a natural 1: two failures, %+v", state)
+	}
+	state, _ = run(deathSave)
+	if !state.dead() {
+		t.Fatalf("the third failure: dead, %+v", state)
+	}
+	if _, _, err := soloRun(t, pool, character, user, map[string]any{"type": HealthUpdate, "character_id": character,
+		"heal": 5}); err == nil {
+		t.Error("healing the dead: want a refusal")
+	}
+	state, _ = run(map[string]any{"type": HealthRevive, "character_id": character})
+	if state.dead() || state.Current == nil || *state.Current != 1 {
+		t.Errorf("revived: 1 hit point, %+v", state)
+	}
+	var notes int
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM dnd.play_log WHERE character_id = $1
+		AND kind = 'combat'`, character).Scan(&notes); err != nil || notes != 2 {
+		t.Errorf("died and came back: %d notes (%v)", notes, err)
+	}
+
+	// concentrating on Bless, 30 damage calls for a DC 15 save; a 10 + 2 fails it and Bless ends
+	run(map[string]any{"type": HealthUpdate, "character_id": character, "heal": 30})
+	run(map[string]any{"type": SpellCast, "character_id": character, "spell_id": bless, "level": 1,
+		"concentration": true, "duration_amount": 1, "duration_unit": "minutes"})
+	state, _ = run(map[string]any{"type": HealthUpdate, "character_id": character, "damage": 30})
+	if state.ConcentrationSaveDC == nil || *state.ConcentrationSaveDC != 15 {
+		t.Fatalf("30 damage while concentrating: DC 15, %+v", state.ConcentrationSaveDC)
+	}
+	die = 10
+	state, entry = run(map[string]any{"type": SaveRoll, "character_id": character, "save": SaveConcentration})
+	if state.ConcentratingOn != nil || state.ConcentrationSaveDC != nil {
+		t.Errorf("a failed concentration save ends it: %+v", state)
+	}
+	var payload playlog.RollPayload
+	if err := json.Unmarshal(entry.Payload, &payload); err != nil || payload.DC != 15 || payload.Total != 12 ||
+		!strings.HasPrefix(payload.Result, "Lost Bless") || payload.Kind != SaveConcentration {
+		t.Errorf("the save's card: %+v (%v)", payload, err)
+	}
+
+	// down again from the 30: real dice only with the character's own setting
+	told := map[string]any{"type": SaveRoll, "character_id": character, "save": SaveDeath,
+		"entered": map[string]any{"outcome": "passed"}}
+	if _, _, err := soloRun(t, pool, character, user, told); err == nil {
+		t.Error("entered with the app rolling: want a refusal")
+	}
+	soloDice = access.DicePlayers
+	if state, _ = run(told); state.DeathSuccesses != 1 {
+		t.Errorf("an entered pass: a success, %+v", state)
+	}
 }
 
 func TestSoloCommands(t *testing.T) {

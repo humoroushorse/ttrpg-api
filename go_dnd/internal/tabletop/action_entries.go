@@ -7,10 +7,10 @@ package tabletop
 // (used, by key; nil: none).
 func entriesOf(edition int, have CharacterSpells, used map[string]int16) ([]ActionEntry, []LimitedUse) {
 	limited, byEntry := limitedUses(have, used)
-	out := describe(standardEntries(edition, cunning(have)), edition, have.ActionRules)
+	out := describe(standardEntries(edition, have.GrantedActions), edition, have.ActionRules)
 	out = append(out, attackEntries(have.Attacks)...)
-	out = append(out, featureEntries("feature", have.Features, byEntry)...)
-	out = append(out, featureEntries("feat", have.Feats, byEntry)...)
+	out = append(out, featureEntries("feature", have.Features, byEntry, have.GrantedActions)...)
+	out = append(out, featureEntries("feat", have.Feats, byEntry, have.GrantedActions)...)
 	out = append(out, itemEntries(have.Items, edition)...)
 	return orEmpty(out), limited
 }

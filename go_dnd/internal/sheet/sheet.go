@@ -24,6 +24,9 @@ type Stat struct {
 	Roll         string   `json:"roll,omitempty"`
 	Advantage    []string `json:"advantage,omitempty"`
 	Disadvantage []string `json:"disadvantage,omitempty"`
+	// the situation's rows on this roll (Bless's 1d4, Poisoned's disadvantage): not in Value, added when rolled
+	Bonuses []Bonus      `json:"bonuses,omitempty"`
+	Modes   []ModeSource `json:"modes,omitempty"`
 }
 
 func (s *Stat) add(source, op string, value int, note string) {
@@ -40,6 +43,8 @@ func (s *Stat) add(source, op string, value int, note string) {
 type Ability struct {
 	Score    Stat `json:"score"`
 	Modifier int  `json:"modifier"`
+	// a check with it: the modifier, and what the situation and feats add
+	Check Stat `json:"check"`
 }
 
 // Skill is a skill bonus.
@@ -96,11 +101,13 @@ type Sheet struct {
 	ProficiencyBonus Stat               `json:"proficiency_bonus"`
 	Abilities        map[string]Ability `json:"abilities"`
 	SavingThrows     map[string]Save    `json:"saving_throws"`
-	Skills           map[string]Skill   `json:"skills"`
-	Passive          map[string]Stat    `json:"passive"`
-	Initiative       Stat               `json:"initiative"`
-	ArmorClass       Stat               `json:"armor_class"`
-	HitPoints        struct {
+	// a death save: a save with no ability, so only what adds to every save (Bless, a Ring of Protection)
+	DeathSave  Stat             `json:"death_save"`
+	Skills     map[string]Skill `json:"skills"`
+	Passive    map[string]Stat  `json:"passive"`
+	Initiative Stat             `json:"initiative"`
+	ArmorClass Stat             `json:"armor_class"`
+	HitPoints  struct {
 		Max     Stat   `json:"max"`
 		HitDice string `json:"hit_dice"`
 	} `json:"hit_points"`
@@ -121,6 +128,12 @@ type Sheet struct {
 	Issues       []Issue            `json:"issues"`
 	// NotComputed lists what the sheet can't work out yet (until the catalog has the data)
 	NotComputed []string `json:"not_computed"`
+	// its class resources (uses atoms: Rage, Bardic Inspiration) and the actions its features give (Cunning Action),
+	// for the table
+	Resources      []Resource      `json:"resources,omitempty"`
+	GrantedActions []GrantedAction `json:"granted_actions,omitempty"`
+	// every situation row, for the roll strip (the stats list the ones that apply to them)
+	Situation Situation `json:"-"`
 }
 
 // GivenBonus is a bonus this character gives another creature (Bardic Inspiration): what that creature adds, at
@@ -238,7 +251,7 @@ func Compute(s Snapshot) Sheet {
 	sh := c.sheet
 	sh.Resistances, sh.Conditional, sh.Issues = []Defense{}, []RollNote{}, []Issue{}
 	c.notComputed = []string{
-		"class resources and active features (Rage, Bardic Inspiration, Channel Divinity, Weapon Mastery picks)",
+		"active features (Weapon Mastery picks)",
 		"magic weapon and armor bonuses (+1 Longsword)",
 		"carrying capacity",
 	}
@@ -254,14 +267,19 @@ func Compute(s Snapshot) Sheet {
 	c.armorClass()
 	c.hitPoints()
 	c.speed()
+	c.playSpeeds()
 	c.senses()
 	c.features()
+	c.resources()
+	c.grantedActions()
 	c.proficiencies()
 	c.spellcasting()
 	// before the attacks: an Always on cantrip a feat grants (True Strike) attacks with the feat's ability
 	c.grantedSpells()
 	c.attacks()
 	c.givenBonuses()
+	c.situation()
+	c.attachSituation()
 	c.choicePoints()
 	c.unappliedModifiers()
 	c.issues()
@@ -297,29 +315,51 @@ func number(raw json.RawMessage) (int, bool) {
 	return int(n), true
 }
 
-// applyModifiers adds the target's add/set/min modifiers, records adv/disadv, and lists the target's
+// applyModifiers applies the target's modifiers in one order, whatever the rows' order: the highest set
+// replaces the value so far, then every add, then min. It records adv/disadv, and lists the target's
 // modifiers that don't apply at this level as inactive.
 func (c *computer) applyModifiers(st *Stat, target string) {
 	c.listOff(st, target)
-	for _, m := range c.modifiersFor(target) {
-		switch m.Op {
-		case "add", "set":
-			if n, ok := number(m.Value); ok {
-				st.add(modifierSource(m), m.Op, n, "")
+	modifiers := c.modifiersFor(target)
+	byOp := func(op string) []Modifier {
+		return slices.DeleteFunc(slices.Clone(modifiers), func(m Modifier) bool { return m.Op != op })
+	}
+	sets := slices.DeleteFunc(byOp("set"), func(m Modifier) bool { _, ok := number(m.Value); return !ok })
+	if len(sets) > 0 {
+		valueOf := func(m Modifier) int { n, _ := number(m.Value); return n }
+		highest := 0
+		for i, m := range sets {
+			if valueOf(m) > valueOf(sets[highest]) {
+				highest = i
 			}
-		case "min": // "becomes at least" (Gauntlets of Ogre Power)
-			if n, ok := number(m.Value); ok {
-				if n > st.Value {
-					st.add(modifierSource(m), "set", n, fmt.Sprintf("at least %d", n))
-				} else {
-					st.Inactive = append(st.Inactive, Contribution{Source: modifierSource(m), Op: "min", Value: n, Note: "already higher"})
-				}
-			}
-		case "adv":
-			st.Advantage = append(st.Advantage, modifierSource(m))
-		case "disadv":
-			st.Disadvantage = append(st.Disadvantage, modifierSource(m))
 		}
+		for i, m := range sets {
+			if i != highest {
+				st.Inactive = append(st.Inactive, Contribution{Source: modifierSource(m), Op: "set", Value: valueOf(m),
+					Note: "lower than " + modifierSource(sets[highest])})
+			}
+		}
+		st.add(modifierSource(sets[highest]), "set", valueOf(sets[highest]), "")
+	}
+	for _, m := range byOp("add") {
+		if n, ok := number(m.Value); ok {
+			st.add(modifierSource(m), "add", n, "")
+		}
+	}
+	for _, m := range byOp("min") { // "becomes at least" (Gauntlets of Ogre Power)
+		if n, ok := number(m.Value); ok {
+			if n > st.Value {
+				st.add(modifierSource(m), "set", n, fmt.Sprintf("at least %d", n))
+			} else {
+				st.Inactive = append(st.Inactive, Contribution{Source: modifierSource(m), Op: "min", Value: n, Note: "already higher"})
+			}
+		}
+	}
+	for _, m := range byOp("adv") {
+		st.Advantage = append(st.Advantage, modifierSource(m))
+	}
+	for _, m := range byOp("disadv") {
+		st.Disadvantage = append(st.Disadvantage, modifierSource(m))
 	}
 	setRoll(st)
 }
@@ -354,7 +394,7 @@ func (c *computer) rollModifiers(st *Stat, on ...string) {
 		return slices.ContainsFunc(list, func(o string) bool { return slices.Contains(on, o) })
 	}
 	for _, e := range c.effects(false, "roll_modifier") {
-		if e.Condition == "" && matches(e.On) {
+		if len(e.Vs) == 0 && matches(e.On) {
 			c.addRoll(st, e.Mod, e.src.label)
 		}
 	}
@@ -363,7 +403,7 @@ func (c *computer) rollModifiers(st *Stat, on ...string) {
 			continue
 		}
 		for _, e := range it.Effects {
-			if e.Type == "roll_modifier" && e.Condition == "" && matches(e.On) {
+			if e.Type == "roll_modifier" && len(e.Vs) == 0 && matches(e.On) {
 				c.addRoll(st, e.Mod, it.Name)
 			}
 		}

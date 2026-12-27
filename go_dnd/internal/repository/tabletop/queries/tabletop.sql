@@ -271,7 +271,8 @@ SELECT t.id, t.campaign_id, t.scene_id, t.kind, t.character_id, t.controller_cha
        t.armor_class AS token_armor_class, t.effects AS token_effects,
        c.name AS character_name, COALESCE(c.details ->> 'portrait', '')::varchar AS character_portrait,
        cs.hp_current, cs.hp_max, cs.hp_temp, cs.armor_class, cs.effects, cs.exhaustion, cs.death_successes,
-       cs.death_failures, cs.concentrating_on, cs.slots_used, cs.pact_slots_used, cs.uses_used,
+       cs.death_failures, cs.stable, cs.concentrating_on, cs.concentration_save_dc, cs.slots_used, cs.pact_slots_used,
+       cs.uses_used,
        dnd_vtt.character_players_at(t.campaign_id, COALESCE(t.character_id, t.controller_character_id))::uuid[] AS players_at
 FROM dnd_vtt.scene_token t
 LEFT JOIN dnd."character" c ON c.id = t.character_id
@@ -289,7 +290,8 @@ SELECT t.id, t.campaign_id, t.scene_id, t.kind, t.character_id, t.controller_cha
        t.armor_class AS token_armor_class, t.effects AS token_effects,
        c.name AS character_name, COALESCE(c.details ->> 'portrait', '')::varchar AS character_portrait,
        cs.hp_current, cs.hp_max, cs.hp_temp, cs.armor_class, cs.effects, cs.exhaustion, cs.death_successes,
-       cs.death_failures, cs.concentrating_on, cs.slots_used, cs.pact_slots_used, cs.uses_used,
+       cs.death_failures, cs.stable, cs.concentrating_on, cs.concentration_save_dc, cs.slots_used, cs.pact_slots_used,
+       cs.uses_used,
        dnd_vtt.character_players_at(t.campaign_id, COALESCE(t.character_id, t.controller_character_id))::uuid[] AS players_at
 FROM dnd_vtt.combatant cb
 JOIN dnd_vtt.scene_token t ON t.id = cb.token_id
@@ -385,7 +387,8 @@ SELECT t.id, t.campaign_id, t.scene_id, t.kind, t.character_id, t.controller_cha
        t.armor_class AS token_armor_class, t.effects AS token_effects,
        c.name AS character_name, COALESCE(c.details ->> 'portrait', '')::varchar AS character_portrait,
        cs.hp_current, cs.hp_max, cs.hp_temp, cs.armor_class, cs.effects, cs.exhaustion, cs.death_successes,
-       cs.death_failures, cs.concentrating_on, cs.slots_used, cs.pact_slots_used, cs.uses_used,
+       cs.death_failures, cs.stable, cs.concentrating_on, cs.concentration_save_dc, cs.slots_used, cs.pact_slots_used,
+       cs.uses_used,
        dnd_vtt.character_players_at(t.campaign_id, COALESCE(t.character_id, t.controller_character_id))::uuid[] AS players_at
 FROM dnd_vtt.scene_token t
 LEFT JOIN dnd."character" c ON c.id = t.character_id
@@ -522,24 +525,26 @@ WHERE s.id = @scene_id::uuid AND s.campaign_id = @campaign_id::uuid;
 
 -- name: CharacterState :one
 -- A character's play state, in a campaign or not. No row: never changed (full hit points, no effects).
-SELECT hp_current, hp_max, hp_temp, armor_class, effects, exhaustion, death_successes, death_failures,
-       concentrating_on, slots_used, pact_slots_used, uses_used
+SELECT hp_current, hp_max, hp_temp, armor_class, effects, exhaustion, death_successes, death_failures, stable,
+       concentrating_on, concentration_save_dc, slots_used, pact_slots_used, uses_used
 FROM dnd.character_state
 WHERE character_id = @character_id::uuid;
 
 -- name: SaveCharacterState :exec
 INSERT INTO dnd.character_state (character_id, hp_current, hp_max, hp_temp, armor_class, effects, exhaustion,
-                                 death_successes, death_failures, concentrating_on, slots_used, pact_slots_used,
-                                 uses_used, created_by, updated_by)
+                                 death_successes, death_failures, stable, concentrating_on, concentration_save_dc,
+                                 slots_used, pact_slots_used, uses_used, created_by, updated_by)
 VALUES (@character_id::uuid, sqlc.narg(hp_current)::int, sqlc.narg(hp_max)::int,
         @hp_temp::int, sqlc.narg(armor_class)::int, @effects::jsonb, @exhaustion::smallint,
-        @death_successes::smallint, @death_failures::smallint, sqlc.narg(concentrating_on)::varchar,
-        @slots_used::smallint[], @pact_slots_used::smallint, @uses_used::jsonb, @by::uuid, @by::uuid)
+        @death_successes::smallint, @death_failures::smallint, @stable::boolean, sqlc.narg(concentrating_on)::varchar,
+        sqlc.narg(concentration_save_dc)::smallint, @slots_used::smallint[], @pact_slots_used::smallint,
+        @uses_used::jsonb, @by::uuid, @by::uuid)
 ON CONFLICT (character_id) DO UPDATE
 SET hp_current = EXCLUDED.hp_current, hp_max = EXCLUDED.hp_max, hp_temp = EXCLUDED.hp_temp,
     armor_class = EXCLUDED.armor_class, effects = EXCLUDED.effects, exhaustion = EXCLUDED.exhaustion,
-    death_successes = EXCLUDED.death_successes, death_failures = EXCLUDED.death_failures,
-    concentrating_on = EXCLUDED.concentrating_on, slots_used = EXCLUDED.slots_used,
+    death_successes = EXCLUDED.death_successes, death_failures = EXCLUDED.death_failures, stable = EXCLUDED.stable,
+    concentrating_on = EXCLUDED.concentrating_on, concentration_save_dc = EXCLUDED.concentration_save_dc,
+    slots_used = EXCLUDED.slots_used,
     pact_slots_used = EXCLUDED.pact_slots_used, uses_used = EXCLUDED.uses_used, updated_at = now(),
     updated_by = EXCLUDED.updated_by;
 

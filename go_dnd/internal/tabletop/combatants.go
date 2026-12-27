@@ -10,6 +10,7 @@ import (
 
 	"github.com/humoroushorse/go_dnd/internal/access"
 	"github.com/humoroushorse/go_dnd/internal/httpx"
+	"github.com/humoroushorse/go_dnd/internal/playlog"
 	db "github.com/humoroushorse/go_dnd/internal/repository/tabletop"
 )
 
@@ -334,7 +335,7 @@ func (c *command) rollInitiative() ([]Event, error) {
 	if err != nil {
 		return nil, err
 	}
-	rolled, err := c.rolledInitiative(mode, len(ids))
+	entered, err := c.enteredInitiative(len(ids))
 	if err != nil {
 		return nil, err
 	}
@@ -361,7 +362,12 @@ func (c *command) rollInitiative() ([]Event, error) {
 				return nil, httpx.Conflict("it has rolled already; only the campaign's DMs change an initiative")
 			}
 		}
-		if err := c.rollWith(f, &f.combatants[i], tok, mode, rolled); err != nil {
+		if entered != nil {
+			err = c.enterInitiative(f, &f.combatants[i], tok, mode, *entered)
+		} else {
+			err = c.roll(f, &f.combatants[i], tok, mode)
+		}
+		if err != nil {
 			return nil, err
 		}
 		if err := c.writeCombatant(f, i); err != nil {
@@ -488,30 +494,18 @@ func (c *command) updateCombatant() ([]Event, error) {
 	return []Event{e}, err
 }
 
-// rolledInitiative is initiative.roll's rolled: the d20s rolled at the table, for one combatant, when the campaign's
-// players roll their own dice (play.dice); nil when left out, for the server to roll.
-func (c *command) rolledInitiative(mode string, combatants int) ([]int32, error) {
-	var rolled []int32
-	if present, err := c.f.decode("rolled", &rolled, false); err != nil || !present {
+// enteredInitiative is initiative.roll's entered: the total rolled at the table, for one combatant, when the
+// campaign's players roll their own dice (play.dice); nil when left out, for the server to roll.
+func (c *command) enteredInitiative(combatants int) (*playlog.Entered, error) {
+	var entered *playlog.Entered
+	if _, err := c.f.decode("entered", &entered, true); err != nil || entered == nil {
 		return nil, err
 	}
-	if c.who.Play.Dice != access.DicePlayers {
-		return nil, httpx.Unprocessable("rolled: this campaign's dice are rolled by the app (its play settings)")
+	if err := playlog.AllowEntered(entered, c.who.Play.Dice, true); err != nil {
+		return nil, err
 	}
 	if combatants != 1 {
-		return nil, httpx.Unprocessable("rolled: for one combatant at a time")
+		return nil, httpx.Unprocessable("entered: for one combatant at a time")
 	}
-	want := 1
-	if mode == RollAdvantage || mode == RollDisadvantage {
-		want = 2
-	}
-	if len(rolled) != want {
-		return nil, httpx.Unprocessable("rolled: %d d20s for mode %s", want, mode)
-	}
-	for _, n := range rolled {
-		if n < 1 || n > 20 {
-			return nil, httpx.Unprocessable("rolled: each d20 is 1 to 20")
-		}
-	}
-	return rolled, nil
+	return entered, nil
 }

@@ -25,6 +25,10 @@ type characterCard struct {
 	// for whoever may edit it: its active spells, and whether they may cast it a spell without a slot
 	ActiveSpells       []ActiveSpellRecord `json:"active_spells,omitempty"`
 	CanCastWithoutSlot bool                `json:"can_cast_without_slot,omitempty"`
+	// with can_edit: the viewer may bring it back when it's dead (health.revive)
+	CanRevive bool `json:"can_revive,omitempty"`
+	// who rolls its sheet's dice: the campaign's play.dice, or with no campaign the character's own (app, players)
+	Dice string `json:"dice"`
 }
 
 // ReadVttCharacter is GET /vtt/campaigns/{entity_id}/characters/{character_id}: a character's card, as
@@ -66,7 +70,7 @@ func (h *TableRoutes) ReadVttCharacter(w http.ResponseWriter, r *http.Request, i
 		}
 		s := viewer.sightOf(&characterID, nil)
 		full, sheet := s.full, s.sheet
-		out := characterCard{CharacterID: characterID, CanEdit: full, CanViewSheet: sheet}
+		out := characterCard{CharacterID: characterID, CanEdit: full, CanViewSheet: sheet, Dice: who.Play.Dice}
 		var refresh *CharacterStats
 		if (sheet || play.Max == nil || play.ArmorClass == nil) && h.table.stats != nil {
 			stats, err := h.table.stats(ctx, characterID)
@@ -90,7 +94,10 @@ func (h *TableRoutes) ReadVttCharacter(w http.ResponseWriter, r *http.Request, i
 			if err != nil {
 				return characterCard{}, nil, err
 			}
-			out.CanCastWithoutSlot = viewer.DM() || parseTableSettings(st.Settings).CastWithoutSlot == CastWithoutSlotPlayers
+			settings := parseTableSettings(st.Settings)
+			out.CanCastWithoutSlot = viewer.DM() || settings.CastWithoutSlot == CastWithoutSlotPlayers
+			// full is the DMs and its players
+			out.CanRevive = viewer.DM() || settings.Revive == RevivePlayers
 		}
 		return out, refresh, nil
 	}()

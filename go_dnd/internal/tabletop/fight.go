@@ -260,29 +260,10 @@ func (c *command) rollMode() (string, error) {
 // roll: d20 plus the sheet's bonus for a character, the DM's for a marker. With advantage or disadvantage,
 // two d20s keeping the higher or the lower; the fight keeps both for the event.
 func (c *command) roll(f *fight, cb *db.DndVttCombatant, tok TokenRecord, mode string) error {
-	return c.rollWith(f, cb, tok, mode, nil)
-}
-
-// rollWith is roll with the d20s rolled at the table (rolledInitiative), or nil for the server's.
-func (c *command) rollWith(f *fight, cb *db.DndVttCombatant, tok TokenRecord, mode string, rolled []int32) error {
 	bonus := cb.InitiativeBonus
 	var terms dice.Expression
 	if bonus != 0 {
 		terms = dice.Expression{numberTerm(int(bonus), "Initiative")}
-	}
-	// the table's dice, as many as the command's mode asked for (rolledInitiative); a second d20 that only the
-	// sheet's mode adds (Poisoned) is the server's
-	next := rollD20
-	if rolled != nil {
-		given := rolled
-		next = func() int32 {
-			if len(given) == 0 {
-				return rollD20()
-			}
-			n := given[0]
-			given = given[1:]
-			return n
-		}
 	}
 	var reasons []string
 	if tok.CharacterID != nil {
@@ -292,9 +273,9 @@ func (c *command) rollWith(f *fight, cb *db.DndVttCombatant, tok TokenRecord, mo
 		}
 		bonus, terms, mode, reasons = fromSheet.bonus, fromSheet.terms, fromSheet.mode, fromSheet.reasons
 	}
-	d20 := next()
+	d20 := rollD20()
 	if mode == RollAdvantage || mode == RollDisadvantage {
-		other := next()
+		other := rollD20()
 		if f.dice == nil {
 			f.dice = map[uuid.UUID][2]int32{}
 		}

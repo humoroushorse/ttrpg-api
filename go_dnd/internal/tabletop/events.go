@@ -122,8 +122,11 @@ func tokenRecord(r db.SceneTokenRow) TokenRecord {
 	// hp_temp is NOT NULL in the table, so it's null here only when the character has no state row
 	case r.CharacterID != nil && r.HpTemp != nil:
 		play := PlayState{Current: r.HpCurrent, Max: r.HpMax, Temp: *r.HpTemp, ArmorClass: r.ArmorClass,
-			Effects: parseEffects(r.Effects), ConcentratingOn: r.ConcentratingOn, SlotsUsed: r.SlotsUsed,
-			UsesUsed: parseUses(r.UsesUsed)}
+			Effects: parseEffects(r.Effects), ConcentratingOn: r.ConcentratingOn,
+			ConcentrationSaveDC: r.ConcentrationSaveDc, SlotsUsed: r.SlotsUsed, UsesUsed: parseUses(r.UsesUsed)}
+		if r.Stable != nil {
+			play.Stable = *r.Stable
+		}
 		if r.PactSlotsUsed != nil {
 			play.PactSlotsUsed = *r.PactSlotsUsed
 		}

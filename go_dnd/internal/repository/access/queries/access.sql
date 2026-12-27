@@ -10,8 +10,9 @@ LEFT JOIN dnd.campaign_member m ON m.campaign_id = g.id AND m.user_id = @user_id
 WHERE g.id = @campaign_id AND g.deleted_at IS NULL;
 
 -- name: CharacterAccess :one
--- A live character: its owner, whether the caller may edit it, and the caller's role in its campaign.
-SELECT c.owner_id,
+-- A live character: its owner, whether the caller may edit it, the caller's role in its campaign, and its own play
+-- settings (who rolls its dice with no campaign).
+SELECT c.owner_id, c.play AS character_play,
        EXISTS (SELECT 1 FROM dnd.character_editor e WHERE e.character_id = c.id AND e.user_id = @user_id) AS editor,
        g.id AS campaign_id, g.owner_id AS campaign_owner_id, g.settings AS campaign_settings,
        m.role AS campaign_role

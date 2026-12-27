@@ -7,23 +7,69 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/humoroushorse/go_dnd/internal/dice"
+	"github.com/humoroushorse/go_dnd/internal/sheet"
 )
 
 var (
 	bless = Bonus{Key: "effect:bless", Label: "Bless", Die: "1d4", On: []string{"attack", "saving_throw"}, Apply: ApplyAlways}
-	bane  = Bonus{Key: "effect:bane", Label: "Bane", Die: "-1d4", On: []string{"attack", "saving_throw"}, Apply: ApplyAlways}
+	bane  = Bonus{Key: "effect:bane", Label: "Bane", Die: "-1d4", On: []string{"attack", "saving_throw"}, Apply: ApplyAlways,
+		Harmful: true}
 	dieID = uuid.New()
 	bard  = Bonus{Key: "effect:bardic", Label: "Bardic Inspiration", Die: "1d8", On: []string{"attack", "ability_check", "saving_throw"},
 		Apply: ApplyOffered, Once: true, EffectID: &dieID}
-	poisoned   = ModeSource{Key: "condition:poisoned", Label: "Poisoned", Mode: dice.Disadvantage, On: []string{"attack", "ability_check"}}
-	frightened = ModeSource{Key: "condition:frightened", Label: "Frightened", Mode: dice.Disadvantage, On: []string{"attack", "ability_check"}, Situational: true}
+	poisoned   = ModeSource{Key: "condition:poisoned", Label: "Poisoned", Mode: dice.Disadvantage, On: []string{"attack", "ability_check"}, Harmful: true}
+	frightened = ModeSource{Key: "condition:frightened", Label: "Frightened", Mode: dice.Disadvantage, On: []string{"attack", "ability_check"},
+		Situational: true, Harmful: true}
+	paralyzed = ModeSource{Key: "condition:paralyzed:fail", Label: "Paralyzed", Mode: sheet.ModeFail, On: []string{"saving_throw:str",
+		"saving_throw:dex", "saving_throw:wis"}, Harmful: true}
 )
 
 var attack = Request{Kind: KindAttack, Attack: "Longsword"}
 
+// Situation is the rows a test puts on the character; build lists them on the test sheet's stats as the sheet does.
+type Situation struct {
+	Bonuses []Bonus
+	Modes   []ModeSource
+}
+
 func build(t *testing.T, r Request, sit Situation) Built {
 	t.Helper()
-	b, err := Build(testSheet(), r, sit)
+	s := testSheet()
+	attach := func(st *sheet.Stat, to []string) {
+		on := func(list []string) bool {
+			return slices.ContainsFunc(list, func(o string) bool { return slices.Contains(to, o) })
+		}
+		for _, b := range sit.Bonuses {
+			if on(b.On) {
+				st.Bonuses = append(st.Bonuses, b)
+			}
+		}
+		for _, m := range sit.Modes {
+			if on(m.On) {
+				st.Modes = append(st.Modes, m)
+			}
+		}
+	}
+	for code, save := range s.SavingThrows {
+		attach(&save.Stat, sheet.RollTargets("save", code))
+		s.SavingThrows[code] = save
+	}
+	for code, ability := range s.Abilities {
+		attach(&ability.Check, sheet.RollTargets("check", code))
+		s.Abilities[code] = ability
+	}
+	for code, skill := range s.Skills {
+		attach(&skill.Stat, sheet.RollTargets("skill", code))
+		s.Skills[code] = skill
+	}
+	attach(&s.Initiative, sheet.RollTargets("initiative", ""))
+	for i := range s.Attacks {
+		attach(&s.Attacks[i].Bonus, sheet.RollTargets("attack", s.Attacks[i].Kind))
+		damage := sheet.Stat{}
+		attach(&damage, sheet.RollTargets("damage", ""))
+		s.Attacks[i].DamageRoll.Bonuses = damage.Bonuses
+	}
+	b, err := Build(s, r)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,9 +138,6 @@ func TestModesCombine(t *testing.T) {
 		{"poisoned isn't the player's to skip", Request{Kind: KindAttack, Attack: "Longsword", Skip: []string{"condition:poisoned"}}, Situation{Modes: []ModeSource{poisoned}},
 			dice.Disadvantage, []string{"Disadvantage: Poisoned"}},
 		{"poisoned isn't on saves", Request{Kind: KindSave, Ability: "wis"}, Situation{Modes: []ModeSource{poisoned}}, dice.Normal, nil},
-		{"2014 exhaustion 1: checks", Request{Kind: KindCheck, Ability: "wis"}, Situation{Exhaustion: 1, Edition: 2014}, dice.Disadvantage, []string{"Disadvantage: Exhaustion"}},
-		{"2014 exhaustion 1: not attacks", attack, Situation{Exhaustion: 1, Edition: 2014}, dice.Normal, nil},
-		{"2014 exhaustion 3: attacks", attack, Situation{Exhaustion: 3, Edition: 2014}, dice.Disadvantage, []string{"Disadvantage: Exhaustion"}},
 	} {
 		b := build(t, c.r, c.sit)
 		if b.Mode != c.mode || !slices.Equal(b.ModeReasons, c.reasons) {
@@ -103,38 +146,27 @@ func TestModesCombine(t *testing.T) {
 	}
 }
 
-// A DM's skip of 2014 exhaustion is named only on a roll exhaustion would have changed.
-func TestExhaustion2014SkipNamedOnlyWhereItApplies(t *testing.T) {
-	sit := Situation{Exhaustion: 1, Edition: 2014}
-	r := Request{Kind: KindAttack, Attack: "Longsword", Skip: []string{"exhaustion"}, DM: true}
-	if b := build(t, r, sit); len(b.Skipped) != 0 {
-		t.Errorf("attack at level 1: skipped %v, want nothing (exhaustion 1 is checks only)", b.Skipped)
-	}
-	r = Request{Kind: KindCheck, Ability: "wis", Skip: []string{"exhaustion"}, DM: true}
-	if b := build(t, r, sit); !slices.Equal(b.Skipped, []string{"Exhaustion"}) || b.Mode != dice.Normal {
-		t.Errorf("check: skipped %v mode %s, want Exhaustion skipped and a normal roll", b.Skipped, b.Mode)
-	}
-}
-
-// Initiative is a Dexterity check: what's on ability checks counts (Poisoned, 2024 exhaustion).
+// Initiative is a Dexterity check: what's on ability checks counts (Poisoned).
 func TestInitiativeIsADexterityCheck(t *testing.T) {
-	r := Request{Kind: KindInitiative}
-	b := build(t, r, Situation{Modes: []ModeSource{poisoned}, Exhaustion: 1, Edition: 2024})
+	b := build(t, Request{Kind: KindInitiative}, Situation{Modes: []ModeSource{poisoned}})
 	if b.Purpose != "Initiative" || b.Mode != dice.Disadvantage {
 		t.Errorf("%q %s, want Initiative with disadvantage", b.Purpose, b.Mode)
 	}
-	if got := b.Expression[len(b.Expression)-1]; got.Label != "Exhaustion" {
-		t.Errorf("last term %+v, want Exhaustion's -2", got)
-	}
 }
 
-func TestExhaustion2024TakesTwoPerLevel(t *testing.T) {
-	b := build(t, Request{Kind: KindSave, Ability: "wis"}, Situation{Exhaustion: 2, Edition: 2024})
-	if got := b.Expression.String(); got != "1d20 - 1[Wis modifier] + 2[Proficiency bonus] - 4[Exhaustion]" {
-		t.Errorf("%q", got)
+// Paralyzed fails a Wisdom save here (the test's row): nothing to roll, unless a DM skips it.
+func TestAutoFail(t *testing.T) {
+	r := Request{Kind: KindSave, Ability: "wis"}
+	if b := build(t, r, Situation{Modes: []ModeSource{paralyzed}}); b.AutoFail != "Paralyzed" {
+		t.Errorf("auto fail %q, want Paralyzed", b.AutoFail)
 	}
-	if got := build(t, Request{Kind: KindDamage, Attack: "Longsword"}, Situation{Exhaustion: 2, Edition: 2024}).Expression.String(); got != "1d8[slashing] + 3[STR]" {
-		t.Errorf("damage isn't a d20 test: %q", got)
+	r.Skip = []string{"condition:paralyzed:fail"}
+	if b := build(t, r, Situation{Modes: []ModeSource{paralyzed}}); b.AutoFail != "Paralyzed" {
+		t.Errorf("a player skipped it: %q", b.AutoFail)
+	}
+	r.DM = true
+	if b := build(t, r, Situation{Modes: []ModeSource{paralyzed}}); b.AutoFail != "" || !slices.Equal(b.Skipped, []string{"Paralyzed"}) {
+		t.Errorf("a DM's skip: %q %v", b.AutoFail, b.Skipped)
 	}
 }
 

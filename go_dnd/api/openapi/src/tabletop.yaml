@@ -524,9 +524,9 @@ paths:
         the scene gets one in its arrival zone), `monster.place` (DMs: monster_id, count, x, y, layer, hit_points; an
         SRD monster the campaign's rules allow, as hostile numbered markers, the first at x, y and the rest in the
         nearest free cells), `ping` (anyone, not saved), and the play commands on a
-        character (character_id) or a marker (token_id): `health.update` (damage, heal, hp_current (null: full),
-        hp_temp, exhaustion, death_successes, death_failures; a marker's hp_max and armor_class), `health.undo` (the
-        last change in 15 minutes), `effect.add` (effect_kind, condition or name, polarity, key, concentration,
+        character (character_id) or a marker (token_id): `health.update` (damage, critical, heal, hp_current (null:
+        full), hp_temp, exhaustion, death_successes, death_failures, stable; a marker's hp_max and armor_class),
+        `health.undo` (the last change in 15 minutes), `health.revive` and `save.roll` (a character's), `effect.add` (effect_kind, condition or name, polarity, key, concentration,
         source_character_id, duration_amount, duration_unit, visibility), `effect.remove` (effect_id) and
         `concentration.drop` (character_id: the caster), and the fight on the scene: `encounter.start` (token_ids,
         roll_markers), `encounter.end`, `combatant.add` (token_id, roll, mode, initiative_bonus), `combatant.remove`
@@ -570,8 +570,9 @@ paths:
       description: >-
         The sheet's way to play (DECISIONS.md, "The sheet stands alone"). In a campaign this is the table's command
         (POST /vtt/campaigns/{id}/commands for the character's campaign: the same rules, events and answer). With no
-        campaign, its owner and editors run `health.update` (damage, heal, hp_current, hp_temp, exhaustion,
-        death_successes, death_failures), `effect.add` (no fight deadlines; the source only the character itself),
+        campaign, its owner and editors run `health.update` (damage, critical, heal, hp_current, hp_temp, exhaustion,
+        death_successes, death_failures, stable), `health.revive`, `save.roll` (its card in its own log; entered with
+        the character's own play.dice players), `effect.add` (no fight deadlines; the source only the character itself),
         `effect.remove`, `concentration.drop`, `slots.update`, `use.set`, `rest` (character_ids: the character),
         `spell.cast` (no area: no map), `spell.cancel` and `spell.end`, on the character itself (character_id), and
         `dice.roll` (expression, mode, purpose; no audience: @STR to @CHA and @PB are the character's, and the roll goes
@@ -732,6 +733,10 @@ components:
           description: >-
             Who may cast a spell of 1st level or higher without spending a slot (spell.cast with slot none): players
             and DMs (players, the default), or the DMs only.
+        revive:
+          type: string
+          enum: [dms, players]
+          description: 'Who brings a dead character back (health.revive): the DMs (default), or its players too.'
     VttTableSettingsPatch:
       type: object
       additionalProperties: false
@@ -742,6 +747,7 @@ components:
         marker_health: {type: string, enum: [cue, hidden]}
         spell_areas: {type: string, enum: [dms, players]}
         cast_without_slot: {type: string, enum: [players, dms]}
+        revive: {type: string, enum: [dms, players]}
     VttScene:
       type: object
       required: [id, campaign_id, name, background_sources, grid_type, width_cells, height_cells, cell_px,
@@ -887,11 +893,21 @@ components:
         exhaustion: {type: integer, minimum: 0, maximum: 6}
         death_saves:
           type: object
-          description: A downed character's, for the DMs and whoever may edit it.
+          description: >-
+            A downed character's, for the DMs and whoever may edit it. stable: three successes (the counts back to 0;
+            it rolls no more until damage or healing). dead: three failures (health.revive brings it back).
           properties:
             successes: {type: integer, minimum: 0, maximum: 3}
             failures: {type: integer, minimum: 0, maximum: 3}
+            stable: {type: boolean}
+            dead: {type: boolean}
         concentrating_on: {type: string, description: 'The spell the character concentrates on.'}
+        concentration_save_dc:
+          type: integer
+          description: >-
+            Damage while concentrating: the Constitution save waiting to be rolled (save.roll), DC 10 or half the
+            damage, whichever is higher (up to 30 under the 2024 rules), the higher of two. For the DMs and whoever
+            may edit it.
         slots_used:
           type: array
           description: >-
@@ -961,7 +977,12 @@ components:
           description: Its active spells, for whoever may edit it (the sheet's Spells card).
           items: {$ref: '#/components/schemas/VttActiveSpell'}
         can_cast_without_slot: {type: boolean, description: "With can_edit: the caller may cast it a spell without a slot (a DM, or the table's cast_without_slot is players)."}
+        can_revive: {type: boolean, description: "With can_edit: the caller may bring it back when it's dead (a DM, the table's revive is players, or with no campaign its owner and editors)."}
         can_view_sheet: {type: boolean}
+        dice:
+          type: string
+          enum: [app, players]
+          description: "Who rolls its sheet's dice: its campaign's play.dice, or with no campaign the character's own play.dice."
     VttMemberScene:
       type: object
       required: [user_id, scene_id]
@@ -1572,10 +1593,21 @@ components:
         move goes back with the movement it spent (this turn's in a fight, the last 15 minutes' outside one).
         dice.roll (expression, mode, audience): the dice panel's roll, outside the game's own rolls, as a Rolls entry
         in the campaign log (payload source dice); it needs no scene_id and works behind the curtain. roll.sheet (kind,
-        character_id, attack, ability, skill, grip, mode, parent_entry_id): a roll the server builds from the
-        character's sheet, as POST /campaigns/{id}/log/rolls does, belonging to the fight on the command's scene; it
-        works behind the curtain too. initiative.roll's rolled: the d20s a player rolled at the table, when
-        the campaign's play.dice is players (one, or two with advantage or disadvantage); left out, the server rolls.
+        character_id, attack, ability, skill, grip, mode, parent_entry_id, entered): a roll the server builds from the
+        character's sheet, as POST /characters/{id}/rolls does, belonging to the fight on the command's scene; it
+        works behind the curtain too. initiative.roll's entered (SheetRollEntered, one combatant): the total rolled at
+        the table, when the campaign's play.dice is players; left out, the server rolls. save.roll (character_id,
+        save: death or concentration, mode, use, skip, entered; the DMs and whoever plays it): a death save while
+        dying (a d20 and what adds to every save: 10 or more a success, a natural 20 back up with 1 HP, a natural 1
+        two failures, three successes stable, three failures dead) or the concentration save waiting (a Constitution
+        save against concentration_save_dc; failed, the concentration ends as concentration.drop's). Its card is a
+        rolls entry (kind death or concentration, outcome passed or failed, result, a concentration save's dc).
+        health.revive (character_id): a dead character back with 1 HP, its saves cleared and its effects kept; the
+        DMs, or its players when the table's revive is players. Dying, becoming stable and coming back write a
+        combat note to the character's owner and the DMs. health.update: damage at 0 HP is a failure (critical: two)
+        and ends stable; damage that leaves the maximum or more after reaching 0 kills; healing the dead is a 409;
+        stable true (Stabilize) or a third success set by hand is stable; damage while concentrating sets
+        concentration_save_dc.
         The campaign's clock (DMs; no scene_id): clock.set (day, minute, exact: what's left out stays), clock.next (on
         to the start of the next part of the day). A DM's rest moves an exact clock on 1 hour (short) or 8 (long).
         Passing an item's recharge time recharges it (items.recharged), or with play.dice players leaves it waiting.
@@ -1583,8 +1615,8 @@ components:
         spending the last rolls a d20 (last_charge_roll: the player's, with play.dice players). spell.cast with item_id
         casts from it, spending item_charges instead of a slot (slot none, under cast_without_slot). item.undo
         (undo_id: the answer's item.undo_id, or items.recharged's; the one who did it or a DM, once, within the hour,
-        unless the item changed since). item.recharge (character_id, character_item_id, rolled: each die): a waiting
-        recharge rolled.
+        unless the item changed since). item.recharge (character_id, character_item_id, entered: its total rolled at the
+        table): a waiting recharge rolled.
       properties:
         type:
           type: string
@@ -1592,7 +1624,8 @@ components:
             effect.add, effect.remove, concentration.drop, encounter.start, encounter.end, combatant.add,
             combatant.remove, initiative.roll, initiative.sort, combatant.update, turn.next, turn.previous,
             spell.cast, spell.place, spell.cancel, spell.end, slots.update, use.set, rest, action.take, stand.up,
-            move.request, move.refuse, move.undo, dice.roll, roll.sheet, clock.set, clock.next, item.undo, item.recharge]
+            move.request, move.refuse, move.undo, dice.roll, roll.sheet, clock.set, clock.next, item.undo, item.recharge,
+            save.roll, health.revive]
         command_id: {type: string, format: uuid, description: Your id for it, so a retry isn't applied twice.}
         scene_id:
           type: string
@@ -1623,8 +1656,9 @@ components:
           description: >-
             roll.sheet (damage): the attack roll's log entry whose damage this is (who rolled it, or a DM; once).
             Its dice are doubled after a natural 20.
-        use: {type: array, items: {type: string}, description: "roll.sheet: offered bonuses and modes to use, by key (as POST /campaigns/{id}/log/rolls)."}
+        use: {type: array, items: {type: string}, description: "roll.sheet: offered bonuses and modes to use, by key (as POST /characters/{id}/rolls)."}
         skip: {type: array, items: {type: string}, description: "roll.sheet: bonuses and modes to leave off, by key (a player skips only what helps)."}
+        entered: {$ref: '#/components/schemas/SheetRollEntered'}
         choice: {type: string, maxLength: 40, description: "effect.add with spell_id: what the spell's rules ask the caster to pick (Guidance 2024: a skill code)."}
         character_id: {type: string, format: uuid}
         controller_character_id: {type: string, format: uuid, nullable: true}
@@ -1647,6 +1681,9 @@ components:
         exhaustion: {type: integer, minimum: 0, maximum: 6}
         death_successes: {type: integer, minimum: 0, maximum: 3}
         death_failures: {type: integer, minimum: 0, maximum: 3}
+        stable: {type: boolean, description: "health.update: true makes a dying character stable (Spare the Dying, a Medicine check)."}
+        critical: {type: boolean, description: "health.update: the damage is a critical hit's (two death save failures at 0 HP)."}
+        save: {type: string, enum: [death, concentration], description: "save.roll."}
         effect_id: {type: string, format: uuid}
         effect_kind: {type: string, enum: [condition, spell, custom]}
         condition: {type: string}
@@ -1735,12 +1772,6 @@ components:
         item_id: {type: string, format: uuid, description: "spell.cast: the character's item cast from (its character_item id)."}
         undo_id: {type: string, format: uuid, description: "item.undo."}
         character_item_id: {type: string, format: uuid, description: "item.recharge."}
-        rolled:
-          type: array
-          minItems: 1
-          maxItems: 2
-          items: {type: integer, minimum: 1, maximum: 20}
-          description: "initiative.roll, with one combatant: the d20s rolled at the table (two with mode advantage or disadvantage). item.recharge: each die of the recharge, in order."
         area_kind:
           type: string
           enum: [arrival, difficult_terrain, trap, spell, other]
