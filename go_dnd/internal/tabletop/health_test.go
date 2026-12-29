@@ -152,8 +152,15 @@ func TestEffects(t *testing.T) {
 		t.Errorf("each source's Prone is its own effect: %d effects", len(list))
 	}
 	list = slices.DeleteFunc(list, func(x Effect) bool { return x.ID == again.ID })
-	if !heldBy(bless, cleric, "") || heldBy(bless, cleric, "Bless") || heldBy(prone, cleric, "") {
-		t.Error("only Bless is held up by the cleric's concentration, and casting Bless again keeps it")
+	spell, other := uuid.New(), uuid.New()
+	held := bless
+	held.ActiveSpellID = &spell
+	if !heldBy(held, cleric, nil) || heldBy(held, cleric, &spell) || !heldBy(held, cleric, &other) ||
+		heldBy(prone, cleric, nil) {
+		t.Error("only Bless is held up by the cleric's concentration, and keeping its active spell keeps it")
+	}
+	if heldBy(bless, cleric, &other) || !heldBy(bless, cleric, nil) {
+		t.Error("an effect from before active spell ids goes only when the whole concentration does")
 	}
 	if left, removed := withoutEffect(list, bless.ID); removed == nil || len(left) != 1 {
 		t.Errorf("removing Bless leaves 1: %v", left)
@@ -245,4 +252,28 @@ func mustApply(t *testing.T, v *Viewer, e Event) []Outgoing {
 		t.Fatalf("%s: want one message, got %d", v.UserID, len(outs))
 	}
 	return outs
+}
+
+// An effect joins the caster's concentration when it's the same spell: by catalog id when both have one, else by
+// name whatever the case.
+func TestJoinsConcentration(t *testing.T) {
+	bless, blessAgain, hold := uuid.New(), uuid.New(), uuid.New()
+	for _, c := range []struct {
+		name      string
+		spellID   *uuid.UUID
+		spellName string
+		effect    Effect
+		joins     bool
+	}{
+		{"the same spell", &bless, "Bless", Effect{Name: "Bless", SpellID: &bless}, true},
+		{"another spell", &bless, "Bless", Effect{Name: "Hold Person", SpellID: &hold}, false},
+		{"the other edition's Bless", &bless, "Bless", Effect{Name: "Bless", SpellID: &blessAgain}, false},
+		{"by name, any case", nil, "Bless", Effect{Name: "bless"}, true},
+		{"a named effect on a cast spell", &bless, "Bless", Effect{Name: "BLESS"}, true},
+		{"another name", nil, "Bless", Effect{Name: "Bane"}, false},
+	} {
+		if got := joinsConcentration(c.spellID, c.spellName, c.effect); got != c.joins {
+			t.Errorf("%s: joins %v, want %v", c.name, got, c.joins)
+		}
+	}
 }

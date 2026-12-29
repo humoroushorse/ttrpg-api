@@ -310,7 +310,6 @@ type DndCharacterState struct {
 	Exhaustion          int16              `json:"exhaustion"`
 	DeathSuccesses      int16              `json:"death_successes"`
 	DeathFailures       int16              `json:"death_failures"`
-	ConcentratingOn     *string            `json:"concentrating_on"`
 	SlotsUsed           []int16            `json:"slots_used"`
 	PactSlotsUsed       int16              `json:"pact_slots_used"`
 	UsesUsed            []byte             `json:"uses_used"`

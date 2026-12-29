@@ -76,7 +76,7 @@ type Event struct {
 
 func eventFromRow(campaignID uuid.UUID, row db.EventsAfterRow) Event {
 	return Event{CampaignID: campaignID, Seq: row.Seq, SceneID: row.SceneID, Type: row.Type, Audience: row.Audience,
-		Payload: row.Payload, ActorID: row.CreatedBy, CreatedAt: row.CreatedAt.Time}
+		Payload: row.Payload, ActorID: &row.CreatedBy, CreatedAt: row.CreatedAt.Time}
 }
 
 // TokenRecord is a token as events carry it: everything, including what only DMs see, and what a

@@ -98,7 +98,7 @@ func (h *CharacterRoutes) CreateStashItem(w http.ResponseWriter, r *http.Request
 		}
 		saved, err := q.InsertStashItem(ctx, db.InsertStashItemParams{CampaignID: p.campaignID, ItemID: itemID,
 			CustomName: v.customName, CustomDescription: v.customDescription, Quantity: v.quantity, Note: v.note,
-			Quest: v.quest, HolderHidden: v.holderHidden, UserID: &p.userID})
+			Quest: v.quest, HolderHidden: v.holderHidden, UserID: p.userID})
 		if err != nil {
 			return inventoryChange{}, err
 		}
@@ -149,7 +149,7 @@ func (h *CharacterRoutes) UpdateStashItem(w http.ResponseWriter, r *http.Request
 		}
 		saved, err := q.UpdateStashItem(ctx, db.UpdateStashItemParams{ID: itemID, CampaignID: p.campaignID,
 			CustomName: v.customName, CustomDescription: v.customDescription, Quantity: v.quantity, Note: v.note,
-			ChargesUsed: v.chargesUsed, Quest: v.quest, HolderHidden: v.holderHidden, UserID: &p.userID})
+			ChargesUsed: v.chargesUsed, Quest: v.quest, HolderHidden: v.holderHidden, UserID: p.userID})
 		if err != nil {
 			return inventoryChange{}, err
 		}

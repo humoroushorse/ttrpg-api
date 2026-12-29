@@ -82,13 +82,18 @@ func (c *command) nextTurnCommand() ([]Event, error) {
 		return nil, httpx.Conflict("nobody is in the fight")
 	}
 	step := turnStep{encounterID: f.encounter.ID, from: from, to: to, inFight: f.inFight}
-	ended, concentration, saved, err := c.endDue(step)
+	// what the turn ends, kept for turn.previous: effects due, spells whose time ran out, and what those held up
+	var ended []endedEffect
+	var spells []endedSpell
+	c.ended, c.endedSpells = &ended, &spells
+	saved, err := c.endDue(step)
 	if err != nil {
 		return nil, err
 	}
 	events = append(events, saved...)
 	// spells whose time ran out, then those starting to count down (the fight beginning, a caster joining it)
 	expired, err := c.expireSpells(f, step)
+	c.ended, c.endedSpells = nil, nil
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +104,7 @@ func (c *command) nextTurnCommand() ([]Event, error) {
 	events = append(append(events, expired...), started...)
 	p := turnedPayload{EncounterID: f.encounter.ID, Round: to.Round, CombatantID: to.CombatantID, Sort: to.Sort,
 		From:  turnFrom{Round: from.Round, CombatantID: from.CombatantID, Sort: from.Sort, Seq: f.encounter.TurnSeq},
-		Ended: ended, Concentration: concentration}
+		Ended: ended, Spells: spells}
 	if i := f.index(*to.CombatantID); f.combatants[i].ReactionUsed {
 		f.combatants[i].ReactionUsed = false
 		if err := c.writeCombatant(f, i); err != nil {
@@ -141,8 +146,9 @@ func deadlinePattern(encounterID uuid.UUID, combatantID *uuid.UUID, at string) [
 		encounterID.String(), combatantID.String(), at)
 }
 
-// endDue logs each change with the state before, so health.undo and turn.previous put it back.
-func (c *command) endDue(s turnStep) ([]endedEffect, []endedConcentration, []Event, error) {
+// endDue ends the effects due, and the concentrations they were on. Each change is logged with the state before, and
+// what ended goes in c.ended and c.endedSpells, so health.undo and turn.previous put it back.
+func (c *command) endDue(s turnStep) ([]Event, error) {
 	var patterns [][]byte
 	if s.from.Round > 0 && s.from.CombatantID != nil {
 		patterns = append(patterns, deadlinePattern(s.encounterID, s.from.CombatantID, AtEnd))
@@ -158,7 +164,7 @@ func (c *command) endDue(s turnStep) ([]endedEffect, []endedConcentration, []Eve
 	for _, p := range patterns {
 		found, err := c.effectTargets(p)
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, err
 		}
 		for _, t := range found {
 			if !seen[t.id()] {
@@ -167,7 +173,6 @@ func (c *command) endDue(s turnStep) ([]endedEffect, []endedConcentration, []Eve
 			}
 		}
 	}
-	var ended []endedEffect
 	var events []Event
 	var casters []uuid.UUID
 	for _, t := range targets {
@@ -179,10 +184,12 @@ func (c *command) endDue(s turnStep) ([]endedEffect, []endedConcentration, []Eve
 		after.Effects = kept
 		ev, err := c.save(t, after)
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, err
 		}
 		events = append(events, ev)
-		ended = append(ended, endedOf(t, gone)...)
+		if c.ended != nil {
+			*c.ended = append(*c.ended, endedOf(t, gone)...)
+		}
 		for _, e := range gone {
 			if e.Concentration && e.SourceCharacterID != nil && !slices.Contains(casters, *e.SourceCharacterID) {
 				casters = append(casters, *e.SourceCharacterID)
@@ -190,35 +197,23 @@ func (c *command) endDue(s turnStep) ([]endedEffect, []endedConcentration, []Eve
 		}
 	}
 	// the spell is over, so its caster's concentration ends with everything else it held up
-	var concentration []endedConcentration
-	c.ended = &ended
-	defer func() { c.ended = nil }()
 	for _, caster := range casters {
-		state, err := loadPlayState(c.ctx, c.q, caster)
+		spells, err := c.endConcentrationSpells(caster)
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, err
 		}
-		spells, err := c.endConcentrationSpells(caster, nil)
+		held, err := c.endConcentration(caster, nil)
 		if err != nil {
-			return nil, nil, nil, err
-		}
-		held, err := c.endConcentration(caster, "")
-		if err != nil {
-			return nil, nil, nil, err
+			return nil, err
 		}
 		events = append(append(events, spells...), held...)
 		ev, err := c.setConcentration(caster, nil)
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, err
 		}
-		if ev != nil {
-			events = append(events, *ev)
-		}
-		if state.ConcentratingOn != nil {
-			concentration = append(concentration, endedConcentration{CharacterID: caster, Spell: *state.ConcentratingOn})
-		}
+		events = append(events, ev)
 	}
-	return ended, concentration, events, nil
+	return events, nil
 }
 
 func endedOf(t target, list []Effect) []endedEffect {
@@ -306,11 +301,15 @@ func (c *command) previousTurnCommand() ([]Event, error) {
 			}
 			events = append(events, e)
 		}
-		restored, err := c.restoreEffects(step.Ended, step.Concentration)
+		spells, err := c.restoreSpells(step.Spells)
 		if err != nil {
 			return nil, err
 		}
-		events = append(events, restored...)
+		restored, err := c.restoreEffects(step.Ended)
+		if err != nil {
+			return nil, err
+		}
+		events = append(append(events, spells...), restored...)
 		p.TurnSeq = step.From.Seq
 	}
 	turned, err := c.encounterEvent(EncounterTurned, p)
@@ -324,8 +323,8 @@ func (c *command) previousTurnCommand() ([]Event, error) {
 	return append(events, turned), c.setTurn(f, to, seq)
 }
 
-// restoreEffects skips an effect that's back already, and a concentration the caster has replaced.
-func (c *command) restoreEffects(ended []endedEffect, concentration []endedConcentration) ([]Event, error) {
+// restoreEffects skips an effect that's back already, and one on an active spell that isn't.
+func (c *command) restoreEffects(ended []endedEffect) ([]Event, error) {
 	var order []uuid.UUID
 	byTarget := map[uuid.UUID][]Effect{}
 	targets := map[uuid.UUID]endedEffect{}
@@ -342,6 +341,19 @@ func (c *command) restoreEffects(ended []endedEffect, concentration []endedConce
 			targets[*id] = e
 		}
 		byTarget[*id] = append(byTarget[*id], e.Effect)
+	}
+	// an effect on an active spell that didn't come back (its caster concentrates on another now) stays ended
+	gone := map[uuid.UUID]bool{}
+	spellGone := func(id *uuid.UUID) (bool, error) {
+		if id == nil {
+			return false, nil
+		}
+		if known, ok := gone[*id]; ok {
+			return known, nil
+		}
+		exists, err := c.q.ActiveSpellExists(c.ctx, *id)
+		gone[*id] = !exists
+		return !exists, err
 	}
 	var events []Event
 	for _, id := range order {
@@ -365,6 +377,11 @@ func (c *command) restoreEffects(ended []endedEffect, concentration []endedConce
 		after := t.state
 		after.Effects = slices.Clone(t.state.Effects)
 		for _, e := range byTarget[id] {
+			if gone, err := spellGone(e.ActiveSpellID); err != nil {
+				return nil, err
+			} else if gone {
+				continue
+			}
 			if !slices.ContainsFunc(after.Effects, func(x Effect) bool { return x.ID == e.ID }) && len(after.Effects) < maxEffects {
 				after.Effects = append(after.Effects, e)
 			}
@@ -378,24 +395,61 @@ func (c *command) restoreEffects(ended []endedEffect, concentration []endedConce
 		}
 		events = append(events, ev)
 	}
-	for _, conc := range concentration {
-		if !c.viewer.Known[conc.CharacterID] {
-			continue
+	return events, nil
+}
+
+// restoreSpells puts back the active spells a turn ended, with their ids, cast without the map now (their areas
+// don't come back). One back already is skipped, and a concentration the caster has replaced.
+func (c *command) restoreSpells(spells []endedSpell) ([]Event, error) {
+	var events []Event
+	for _, sp := range spells {
+		if !c.viewer.Known[sp.CharacterID] {
+			continue // left the campaign since
 		}
-		state, err := loadPlayState(c.ctx, c.q, conc.CharacterID)
+		exists, err := c.q.ActiveSpellExists(c.ctx, sp.ID)
 		if err != nil {
 			return nil, err
 		}
-		if state.ConcentratingOn != nil {
+		if exists {
 			continue
 		}
-		spell := conc.Spell
-		ev, err := c.setConcentration(conc.CharacterID, &spell)
+		if sp.Concentration {
+			rows, err := c.q.CharacterConcentrationSpells(c.ctx, db.CharacterConcentrationSpellsParams{
+				CampaignID: c.scene.CampaignID, CharacterID: sp.CharacterID})
+			if err != nil {
+				return nil, err
+			}
+			if len(rows) > 0 {
+				continue
+			}
+		}
+		placement := sp.Placement
+		if placement == PlacementPlaced {
+			placement = PlacementNone
+		}
+		if err := c.q.RestoreActiveSpell(c.ctx, db.RestoreActiveSpellParams{ID: sp.ID, CampaignID: c.scene.CampaignID,
+			CharacterID: sp.CharacterID, SpellID: sp.SpellID, SpellName: sp.SpellName, Level: sp.Level, Slot: sp.Slot,
+			Concentration: sp.Concentration, Duration: sp.Duration, RoundsLeft: sp.RoundsLeft, Placement: placement,
+			CastSceneID: sp.CastSceneID, CastRound: sp.CastRound, CastCombatantID: sp.CastCombatantID,
+			Deadline: sp.Deadline, By: c.userID}); err != nil {
+			return nil, err
+		}
+		row, err := c.q.ActiveSpell(c.ctx, db.ActiveSpellParams{ID: sp.ID, CampaignID: c.scene.CampaignID})
 		if err != nil {
 			return nil, err
 		}
-		if ev != nil {
-			events = append(events, *ev)
+		ev, err := c.campaignEvent(SpellStarted, activeSpellPayload{Spell: activeSpellRecord(row, nil)})
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, ev)
+		if sp.Concentration {
+			name := sp.SpellName
+			ev, err := c.setConcentration(sp.CharacterID, &name)
+			if err != nil {
+				return nil, err
+			}
+			events = append(events, ev)
 		}
 	}
 	return events, nil

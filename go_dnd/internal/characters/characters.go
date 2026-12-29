@@ -140,8 +140,8 @@ func toCharacter(c db.DndCharacter, campaignID uuid.UUID, r rules.Rules, from st
 		AbilityMethod: c.AbilityMethod, BaseScores: c.BaseScores, AbilityRolls: c.AbilityRolls,
 		AbilityRollCount: c.AbilityRollCount, Currency: c.Currency, Details: c.Details,
 		Play: Play{Dice: access.CharacterPlay(c.Play).Dice}, Version: c.Version,
-		CreatedAt: httpx.Timestamp(c.CreatedAt.Time), CreatedBy: c.CreatedBy,
-		UpdatedAt: httpx.Timestamp(c.UpdatedAt.Time), UpdatedBy: c.UpdatedBy,
+		CreatedAt: httpx.Timestamp(c.CreatedAt.Time), CreatedBy: &c.CreatedBy,
+		UpdatedAt: httpx.Timestamp(c.UpdatedAt.Time), UpdatedBy: &c.UpdatedBy,
 	}
 	if campaignID != uuid.Nil {
 		out.CampaignID = &campaignID
@@ -348,7 +348,7 @@ func (h *CharacterRoutes) create(ctx context.Context, r *http.Request) (Detail, 
 		return Detail{}, constraintError(err)
 	}
 	if campaignID != nil {
-		if err := q.LinkCampaign(ctx, db.LinkCampaignParams{CampaignID: *campaignID, CharacterID: newID, UserID: &userID}); err != nil {
+		if err := q.LinkCampaign(ctx, db.LinkCampaignParams{CampaignID: *campaignID, CharacterID: newID, UserID: userID}); err != nil {
 			return Detail{}, err
 		}
 	}
@@ -438,7 +438,7 @@ func (h *CharacterRoutes) UpdateCharacter(w http.ResponseWriter, r *http.Request
 		if _, ok := f["play"]; ok {
 			before["play"], after["play"] = json.RawMessage(c.Play), json.RawMessage(play)
 		}
-		if err := q.UpdateCharacter(ctx, db.UpdateCharacterParams{ID: id, UserID: &userID, Name: name, CurrentLevel: level,
+		if err := q.UpdateCharacter(ctx, db.UpdateCharacterParams{ID: id, UserID: userID, Name: name, CurrentLevel: level,
 			Rules: ownRules, Currency: currency, Details: details, Play: play}); err != nil {
 			return change{}, err
 		}
@@ -453,7 +453,7 @@ func (h *CharacterRoutes) UpdateCharacter(w http.ResponseWriter, r *http.Request
 			if err := checkClass(ctx, q, ruleSet, classID); err != nil {
 				return change{}, err
 			}
-			if err := q.SetClassOnAllLevels(ctx, db.SetClassOnAllLevelsParams{CharacterID: id, ClassID: classID, UserID: &userID}); err != nil {
+			if err := q.SetClassOnAllLevels(ctx, db.SetClassOnAllLevelsParams{CharacterID: id, ClassID: classID, UserID: userID}); err != nil {
 				return change{}, err
 			}
 			after["class_id"] = classID

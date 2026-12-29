@@ -158,7 +158,7 @@ func (h *CampaignRoutes) CreateCampaignInvite(w http.ResponseWriter, r *http.Req
 		if _, err := require(ctx, q, id, userID, access.Invite); err != nil {
 			return inviteCreated{}, err
 		}
-		params := db.CreateInviteParams{CampaignID: id, By: &userID,
+		params := db.CreateInviteParams{CampaignID: id, By: userID,
 			ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(lifetime), Valid: true}}
 		var token *string
 		if body.Username != nil {
@@ -366,10 +366,10 @@ func (h *CampaignRoutes) join(w http.ResponseWriter, r *http.Request,
 				return Campaign{}, err
 			}
 			role = string(access.Player)
-			if err := q.AddMember(ctx, db.AddMemberParams{CampaignID: inv.campaignID, UserID: userID, Role: role, By: &userID}); err != nil {
+			if err := q.AddMember(ctx, db.AddMemberParams{CampaignID: inv.campaignID, UserID: userID, Role: role, By: userID}); err != nil {
 				return Campaign{}, err
 			}
-			if err := q.UseInvite(ctx, db.UseInviteParams{ID: inv.id, By: &userID}); err != nil {
+			if err := q.UseInvite(ctx, db.UseInviteParams{ID: inv.id, By: userID}); err != nil {
 				return Campaign{}, err
 			}
 		default:

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 // The dwarf fighter's longsword and dagger with True Strike and Shillelagh switched on: True Strike changes every
@@ -56,6 +58,61 @@ func TestAttackVariants(t *testing.T) {
 		if sword.DamageRoll.Dice != "1d8" || sword.DamageRoll.Versatile != "1d10" {
 			t.Errorf("level %d: Shillelagh changed the longsword: %+v", level, sword.DamageRoll)
 		}
+	}
+}
+
+// Each attack keeps its key whatever changes it, and its damage can be built with the spells its to-hit had: True
+// Strike switched off since stays on it, switched on since stays off.
+func TestAttackKeysAndVariants(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(fixturesDir, "dwarf_fighter.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f fixture
+	if err := json.Unmarshal(raw, &f); err != nil {
+		t.Fatal(err)
+	}
+	snap := f.Snapshot
+	for i := range snap.Items {
+		snap.Items[i].ID = uuid.New()
+	}
+	trueStrike := AlwaysOnSpell{SpellID: uuid.New(), Name: "True Strike", Effects: []Effect{{Type: "attack_variant",
+		UseSpellcasting: true, DamageTypes: []string{"radiant"}, DamageType: "radiant"}}}
+	guidance := AlwaysOnSpell{SpellID: uuid.New(), Name: "Guidance", Effects: []Effect{{Type: "roll_bonus", Die: "1d4"}}}
+	sword := func(sh Sheet) Attack {
+		t.Helper()
+		for _, a := range sh.Attacks {
+			if strings.HasPrefix(a.Name, "Longsword") {
+				return a
+			}
+		}
+		t.Fatalf("no longsword in %v", sh.Attacks)
+		return Attack{}
+	}
+	plain := sword(Compute(snap))
+	snap.AlwaysOn = []AlwaysOnSpell{guidance, trueStrike}
+	changed := sword(Compute(snap))
+	if plain.Key == "" || !strings.HasPrefix(plain.Key, "item:") || changed.Key != plain.Key {
+		t.Errorf("the key: %q, with True Strike %q", plain.Key, changed.Key)
+	}
+	if len(changed.VariantSpells) != 1 || changed.VariantSpells[0] != trueStrike.SpellID || plain.VariantSpells != nil {
+		t.Errorf("variant spells %v, without %v", changed.VariantSpells, plain.VariantSpells)
+	}
+	if attacks := Compute(snap).Attacks; attacks[len(attacks)-1].Key != UnarmedKey {
+		t.Errorf("the unarmed strike's key %q", attacks[len(attacks)-1].Key)
+	}
+	// switched off since the to-hit (none recorded): plain; Guidance stays
+	off := snap.WithVariants([]AlwaysOnSpell{})
+	if got := sword(Compute(off)); got.Name != "Longsword" || got.Variant != "" {
+		t.Errorf("no variants: %q %q", got.Name, got.Variant)
+	}
+	if len(off.AlwaysOn[0].Effects) != 1 || len(snap.AlwaysOn[1].Effects) != 1 {
+		t.Errorf("Guidance kept, the snapshot untouched: %+v, %+v", off.AlwaysOn, snap.AlwaysOn)
+	}
+	// on at the to-hit, off now
+	snap.AlwaysOn = nil
+	if got := sword(Compute(snap.WithVariants([]AlwaysOnSpell{trueStrike}))); got.Name != "Longsword (True Strike)" {
+		t.Errorf("True Strike recorded: %q", got.Name)
 	}
 }
 

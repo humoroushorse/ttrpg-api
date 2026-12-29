@@ -269,7 +269,7 @@ func (h *CharacterRoutes) CreateCharacterChoice(w http.ResponseWriter, r *http.R
 		g, sp, sc, bg, ft, sl, it := choiceParams(in)
 		saved, err := q.InsertChoice(ctx, db.InsertChoiceParams{ID: in.id, CharacterID: id, Level: in.level, Kind: in.kind, Slot: in.slot,
 			GrantedByID: g, SpeciesID: sp, SubclassID: sc, BackgroundID: bg, FeatID: ft, SpellID: sl, ItemID: it,
-			Value: in.value, OverridesFilter: in.override, UserID: &userID})
+			Value: in.value, OverridesFilter: in.override, UserID: userID})
 		if err != nil {
 			return change{}, err
 		}
@@ -327,7 +327,7 @@ func (h *CharacterRoutes) ReplaceCharacterChoice(w http.ResponseWriter, r *http.
 		g, sp, sc, bg, ft, sl, it := choiceParams(in)
 		saved, err := q.UpdateChoice(ctx, db.UpdateChoiceParams{ID: choiceID, CharacterID: id, Level: in.level, Kind: in.kind, Slot: in.slot,
 			GrantedByID: g, SpeciesID: sp, SubclassID: sc, BackgroundID: bg, FeatID: ft, SpellID: sl, ItemID: it,
-			Value: in.value, OverridesFilter: in.override, UserID: &userID})
+			Value: in.value, OverridesFilter: in.override, UserID: userID})
 		if err != nil {
 			return change{}, err
 		}

@@ -24,7 +24,7 @@ var (
 		"saving_throw:dex", "saving_throw:wis"}, Harmful: true}
 )
 
-var attack = Request{Kind: KindAttack, Attack: "Longsword"}
+var attack = Request{Kind: KindAttack, Attack: swordKey}
 
 // Situation is the rows a test puts on the character; build lists them on the test sheet's stats as the sheet does.
 type Situation struct {
@@ -130,12 +130,12 @@ func TestModesCombine(t *testing.T) {
 		reasons []string
 	}{
 		{"poisoned", attack, Situation{Modes: []ModeSource{poisoned}}, dice.Disadvantage, []string{"Disadvantage: Poisoned"}},
-		{"next roll cancels it", Request{Kind: KindAttack, Attack: "Longsword", Mode: dice.Advantage}, Situation{Modes: []ModeSource{poisoned}},
+		{"next roll cancels it", Request{Kind: KindAttack, Attack: swordKey, Mode: dice.Advantage}, Situation{Modes: []ModeSource{poisoned}},
 			dice.Normal, []string{"Advantage and disadvantage cancel out: Next roll, Poisoned"}},
 		{"frightened by default", attack, Situation{Modes: []ModeSource{frightened}}, dice.Disadvantage, []string{"Disadvantage: Frightened"}},
-		{"frightened skipped by the player", Request{Kind: KindAttack, Attack: "Longsword", Skip: []string{"condition:frightened"}}, Situation{Modes: []ModeSource{frightened}},
+		{"frightened skipped by the player", Request{Kind: KindAttack, Attack: swordKey, Skip: []string{"condition:frightened"}}, Situation{Modes: []ModeSource{frightened}},
 			dice.Normal, nil},
-		{"poisoned isn't the player's to skip", Request{Kind: KindAttack, Attack: "Longsword", Skip: []string{"condition:poisoned"}}, Situation{Modes: []ModeSource{poisoned}},
+		{"poisoned isn't the player's to skip", Request{Kind: KindAttack, Attack: swordKey, Skip: []string{"condition:poisoned"}}, Situation{Modes: []ModeSource{poisoned}},
 			dice.Disadvantage, []string{"Disadvantage: Poisoned"}},
 		{"poisoned isn't on saves", Request{Kind: KindSave, Ability: "wis"}, Situation{Modes: []ModeSource{poisoned}}, dice.Normal, nil},
 	} {
@@ -172,14 +172,14 @@ func TestAutoFail(t *testing.T) {
 
 func TestCriticalDoublesDamageBonusDice(t *testing.T) {
 	hex := Bonus{Key: "effect:hex", Label: "Hex", Die: "1d6", On: []string{"damage"}, Apply: ApplyAlways}
-	r := Request{Kind: KindDamage, Attack: "Longsword", Critical: true}
+	r := Request{Kind: KindDamage, Attack: swordKey, Critical: true}
 	if got := build(t, r, Situation{Bonuses: []Bonus{hex}}).Expression.String(); got != "2d8[slashing] + 3[STR] + 2d6[Hex]" {
 		t.Errorf("%q", got)
 	}
 }
 
 func TestSkippedSituationalModeIsNamed(t *testing.T) {
-	r := Request{Kind: KindAttack, Attack: "Longsword", Skip: []string{"condition:frightened"}}
+	r := Request{Kind: KindAttack, Attack: swordKey, Skip: []string{"condition:frightened"}}
 	if b := build(t, r, Situation{Modes: []ModeSource{frightened}}); !slices.Equal(b.Skipped, []string{"Frightened"}) {
 		t.Errorf("skipped %v, want Frightened (the card says it, so the DM sees it)", b.Skipped)
 	}

@@ -72,7 +72,7 @@ type Entry struct {
 
 func entryView(row db.DndPlayLog) Entry {
 	out := Entry{ID: row.ID, CampaignID: row.CampaignID, Kind: row.Kind, EncounterID: row.EncounterID,
-		Audience: row.Audience, Recipients: row.Recipients, CharacterID: row.CharacterID, UserID: row.CreatedBy,
+		Audience: row.Audience, Recipients: row.Recipients, CharacterID: row.CharacterID, UserID: &row.CreatedBy,
 		Speaker: row.Speaker, Body: row.Body, Payload: row.Payload, CreatedAt: httpx.Timestamp(row.CreatedAt.Time)}
 	if out.Recipients == nil {
 		out.Recipients = []uuid.UUID{}

@@ -167,7 +167,7 @@ func tableFeatures(snap sheet.Snapshot) []tabletop.CharacterFeature {
 func tableAttacks(sh sheet.Sheet) []tabletop.CharacterAttack {
 	out := make([]tabletop.CharacterAttack, 0, len(sh.Attacks))
 	for _, a := range sh.Attacks {
-		out = append(out, tabletop.CharacterAttack{Name: a.Name, Kind: a.Kind, Bonus: a.Bonus.Value, Damage: a.Damage,
+		out = append(out, tabletop.CharacterAttack{Key: a.Key, Name: a.Name, Kind: a.Kind, Bonus: a.Bonus.Value, Damage: a.Damage,
 			Versatile: a.Versatile, Range: a.Range})
 	}
 	return out

@@ -131,9 +131,9 @@ func (c *command) campaignEvent(typ string, payload any) (Event, error) {
 		payload: payload})
 }
 
-// castActiveSpell is spell.cast: character_id casts spell_id at level, spending slot; concentration starts its
-// concentration (ending the one before); area puts its area on this scene now, waiting leaves it to place later,
-// neither casts it without the map.
+// castActiveSpell is spell.cast: character_id casts spell_id at level, spending slot; a spell the catalog says needs
+// concentration starts it (ending the one before); area puts its area on this scene now, waiting leaves it to place
+// later, neither casts it without the map.
 func (c *command) castActiveSpell() ([]Event, error) {
 	var casterID, spellID uuid.UUID
 	if present, err := c.f.decode("character_id", &casterID, false); err != nil || !present {
@@ -173,14 +173,10 @@ func (c *command) castActiveSpell() ([]Event, error) {
 	if slot == SlotNone && level > 0 && !c.viewer.DM() && c.table.CastWithoutSlot == CastWithoutSlotDMs {
 		return nil, httpx.Forbidden("only the DMs cast without a slot at this table")
 	}
-	var concentration, waiting bool
-	for _, flag := range []struct {
-		key string
-		dst *bool
-	}{{"concentration", &concentration}, {"waiting", &waiting}} {
-		if _, err := c.f.decode(flag.key, flag.dst, false); err != nil {
-			return nil, err
-		}
+	// the request's concentration is ignored: the catalog's says
+	concentration, waiting := spell.IsConcentration, false
+	if _, err := c.f.decode("waiting", &waiting, false); err != nil {
+		return nil, err
 	}
 	duration, err := c.f.readDuration()
 	if err != nil {
@@ -208,15 +204,19 @@ func (c *command) castActiveSpell() ([]Event, error) {
 	var events []Event
 	if concentration {
 		// the caster's concentration before goes, with its spells and what it held up
-		ended, err := c.endConcentrationSpells(casterID, nil)
+		ended, err := c.endConcentrationSpells(casterID)
 		if err != nil {
 			return nil, err
 		}
-		held, err := c.endConcentration(casterID, "")
+		held, err := c.endConcentration(casterID, nil)
 		if err != nil {
 			return nil, err
 		}
 		events = append(append(events, ended...), held...)
+		if err := c.q.RemoveStrayConcentration(c.ctx, db.RemoveStrayConcentrationParams{CharacterID: casterID,
+			CampaignID: c.scene.CampaignID}); err != nil {
+			return nil, err
+		}
 		if t, err = c.reload(t); err != nil {
 			return nil, err
 		}
@@ -257,29 +257,10 @@ func (c *command) castActiveSpell() ([]Event, error) {
 			return nil, err
 		}
 	}
-	params := db.AddActiveSpellParams{CampaignID: c.scene.CampaignID, CharacterID: casterID, SpellID: &spellID,
-		SpellName: spell.Name, Level: int16(level), Slot: slot, Concentration: concentration, Placement: placement,
-		Duration: raw, By: c.userID}
-	// cast with no scene up (behind the curtain): none
-	if c.scene.ID != uuid.Nil {
-		sceneID := c.scene.ID
-		params.CastSceneID = &sceneID
-	}
-	if f, err := c.loadFight(); err != nil {
-		return nil, err
-	} else if f != nil {
-		round := f.encounter.Round
-		params.CastRound, params.CastCombatantID = &round, f.encounter.TurnCombatantID
-	}
-	id, err := c.q.AddActiveSpell(c.ctx, params)
+	row, err := c.startActiveSpell(db.AddActiveSpellParams{CampaignID: c.scene.CampaignID, CharacterID: casterID,
+		SpellID: &spellID, SpellName: spell.Name, Level: int16(level), Slot: slot, Concentration: concentration,
+		Placement: placement, Duration: raw, By: c.userID})
 	if err != nil {
-		return nil, err
-	}
-	row, err := c.q.ActiveSpell(c.ctx, db.ActiveSpellParams{ID: id, CampaignID: params.CampaignID})
-	if err != nil {
-		return nil, err
-	}
-	if row, err = c.clockOnCast(row); err != nil {
 		return nil, err
 	}
 	var areaIDs []uuid.UUID
@@ -292,6 +273,30 @@ func (c *command) castActiveSpell() ([]Event, error) {
 	}
 	e, err := c.campaignEvent(SpellStarted, activeSpellPayload{Spell: activeSpellRecord(row, areaIDs)})
 	return append(events, e), err
+}
+
+// startActiveSpell adds an active spell cast now: on this scene (none behind the curtain), in a fight its round and
+// whose turn, its clock started.
+func (c *command) startActiveSpell(params db.AddActiveSpellParams) (db.DndVttActiveSpellView, error) {
+	if c.scene.ID != uuid.Nil {
+		sceneID := c.scene.ID
+		params.CastSceneID = &sceneID
+	}
+	if f, err := c.loadFight(); err != nil {
+		return db.DndVttActiveSpellView{}, err
+	} else if f != nil {
+		round := f.encounter.Round
+		params.CastRound, params.CastCombatantID = &round, f.encounter.TurnCombatantID
+	}
+	id, err := c.q.AddActiveSpell(c.ctx, params)
+	if err != nil {
+		return db.DndVttActiveSpellView{}, err
+	}
+	row, err := c.q.ActiveSpell(c.ctx, db.ActiveSpellParams{ID: id, CampaignID: params.CampaignID})
+	if err != nil {
+		return db.DndVttActiveSpellView{}, err
+	}
+	return c.clockOnCast(row)
 }
 
 // activeSpell is the campaign's active spell active_spell_id names, of a caster the caller may change; else a 404.
@@ -417,6 +422,9 @@ func (c *command) endSpells(rows []db.DndVttActiveSpellView, reason string) ([]E
 		if err := c.q.RemoveActiveSpell(c.ctx, db.RemoveActiveSpellParams{ID: row.ID, CampaignID: row.CampaignID}); err != nil {
 			return nil, err
 		}
+		if c.endedSpells != nil {
+			*c.endedSpells = append(*c.endedSpells, endedSpellOf(row))
+		}
 		e, err := c.campaignEvent(SpellEnded, activeSpellEndedPayload{ActiveSpellID: row.ID,
 			CharacterID: row.CharacterID, SpellName: row.SpellName, Reason: reason})
 		if err != nil {
@@ -435,32 +443,32 @@ func (c *command) endSpells(rows []db.DndVttActiveSpellView, reason string) ([]E
 	return events, nil
 }
 
-// concentrationOnEnds: the caster stops concentrating on row's spell, if it still is, and what that held up ends.
+// endedSpellOf is an active spell as a turn's record of it keeps it.
+func endedSpellOf(row db.DndVttActiveSpellView) endedSpell {
+	return endedSpell{ID: row.ID, CharacterID: row.CharacterID, SpellID: row.SpellID, SpellName: row.SpellName,
+		Level: row.Level, Slot: row.Slot, Concentration: row.Concentration, Placement: row.Placement,
+		Duration: row.Duration, CastSceneID: row.CastSceneID, CastRound: row.CastRound,
+		CastCombatantID: row.CastCombatantID, RoundsLeft: row.RoundsLeft, Deadline: row.Deadline}
+}
+
+// concentrationOnEnds: row was the caster's concentration, so what it held up ends.
 func (c *command) concentrationOnEnds(row db.DndVttActiveSpellView) ([]Event, error) {
-	state, err := loadPlayState(c.ctx, c.q, row.CharacterID)
-	if err != nil || state.ConcentratingOn == nil || *state.ConcentratingOn != row.SpellName {
-		return nil, err
-	}
-	events, err := c.endConcentration(row.CharacterID, "")
+	events, err := c.endConcentration(row.CharacterID, nil)
 	if err != nil {
 		return nil, err
 	}
 	ev, err := c.setConcentration(row.CharacterID, nil)
-	if err != nil || ev == nil {
-		return events, err
-	}
-	return append(events, *ev), nil
+	return append(events, ev), err
 }
 
-// endConcentrationSpells ends the caster's active spells its concentration held up, but for one on keep (a spell
-// it's still concentrating on); nil keep ends them all. Called wherever its concentration ends or changes.
-func (c *command) endConcentrationSpells(caster uuid.UUID, keep *string) ([]Event, error) {
+// endConcentrationSpells ends the caster's concentration's active spell. Called wherever its concentration ends or
+// changes.
+func (c *command) endConcentrationSpells(caster uuid.UUID) ([]Event, error) {
 	rows, err := c.q.CharacterConcentrationSpells(c.ctx, db.CharacterConcentrationSpellsParams{
 		CampaignID: c.scene.CampaignID, CharacterID: caster})
 	if err != nil {
 		return nil, err
 	}
-	rows = slices.DeleteFunc(rows, func(r db.DndVttActiveSpellView) bool { return keep != nil && r.SpellName == *keep })
 	return c.endSpells(rows, EndedByConcentration)
 }
 

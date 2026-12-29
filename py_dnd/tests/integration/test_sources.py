@@ -14,6 +14,7 @@ import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
 
+from py_dnd.shared.models import SYSTEM_USER_ID
 from tests.integration.helpers import API, TEST_DATA, run_sql, upload
 
 SOURCES = f"{API}/sources"
@@ -48,7 +49,8 @@ def test_post(client: TestClient, made: dict[str, Any]) -> None:
     assert response.status_code == status.HTTP_200_OK, response.text
     body = response.json()
     assert {k: body[k] for k in made["source"]} == made["source"]
-    assert body["created_at"] and body["created_by"] is None
+    # the tests sign in as the system user, as seed loads do
+    assert body["created_at"] and body["created_by"] == str(SYSTEM_USER_ID)
     made["id"] = body["id"]
 
 

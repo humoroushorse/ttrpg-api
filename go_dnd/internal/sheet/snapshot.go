@@ -190,7 +190,9 @@ type Choice struct {
 
 // Item is a carried item with what the catalog says it does.
 type Item struct {
-	Name string `json:"name"`
+	// the character_item row
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
 	// the catalog's name, whatever the character calls it ("Quarterstaff" for "Staff of Bob")
 	CatalogName        string            `json:"catalog_name,omitempty"`
 	Category           string            `json:"category"`    // armor, weapon, ...

@@ -693,6 +693,7 @@
     "conditional": [],
     "attacks": [
       {
+        "key": "unarmed",
         "name": "Unarmed Strike",
         "kind": "melee",
         "ability": "str",

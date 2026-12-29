@@ -34,8 +34,8 @@ const (
 	GripTwoHanded = "two_handed"
 )
 
-// Request is what to roll. Attack names one of the sheet's attacks; Ability (str to cha) a save or a check;
-// Skill (stealth) a skill check.
+// Request is what to roll. Attack is the key of one of the sheet's attacks (item:<id>, unarmed); Ability (str to
+// cha) a save or a check; Skill (stealth) a skill check.
 type Request struct {
 	Kind    string `json:"kind"`
 	Attack  string `json:"attack,omitempty"`
@@ -43,15 +43,18 @@ type Request struct {
 	Skill   string `json:"skill,omitempty"`
 	Grip    string `json:"grip,omitempty"`
 	// damage: one of the attack's types (True Strike: radiant or the weapon's); the weapon's by default
-	DamageType string `json:"damage_type,omitempty"`
-	// keys of offered bonuses and modes to use (a Bardic Inspiration die), and of ones to leave off this roll
-	Use  []string `json:"use,omitempty"`
-	Skip []string `json:"skip,omitempty"`
+	DamageType string   `json:"damage_type,omitempty"`
+	Use        []string `json:"use,omitempty"`
+	Skip       []string `json:"skip,omitempty"`
 	// set by the server, never the client's say: damage after a natural 20 on the attack (its dice twice), the Next
 	// roll pick, and whether the roller is a DM (who may skip what hurts)
 	Critical bool   `json:"-"`
 	Mode     string `json:"-"`
 	DM       bool   `json:"-"`
+	// an attack card's damage: AttackName is for the "isn't equipped" error; Variants nil (a card from before keys)
+	// means what's Always on now, empty means none
+	AttackName string      `json:"-"`
+	Variants   []uuid.UUID `json:"-"`
 }
 
 // Built is a roll ready to roll.
@@ -75,7 +78,11 @@ type Built struct {
 
 // DamageOffer is the damage a to-hit card offers.
 type DamageOffer struct {
+	// none in a card from before keys
+	Key    string `json:"key,omitempty"`
 	Attack string `json:"attack"`
+	// the Always on spells that changed the to-hit; its damage is rolled with them
+	Variants []uuid.UUID `json:"variants,omitempty"`
 	// the weapon has a two-handed die: the card offers the grip
 	Versatile bool `json:"versatile,omitempty"`
 	// the damage types the card offers, the weapon's first (True Strike: and radiant)
@@ -109,7 +116,7 @@ func base(s sheet.Sheet, r Request) (Built, sheet.Stat, error) {
 	none := sheet.Stat{}
 	switch r.Kind {
 	case KindAttack, KindDamage:
-		attack, err := findAttack(s, r.Attack)
+		attack, err := findAttack(s, r.Attack, r.AttackName)
 		if err != nil {
 			return Built{}, none, err
 		}
@@ -144,19 +151,29 @@ func base(s sheet.Sheet, r Request) (Built, sheet.Stat, error) {
 	return Built{}, none, httpx.Unprocessable("kind: one of attack, damage, save, check, skill, initiative")
 }
 
-func findAttack(s sheet.Sheet, name string) (sheet.Attack, error) {
+// findAttack matches the key, then the name (cards from before keys). name is the card's, for the error.
+func findAttack(s sheet.Sheet, key, name string) (sheet.Attack, error) {
 	for _, a := range s.Attacks {
-		if a.Name == name {
+		if a.Key == key {
 			return a, nil
 		}
 	}
-	return sheet.Attack{}, httpx.Unprocessable("attack: the sheet has no attack named %q", name)
+	for _, a := range s.Attacks {
+		if a.Name == key {
+			return a, nil
+		}
+	}
+	if name != "" {
+		return sheet.Attack{}, httpx.Unprocessable("attack: %s isn't equipped now: equip it to roll its damage", name)
+	}
+	return sheet.Attack{}, httpx.Unprocessable("attack: the sheet has no attack %q (an equipped weapon's item:<id>, or unarmed)", key)
 }
 
 func attackRoll(a sheet.Attack) Built {
 	b := d20Roll(a.Name+" attack", a.Bonus)
 	if a.DamageRoll.Dice != "" || a.DamageRoll.Flat != 0 {
-		b.Damage = &DamageOffer{Attack: a.Name, Versatile: a.DamageRoll.Versatile != ""}
+		b.Damage = &DamageOffer{Key: a.Key, Attack: a.Name, Versatile: a.DamageRoll.Versatile != "",
+			Variants: a.VariantSpells}
 		if len(a.DamageRoll.Types) > 0 {
 			b.Damage.Types = append([]string{a.DamageRoll.Type}, a.DamageRoll.Types...)
 		}

@@ -132,7 +132,7 @@ func grantEquipment(ctx context.Context, q *db.Queries, st charState, characterI
 	}
 	add := func(itemID *uuid.UUID, customName *string, qty int32) error {
 		saved, err := q.InsertItem(ctx, db.InsertItemParams{CharacterID: characterID, ItemID: itemID, CustomName: customName,
-			Quantity: qty, GrantedByID: &choiceID, UserID: &userID})
+			Quantity: qty, GrantedByID: &choiceID, UserID: userID})
 		if err != nil {
 			return err
 		}
@@ -220,5 +220,5 @@ func moveCoins(ctx context.Context, q *db.Queries, st charState, characterID uui
 		currency[coin] = max(0, currency[coin]-from[coin]+to[coin])
 	}
 	raw, _ := json.Marshal(currency)
-	return q.SetCurrency(ctx, db.SetCurrencyParams{Currency: raw, UserID: &userID, ID: characterID})
+	return q.SetCurrency(ctx, db.SetCurrencyParams{Currency: raw, UserID: userID, ID: characterID})
 }

@@ -65,10 +65,12 @@ func (t *Table) publishLog(ctx context.Context, campaignID, by uuid.UUID, book *
 // NewTable returns a Table that publishes through hub.
 func NewTable(hub *Hub) *Table { return &Table{hub: hub} }
 
-// Publish sends committed events to every stream. Call it only after the transaction committed.
+// Publish sends committed events to every stream, and tells the sheets of the characters they changed. Call it only
+// after the transaction committed.
 func (t *Table) Publish(ctx context.Context, events []Event) {
 	if t != nil && len(events) > 0 {
 		t.hub.Publish(ctx, events)
+		t.tellSheets(ctx, events)
 	}
 }
 

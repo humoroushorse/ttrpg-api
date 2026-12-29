@@ -457,7 +457,7 @@ paths:
     - name: action_key
       in: path
       required: true
-      description: 'spell:<catalog id>, action:<code>, bonus_action:<code>, attack:<slug>, feature:<slug>, feat:<slug> or item:<inventory id> (an entry''s key).'
+      description: 'spell:<catalog id>, action:<code>, bonus_action:<code>, attack:item:<inventory id>, attack:unarmed, feature:<slug>, feat:<slug> or item:<inventory id> (an entry''s key).'
       schema: {type: string, maxLength: 80}
     put:
       tags: [Tabletop]
@@ -901,7 +901,7 @@ components:
             failures: {type: integer, minimum: 0, maximum: 3}
             stable: {type: boolean}
             dead: {type: boolean}
-        concentrating_on: {type: string, description: 'The spell the character concentrates on.'}
+        concentrating_on: {type: string, description: 'The spell the character concentrates on: its concentration''s active spell''s name.'}
         concentration_save_dc:
           type: integer
           description: >-
@@ -934,9 +934,11 @@ components:
         polarity: {type: string, enum: [good, bad, neutral]}
         key: {type: boolean, description: Shown first on the token.}
         concentration: {type: boolean, description: 'Held up by its source''s concentration.'}
+        active_spell_id: {type: string, format: uuid, description: "A concentration effect's: the active spell it's held up by (effect.add joins the caster's when it's the same spell, else starts one, cast with no slot)."}
         source_character_id: {type: string, format: uuid}
         spell_id: {type: string, format: uuid, description: "A spell effect's catalog spell: its effect atoms change the bearer's rolls. Left out, the effect only shows."}
         choice: {type: string, description: "What the spell's rules had the caster pick (Guidance 2024: the skill)."}
+        feature: {type: string, description: "A custom effect's: what its source gives (GET /campaigns/{id}/gives), whose die the bearer rolls."}
         duration:
           type: object
           properties:
@@ -1291,7 +1293,7 @@ components:
       type: object
       required: [key, code, name, uses, kind, favorite]
       properties:
-        key: {type: string, description: 'action:<code>, bonus_action:<code>, attack:<slug>, feature:<slug>, feat:<slug> or item:<inventory id>; the favorite route''s action_key.'}
+        key: {type: string, description: 'action:<code>, bonus_action:<code>, attack:<sheet attack key>, feature:<slug>, feat:<slug> or item:<inventory id>; the favorite route''s action_key.'}
         code: {type: string, description: 'action.take''s action: attack, dash, disengage, dodge, help, hide, ..., feature or item.'}
         name: {type: string}
         uses:
@@ -1309,6 +1311,7 @@ components:
         rules_html: {type: string, description: "A standard action's rules text (HTML) from the 2024 rules glossary; absent in 2014."}
         source: {type: string, description: "A feature's class, subclass or species; \"Feat\"; an item's category; a monster's \"Stat block\"."}
         limited_key: {type: string, description: 'Its entry in limited_uses, when it has limited uses.'}
+        attack: {type: string, description: "An attack's key on the sheet (item:<character_item id>, unarmed): what roll.sheet's attack sends."}
         item: {$ref: '#/components/schemas/VttActionItem'}
         favorite: {type: boolean, description: 'Always false on the sheet (favorites are the table''s).'}
         used_at: {type: string, format: date-time, description: 'Last taken; absent when never.'}
@@ -1572,8 +1575,8 @@ components:
         other end, its players with it across scenes; DMs any token through any finished link, players a token they
         may move through a usable one). A token.move or tokens.move ending on the tile of a link that goes through on
         arrival does the same. Spells, for the DMs and whoever may edit the caster: spell.cast (character_id, spell_id;
-        level, default the spell's; slot, default slot, or none for a cantrip; concentration, ending the caster's
-        concentration before; duration_amount and duration_unit; then area, its area on this scene now, or waiting,
+        level, default the spell's; slot, default slot, or none for a cantrip; a spell the catalog says needs
+        concentration ends the caster's concentration before, and the request's concentration is ignored; duration_amount and duration_unit; then area, its area on this scene now, or waiting,
         to place later, or neither, cast without the map), spell.place (active_spell_id, area: a waiting cast's),
         spell.cancel (active_spell_id: a waiting cast, its slot given back), spell.end (active_spell_id: its areas
         go, and its concentration with what that held up), slots.update (character_id, slots_used and/or
@@ -1639,7 +1642,7 @@ components:
           type: string
           enum: [character, marker, attack, damage, save, check, skill]
           description: "token.add: character or marker. roll.sheet: what to roll from the sheet."
-        attack: {type: string, description: "roll.sheet (attack, damage): the attack's name as the sheet lists it."}
+        attack: {type: string, description: "roll.sheet (attack, damage): the attack's key on the sheet (item:<character_item id>, unarmed)."}
         ability: {type: string, enum: [str, dex, con, int, wis, cha], description: "roll.sheet (save, check)."}
         skill: {type: string, description: "roll.sheet (skill): the skill's code (stealth, sleight_of_hand)."}
         grip:
@@ -1790,6 +1793,7 @@ components:
             spell_areas is players, and edit or remove their own.
         spell_name: {type: string, maxLength: 200, description: "A spell area's spell (area.add, area.update); area.add takes spell_id instead."}
         spell_id: {type: string, format: uuid, nullable: true, description: "area.add of a spell area: the catalog spell (its name when spell_name is left out); summon.place: the spell summoning it; effect.add of a spell effect: its catalog spell, whose effect atoms change the bearer's rolls (Bless)."}
+        feature: {type: string, maxLength: 120, description: "effect.add of a custom effect: a feature its source_character_id gives (GET /campaigns/{id}/gives: class:bard:bardic-inspiration)."}
         option: {type: integer, minimum: 0, description: "summon.place with spell_id: which of the spell's summon options (GET .../spells/{spell_id}/summons), default the first."}
         caster_token_id:
           type: string

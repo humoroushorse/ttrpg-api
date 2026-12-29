@@ -19,10 +19,10 @@ ON CONFLICT (campaign_id, user_id) DO NOTHING
 `
 
 type AddMemberParams struct {
-	CampaignID uuid.UUID  `json:"campaign_id"`
-	UserID     uuid.UUID  `json:"user_id"`
-	Role       string     `json:"role"`
-	By         *uuid.UUID `json:"by"`
+	CampaignID uuid.UUID `json:"campaign_id"`
+	UserID     uuid.UUID `json:"user_id"`
+	Role       string    `json:"role"`
+	By         uuid.UUID `json:"by"`
 }
 
 // Already a member: nothing changes (a second invite doesn't demote a DM).
@@ -89,7 +89,7 @@ type CreateInviteParams struct {
 	UserID     *uuid.UUID         `json:"user_id"`
 	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
 	MaxUses    *int32             `json:"max_uses"`
-	By         *uuid.UUID         `json:"by"`
+	By         uuid.UUID          `json:"by"`
 }
 
 func (q *Queries) CreateInvite(ctx context.Context, arg CreateInviteParams) (uuid.UUID, error) {
@@ -401,9 +401,9 @@ VALUES ($1, $2, 'campaign.leave', 'campaign', $3::uuid)
 `
 
 type LogCampaignLeaveParams struct {
-	CharacterID uuid.UUID  `json:"character_id"`
-	By          *uuid.UUID `json:"by"`
-	CampaignID  uuid.UUID  `json:"campaign_id"`
+	CharacterID uuid.UUID `json:"character_id"`
+	By          uuid.UUID `json:"by"`
+	CampaignID  uuid.UUID `json:"campaign_id"`
 }
 
 // A character that left with its owner: a version bump (its rules changed) and a change log row.
@@ -533,10 +533,10 @@ WHERE campaign_id = $3 AND user_id = $4
 `
 
 type SetMemberRoleParams struct {
-	Role       string     `json:"role"`
-	By         *uuid.UUID `json:"by"`
-	CampaignID uuid.UUID  `json:"campaign_id"`
-	UserID     uuid.UUID  `json:"user_id"`
+	Role       string    `json:"role"`
+	By         uuid.UUID `json:"by"`
+	CampaignID uuid.UUID `json:"campaign_id"`
+	UserID     uuid.UUID `json:"user_id"`
 }
 
 func (q *Queries) SetMemberRole(ctx context.Context, arg SetMemberRoleParams) error {
@@ -591,12 +591,12 @@ RETURNING id, owner_id, name, description, rules, settings, created_at, created_
 `
 
 type UpdateCampaignParams struct {
-	Name        string     `json:"name"`
-	Description string     `json:"description"`
-	Rules       []byte     `json:"rules"`
-	Settings    []byte     `json:"settings"`
-	UserID      *uuid.UUID `json:"user_id"`
-	ID          uuid.UUID  `json:"id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	Rules       []byte    `json:"rules"`
+	Settings    []byte    `json:"settings"`
+	UserID      uuid.UUID `json:"user_id"`
+	ID          uuid.UUID `json:"id"`
 }
 
 func (q *Queries) UpdateCampaign(ctx context.Context, arg UpdateCampaignParams) (DndCampaign, error) {
@@ -632,8 +632,8 @@ UPDATE dnd.campaign_invite SET uses = uses + 1, updated_at = now(), updated_by =
 `
 
 type UseInviteParams struct {
-	By *uuid.UUID `json:"by"`
-	ID uuid.UUID  `json:"id"`
+	By uuid.UUID `json:"by"`
+	ID uuid.UUID `json:"id"`
 }
 
 func (q *Queries) UseInvite(ctx context.Context, arg UseInviteParams) error {

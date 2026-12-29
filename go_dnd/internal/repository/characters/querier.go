@@ -189,6 +189,8 @@ type Querier interface {
 	UpsertLevel(ctx context.Context, arg UpsertLevelParams) (DndCharacterLevel, error)
 	UserByID(ctx context.Context, id uuid.UUID) (UserByIDRow, error)
 	UserByUsername(ctx context.Context, username string) (UserByUsernameRow, error)
+	// The spells that changed an attack's to-hit (True Strike), for its damage: whether or not they're Always on now.
+	VariantSpells(ctx context.Context, ids []uuid.UUID) ([]VariantSpellsRow, error)
 }
 
 var _ Querier = (*Queries)(nil)

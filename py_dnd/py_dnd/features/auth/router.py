@@ -213,15 +213,15 @@ async def delete_user_endpoint(
 ) -> Any:
     """Delete an existing user.
 
-    The Keycloak user goes now, so they can't sign in. The dnd.user row is soft-deleted and purged
-    14 days later (backups are kept 14 days, so nothing about them survives past day 28).
+    The Keycloak user goes now, so they can't sign in, and the dnd.user row is scrubbed: their username,
+    Keycloak id and picture go, and the row stays for what names them (backups are kept 14 days).
     """
     try:
         logger.debug("Deleting user", extra=current_user)
         user_id = await ensure_user_id(db, current_user)
         await AuthService.delete_user(current_user.preferred_username)
         async with sqlalchemy_uow(db, None) as uow:
-            await uow.user_repo.soft_delete(entity_id=user_id, deleted_by=user_id)
+            await uow.user_repo.scrub(user_id)
             await uow.commit()
         return current_user.sub
     except HTTPException as e:

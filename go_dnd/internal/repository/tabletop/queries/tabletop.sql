@@ -271,12 +271,13 @@ SELECT t.id, t.campaign_id, t.scene_id, t.kind, t.character_id, t.controller_cha
        t.armor_class AS token_armor_class, t.effects AS token_effects,
        c.name AS character_name, COALESCE(c.details ->> 'portrait', '')::varchar AS character_portrait,
        cs.hp_current, cs.hp_max, cs.hp_temp, cs.armor_class, cs.effects, cs.exhaustion, cs.death_successes,
-       cs.death_failures, cs.stable, cs.concentrating_on, cs.concentration_save_dc, cs.slots_used, cs.pact_slots_used,
+       cs.death_failures, cs.stable, ca.spell_name AS concentrating_on, cs.concentration_save_dc, cs.slots_used, cs.pact_slots_used,
        cs.uses_used,
        dnd_vtt.character_players_at(t.campaign_id, COALESCE(t.character_id, t.controller_character_id))::uuid[] AS players_at
 FROM dnd_vtt.scene_token t
 LEFT JOIN dnd."character" c ON c.id = t.character_id
 LEFT JOIN dnd.character_state cs ON cs.character_id = t.character_id
+LEFT JOIN dnd.active_spell ca ON ca.character_id = t.character_id AND ca.concentration
 WHERE t.scene_id = @scene_id::uuid AND (t.character_id IS NULL OR c.deleted_at IS NULL)
 ORDER BY t.created_at, t.id;
 
@@ -290,13 +291,14 @@ SELECT t.id, t.campaign_id, t.scene_id, t.kind, t.character_id, t.controller_cha
        t.armor_class AS token_armor_class, t.effects AS token_effects,
        c.name AS character_name, COALESCE(c.details ->> 'portrait', '')::varchar AS character_portrait,
        cs.hp_current, cs.hp_max, cs.hp_temp, cs.armor_class, cs.effects, cs.exhaustion, cs.death_successes,
-       cs.death_failures, cs.stable, cs.concentrating_on, cs.concentration_save_dc, cs.slots_used, cs.pact_slots_used,
+       cs.death_failures, cs.stable, ca.spell_name AS concentrating_on, cs.concentration_save_dc, cs.slots_used, cs.pact_slots_used,
        cs.uses_used,
        dnd_vtt.character_players_at(t.campaign_id, COALESCE(t.character_id, t.controller_character_id))::uuid[] AS players_at
 FROM dnd_vtt.combatant cb
 JOIN dnd_vtt.scene_token t ON t.id = cb.token_id
 LEFT JOIN dnd."character" c ON c.id = t.character_id
 LEFT JOIN dnd.character_state cs ON cs.character_id = t.character_id
+LEFT JOIN dnd.active_spell ca ON ca.character_id = t.character_id AND ca.concentration
 WHERE cb.encounter_id = @encounter_id::uuid AND t.scene_id <> @scene_id::uuid
   AND (t.character_id IS NULL OR c.deleted_at IS NULL)
 ORDER BY t.created_at, t.id;
@@ -387,12 +389,13 @@ SELECT t.id, t.campaign_id, t.scene_id, t.kind, t.character_id, t.controller_cha
        t.armor_class AS token_armor_class, t.effects AS token_effects,
        c.name AS character_name, COALESCE(c.details ->> 'portrait', '')::varchar AS character_portrait,
        cs.hp_current, cs.hp_max, cs.hp_temp, cs.armor_class, cs.effects, cs.exhaustion, cs.death_successes,
-       cs.death_failures, cs.stable, cs.concentrating_on, cs.concentration_save_dc, cs.slots_used, cs.pact_slots_used,
+       cs.death_failures, cs.stable, ca.spell_name AS concentrating_on, cs.concentration_save_dc, cs.slots_used, cs.pact_slots_used,
        cs.uses_used,
        dnd_vtt.character_players_at(t.campaign_id, COALESCE(t.character_id, t.controller_character_id))::uuid[] AS players_at
 FROM dnd_vtt.scene_token t
 LEFT JOIN dnd."character" c ON c.id = t.character_id
 LEFT JOIN dnd.character_state cs ON cs.character_id = t.character_id
+LEFT JOIN dnd.active_spell ca ON ca.character_id = t.character_id AND ca.concentration
 WHERE t.id = @id::uuid AND t.campaign_id = @campaign_id::uuid;
 
 -- name: ClearSceneStart :exec
@@ -524,26 +527,29 @@ SET last_token_number = COALESCE((SELECT max(t.number) FROM dnd_vtt.scene_token 
 WHERE s.id = @scene_id::uuid AND s.campaign_id = @campaign_id::uuid;
 
 -- name: CharacterState :one
--- A character's play state, in a campaign or not. No row: never changed (full hit points, no effects).
-SELECT hp_current, hp_max, hp_temp, armor_class, effects, exhaustion, death_successes, death_failures, stable,
-       concentrating_on, concentration_save_dc, slots_used, pact_slots_used, uses_used
-FROM dnd.character_state
-WHERE character_id = @character_id::uuid;
+-- A character's play state, in a campaign or not. No row: never changed (full hit points, no effects). What it
+-- concentrates on is its concentration's active spell.
+SELECT cs.hp_current, cs.hp_max, cs.hp_temp, cs.armor_class, cs.effects, cs.exhaustion, cs.death_successes,
+       cs.death_failures, cs.stable, ca.spell_name AS concentrating_on, cs.concentration_save_dc, cs.slots_used,
+       cs.pact_slots_used, cs.uses_used
+FROM dnd.character_state cs
+LEFT JOIN dnd.active_spell ca ON ca.character_id = cs.character_id AND ca.concentration
+WHERE cs.character_id = @character_id::uuid;
 
 -- name: SaveCharacterState :exec
 INSERT INTO dnd.character_state (character_id, hp_current, hp_max, hp_temp, armor_class, effects, exhaustion,
-                                 death_successes, death_failures, stable, concentrating_on, concentration_save_dc,
+                                 death_successes, death_failures, stable, concentration_save_dc,
                                  slots_used, pact_slots_used, uses_used, created_by, updated_by)
 VALUES (@character_id::uuid, sqlc.narg(hp_current)::int, sqlc.narg(hp_max)::int,
         @hp_temp::int, sqlc.narg(armor_class)::int, @effects::jsonb, @exhaustion::smallint,
-        @death_successes::smallint, @death_failures::smallint, @stable::boolean, sqlc.narg(concentrating_on)::varchar,
+        @death_successes::smallint, @death_failures::smallint, @stable::boolean,
         sqlc.narg(concentration_save_dc)::smallint, @slots_used::smallint[], @pact_slots_used::smallint,
         @uses_used::jsonb, @by::uuid, @by::uuid)
 ON CONFLICT (character_id) DO UPDATE
 SET hp_current = EXCLUDED.hp_current, hp_max = EXCLUDED.hp_max, hp_temp = EXCLUDED.hp_temp,
     armor_class = EXCLUDED.armor_class, effects = EXCLUDED.effects, exhaustion = EXCLUDED.exhaustion,
     death_successes = EXCLUDED.death_successes, death_failures = EXCLUDED.death_failures, stable = EXCLUDED.stable,
-    concentrating_on = EXCLUDED.concentrating_on, concentration_save_dc = EXCLUDED.concentration_save_dc,
+    concentration_save_dc = EXCLUDED.concentration_save_dc,
     slots_used = EXCLUDED.slots_used,
     pact_slots_used = EXCLUDED.pact_slots_used, uses_used = EXCLUDED.uses_used, updated_at = now(),
     updated_by = EXCLUDED.updated_by;
@@ -781,8 +787,8 @@ WHERE id = @id::uuid AND campaign_id = @campaign_id::uuid
 RETURNING *;
 -- Active spells (internal/tabletop/active_spells.go): a character's casts still going, and the areas each put down.
 -- name: CatalogSpellForCast :one
--- A live catalog spell's name, level and duration, for a cast.
-SELECT name, level, duration_kind FROM dnd.spell WHERE id = @id::uuid AND deleted_at IS NULL;
+-- A live catalog spell's name, level, duration and whether it needs concentration, for a cast.
+SELECT name, level, duration_kind, is_concentration FROM dnd.spell WHERE id = @id::uuid AND deleted_at IS NULL;
 
 -- An active spell is the game's (dnd.active_spell) and the table's part of it (dnd_vtt.active_spell_table: where
 -- its area goes, its clock in a fight); the table reads both through dnd_vtt.active_spell_view.
@@ -848,10 +854,37 @@ WHERE campaign_id = @campaign_id::uuid
   AND (sqlc.narg(character_ids)::uuid[] IS NULL OR character_id = ANY(sqlc.narg(character_ids)::uuid[]))
 ORDER BY created_at, id;
 -- name: CharacterConcentrationSpells :many
--- A caster's active spells held up by its concentration.
+-- A caster's active spells held up by its concentration: one (uq_dnd_active_spell_concentration).
 SELECT * FROM dnd_vtt.active_spell_view
 WHERE campaign_id = @campaign_id::uuid AND character_id = @character_id::uuid AND concentration
 ORDER BY created_at, id;
+-- name: RemoveStrayConcentration :exec
+-- A caster's concentration the campaign's table doesn't see (cast with no campaign, or with no part on the table):
+-- it goes before the caster concentrates here.
+DELETE FROM dnd.active_spell s
+WHERE s.character_id = @character_id::uuid AND s.concentration
+  AND NOT EXISTS (SELECT 1 FROM dnd_vtt.active_spell_table t
+                  WHERE t.active_spell_id = s.id AND t.campaign_id = @campaign_id::uuid);
+-- name: RestoreActiveSpell :exec
+-- An active spell a turn ended, back with its id as turn.previous puts it (its areas don't come back).
+WITH spell AS (
+    INSERT INTO dnd.active_spell (id, campaign_id, character_id, spell_id, spell_name, level, slot, concentration,
+                                  duration, rounds_left, created_by, updated_by)
+    VALUES (@id::uuid, @campaign_id::uuid, @character_id::uuid, sqlc.narg(spell_id)::uuid, @spell_name::varchar,
+            @level::smallint, @slot::varchar, @concentration::bool, sqlc.narg(duration)::jsonb,
+            sqlc.narg(rounds_left)::int, @by::uuid, @by::uuid)
+    RETURNING id, campaign_id
+)
+INSERT INTO dnd_vtt.active_spell_table (active_spell_id, campaign_id, placement, cast_scene_id, cast_round,
+                                        cast_combatant_id, deadline, created_by, updated_by)
+SELECT id, campaign_id, @placement::varchar, sqlc.narg(cast_scene_id)::uuid, sqlc.narg(cast_round)::int,
+       sqlc.narg(cast_combatant_id)::uuid, sqlc.narg(deadline)::jsonb, @by::uuid, @by::uuid
+FROM spell;
+-- name: ActiveSpellExists :one
+SELECT EXISTS (SELECT 1 FROM dnd.active_spell WHERE id = @id::uuid);
+-- name: SoloConcentrationSpell :many
+-- A character's concentration with no campaign: one at most.
+SELECT * FROM dnd.active_spell WHERE character_id = @character_id::uuid AND campaign_id IS NULL AND concentration;
 -- name: PlaceActiveSpell :execrows
 UPDATE dnd_vtt.active_spell_table SET placement = 'placed', updated_at = now(), updated_by = @by::uuid
 WHERE active_spell_id = @id::uuid AND campaign_id = @campaign_id::uuid;

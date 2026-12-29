@@ -739,6 +739,7 @@
     ],
     "attacks": [
       {
+        "key": "item:d0000002-0000-4000-8000-000000000000",
         "name": "Longsword",
         "kind": "melee",
         "ability": "str",
@@ -773,6 +774,7 @@
         }
       },
       {
+        "key": "item:d0000003-0000-4000-8000-000000000000",
         "name": "Dagger",
         "kind": "melee",
         "ability": "str",
@@ -808,6 +810,7 @@
         }
       },
       {
+        "key": "item:d0000004-0000-4000-8000-000000000000",
         "name": "Longbow",
         "kind": "ranged",
         "ability": "dex",
@@ -843,6 +846,7 @@
         }
       },
       {
+        "key": "unarmed",
         "name": "Unarmed Strike",
         "kind": "melee",
         "ability": "str",
@@ -1822,6 +1826,7 @@
     ],
     "attacks": [
       {
+        "key": "item:d0000002-0000-4000-8000-000000000000",
         "name": "Longsword",
         "kind": "melee",
         "ability": "str",
@@ -1856,6 +1861,7 @@
         }
       },
       {
+        "key": "item:d0000003-0000-4000-8000-000000000000",
         "name": "Dagger",
         "kind": "melee",
         "ability": "str",
@@ -1891,6 +1897,7 @@
         }
       },
       {
+        "key": "item:d0000004-0000-4000-8000-000000000000",
         "name": "Longbow",
         "kind": "ranged",
         "ability": "dex",
@@ -1926,6 +1933,7 @@
         }
       },
       {
+        "key": "unarmed",
         "name": "Unarmed Strike",
         "kind": "melee",
         "ability": "str",

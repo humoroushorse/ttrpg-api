@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -21,11 +22,39 @@ import (
 // and the sheet page's). The caller has checked who may roll it (playlog.RollFromSheet).
 func (h *CharacterRoutes) BuildRoll(ctx context.Context, _ uuid.UUID, id uuid.UUID, r sheetroll.Request) (
 	sheetroll.Built, error) {
-	snap, err := h.playSnapshot(ctx, db.New(h.master), id, r.DM)
+	q := db.New(h.master)
+	snap, err := h.playSnapshot(ctx, q, id, r.DM)
 	if err != nil {
 		return sheetroll.Built{}, err
 	}
+	if r.Variants != nil {
+		spells, err := variantSpells(ctx, q, r.Variants)
+		if err != nil {
+			return sheetroll.Built{}, err
+		}
+		snap = snap.WithVariants(spells)
+	}
 	return sheetroll.Build(sheet.Compute(snap), r)
+}
+
+// variantSpells: a spell gone from the catalog is left out.
+func variantSpells(ctx context.Context, q *db.Queries, ids []uuid.UUID) ([]sheet.AlwaysOnSpell, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := q.VariantSpells(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]sheet.AlwaysOnSpell, 0, len(rows))
+	for _, r := range rows {
+		spell := sheet.AlwaysOnSpell{SpellID: r.SpellID, Slug: strings.TrimPrefix(r.Slug, "spell:"), Name: r.Name}
+		if err := json.Unmarshal(r.Effects, &spell.Effects); err != nil {
+			return nil, err
+		}
+		out = append(out, spell)
+	}
+	return out, nil
 }
 
 // alwaysOnSwitch is one of the character's Always on switches: an at-will cantrip it has that changes rolls or

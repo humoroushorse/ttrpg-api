@@ -304,14 +304,14 @@ components:
       description: 'A campaign event, as data: of an SSE message whose event: is its type.'
       required: [type, campaign_id, at]
       properties:
-        type: {type: string, enum: [inventory.changed, log.added, log.updated, log.removed, log.cleared]}
+        type: {type: string, enum: [inventory.changed, log.added, log.updated, log.removed, log.cleared, character.changed]}
         campaign_id: {type: string, format: uuid}
         kind:
           type: string
           enum: [stash.added, stash.updated, stash.removed, item.moved, item.flagged, coins.moved, coins.split]
         character_ids:
           type: array
-          description: The characters whose inventory changed (read their sheets again).
+          description: The characters whose inventory (inventory.changed) or play (character.changed) changed (read their sheets again).
           items: {type: string, format: uuid}
         message: {type: string, description: '"Bryn put 5 Arrows in the stash"; to read out. Says no more than the quest list does.'}
         by: {type: string, format: uuid, description: Who did it.}

@@ -3,11 +3,13 @@ package characters
 import (
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 
 	api "github.com/humoroushorse/go_dnd/api/generated"
 	"github.com/humoroushorse/go_dnd/internal/access"
+	"github.com/humoroushorse/go_dnd/internal/campaignfeed"
 	"github.com/humoroushorse/go_dnd/internal/httpx"
 	db "github.com/humoroushorse/go_dnd/internal/repository/characters"
 )
@@ -28,15 +30,20 @@ func (h *CharacterRoutes) SwitchOffCharacterSpell(w http.ResponseWriter, r *http
 
 func (h *CharacterRoutes) switchAlwaysOn(w http.ResponseWriter, r *http.Request, id, spellID uuid.UUID, on bool) {
 	ctx := r.Context()
+	var userID uuid.UUID
+	var campaignID *uuid.UUID
 	err := func() error {
-		userID, err := h.users.CurrentUserID(ctx)
+		var err error
+		userID, err = h.users.CurrentUserID(ctx)
 		if err != nil {
 			return err
 		}
 		q := db.New(h.master)
-		if _, err := requireCharacter(ctx, q, id, userID, access.SwitchAlwaysOn); err != nil {
+		who, err := requireCharacter(ctx, q, id, userID, access.SwitchAlwaysOn)
+		if err != nil {
 			return err
 		}
+		campaignID = who.CampaignID
 		if !on {
 			_, err := q.RemoveAlwaysOn(ctx, db.RemoveAlwaysOnParams{CharacterID: id, SpellID: spellID})
 			return err
@@ -48,12 +55,17 @@ func (h *CharacterRoutes) switchAlwaysOn(w http.ResponseWriter, r *http.Request,
 		if !slices.ContainsFunc(switches, func(s alwaysOnSwitch) bool { return s.SpellID == spellID }) {
 			return httpx.Unprocessable("spell_id: not a cantrip of the character's that Always on is for")
 		}
-		_, err = q.AddAlwaysOn(ctx, db.AddAlwaysOnParams{CharacterID: id, SpellID: spellID, UserID: &userID})
+		_, err = q.AddAlwaysOn(ctx, db.AddAlwaysOnParams{CharacterID: id, SpellID: spellID, UserID: userID})
 		return err
 	}()
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
+	}
+	// its sheet open elsewhere (another tab, the DM's) reads its roll situation again
+	if campaignID != nil {
+		h.feed.Publish(ctx, campaignfeed.Event{Type: campaignfeed.CharacterChanged, CampaignID: *campaignID,
+			CharacterIDs: []uuid.UUID{id}, By: userID, At: time.Now().UTC()})
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

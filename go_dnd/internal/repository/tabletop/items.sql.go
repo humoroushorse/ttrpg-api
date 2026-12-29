@@ -246,8 +246,8 @@ type TakeItemUndoParams struct {
 }
 
 type TakeItemUndoRow struct {
-	Items     []byte     `json:"items"`
-	CreatedBy *uuid.UUID `json:"created_by"`
+	Items     []byte    `json:"items"`
+	CreatedBy uuid.UUID `json:"created_by"`
 }
 
 // The undo, gone once taken: it's used once.

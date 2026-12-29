@@ -96,4 +96,4 @@ components:
           nullable: true
           description: '"Optional" (Tasha''s optional class spells) or a subclass ("Dunamancy"); null for the class list'
         created_at: {type: string, format: date-time}
-        created_by: {type: string, format: uuid, nullable: true}
+        created_by: {type: string, format: uuid}

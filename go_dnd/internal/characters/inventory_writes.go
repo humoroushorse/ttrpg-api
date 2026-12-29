@@ -135,7 +135,7 @@ func inventoryLogEntry(ctx context.Context, tx pgx.Tx, p party, c inventoryChang
 
 func logInventoryChange(ctx context.Context, q *db.Queries, p party, opID *uuid.UUID, c inventoryChange) error {
 	for _, t := range c.touched {
-		if err := q.TouchCharacter(ctx, db.TouchCharacterParams{ID: t.id, UserID: &p.userID}); err != nil {
+		if err := q.TouchCharacter(ctx, db.TouchCharacterParams{ID: t.id, UserID: p.userID}); err != nil {
 			return err
 		}
 		// the op id is the campaign's row's: it's unique, and one move touches two characters
@@ -154,7 +154,7 @@ func logInventoryChange(ctx context.Context, q *db.Queries, p party, opID *uuid.
 	if c.entity != "" {
 		entity = &c.entity
 	}
-	return q.LogCampaignChange(ctx, db.LogCampaignChangeParams{CampaignID: p.campaignID, CreatedBy: &p.userID,
+	return q.LogCampaignChange(ctx, db.LogCampaignChangeParams{CampaignID: p.campaignID, CreatedBy: p.userID,
 		Action: c.action, Entity: entity, EntityID: c.entityID, Before: asJSON(c.before), After: asJSON(c.after),
 		OpID: opID})
 }

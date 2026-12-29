@@ -74,7 +74,8 @@ type PlayState struct {
 	DeathSuccesses int16    `json:"death_successes"`
 	DeathFailures  int16    `json:"death_failures"`
 	// three successes: it stays at 0 hit points and rolls no more (the counts are back to 0)
-	Stable          bool    `json:"stable,omitempty"`
+	Stable bool `json:"stable,omitempty"`
+	// its concentration's active spell's name: read with the state, never saved with it
 	ConcentratingOn *string `json:"concentrating_on"`
 	// damage while concentrating: the Constitution save waiting (save.roll), the higher of two
 	ConcentrationSaveDC *int16 `json:"concentration_save_dc,omitempty"`
@@ -227,7 +228,7 @@ func saveCharacterPlay(ctx context.Context, q *db.Queries, characterID, by uuid.
 	return q.SaveCharacterState(ctx, db.SaveCharacterStateParams{CharacterID: characterID,
 		HpCurrent: p.Current, HpMax: p.Max, HpTemp: p.Temp, ArmorClass: p.ArmorClass, Effects: effectsJSON(p.Effects),
 		Exhaustion: p.Exhaustion, DeathSuccesses: p.DeathSuccesses, DeathFailures: p.DeathFailures, Stable: p.Stable,
-		ConcentratingOn: p.ConcentratingOn, ConcentrationSaveDc: dc, SlotsUsed: slotsOrNone(p.SlotsUsed), PactSlotsUsed: p.PactSlotsUsed,
+		ConcentrationSaveDc: dc, SlotsUsed: slotsOrNone(p.SlotsUsed), PactSlotsUsed: p.PactSlotsUsed,
 		UsesUsed: usesJSON(p.UsesUsed), By: by})
 }
 

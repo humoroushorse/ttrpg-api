@@ -2,6 +2,7 @@ package tabletop
 
 import (
 	"encoding/json"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -55,14 +56,18 @@ type Effect struct {
 	Polarity  string `json:"polarity"`
 	// shown first on the token's HUD
 	Key bool `json:"key,omitempty"`
-	// held up by its source's concentration
+	// held up by its source's concentration: on ActiveSpellID, its active spell (none on effects from before
+	// 2026-12-27: they go with whatever the source concentrates on)
 	Concentration     bool       `json:"concentration,omitempty"`
+	ActiveSpellID     *uuid.UUID `json:"active_spell_id,omitempty"`
 	SourceCharacterID *uuid.UUID `json:"source_character_id,omitempty"`
 	// a spell effect's catalog spell, whose effect atoms (Bless's roll_bonus) change the bearer's rolls; one added by
 	// name only shows, and changes nothing
 	SpellID *uuid.UUID `json:"spell_id,omitempty"`
 	// what the spell's atom has the caster pick: Guidance 2024's skill (stealth)
-	Choice     string    `json:"choice,omitempty"`
+	Choice string `json:"choice,omitempty"`
+	// what the source gives (sheet.GivenBonus.Feature: class:bard:bardic-inspiration); a custom effect's
+	Feature    string    `json:"feature,omitempty"`
 	Duration   *Duration `json:"duration,omitempty"`
 	Deadline   *Deadline `json:"deadline,omitempty"`
 	Visibility string    `json:"visibility"`
@@ -130,6 +135,9 @@ func effectsJSON(list []Effect) []byte {
 	return raw
 }
 
+// featureKey is a sheet source's slot: class:bard:bardic-inspiration, feat:tough.
+var featureKey = regexp.MustCompile(`^[a-z]+(:[a-z0-9-]+)+$`)
+
 // readEffect is effect.add's effect: checked, with its id and who added it.
 func (f fields) readEffect(dm bool, by uuid.UUID, known map[uuid.UUID]bool) (Effect, error) {
 	e := Effect{ID: uuid.New(), Kind: EffectCustom, Visibility: VisibleAll, AddedBy: by,
@@ -185,6 +193,19 @@ func (f fields) readEffect(dm bool, by uuid.UUID, known map[uuid.UUID]bool) (Eff
 			return e, httpx.Unprocessable("choice: what a spell's rules ask to pick, so it needs spell_id")
 		}
 		e.Choice = *choice
+	}
+	if _, err := f.decode("feature", &e.Feature, false); err != nil {
+		return e, err
+	}
+	if e.Feature != "" {
+		switch {
+		case e.Kind != EffectCustom:
+			return e, httpx.Unprocessable("feature: only a custom effect has one")
+		case e.SourceCharacterID == nil:
+			return e, httpx.Unprocessable("feature: needs the source_character_id that gives it")
+		case len(e.Feature) > 120 || !featureKey.MatchString(e.Feature):
+			return e, httpx.Unprocessable("feature: a feature's key, as class:bard:bardic-inspiration")
+		}
 	}
 	if e.SourceCharacterID != nil && !known[*e.SourceCharacterID] {
 		return e, httpx.Unprocessable("source_character_id: not a character in this campaign")
@@ -250,8 +271,20 @@ func withoutEffect(list []Effect, id uuid.UUID) ([]Effect, *Effect) {
 	return slices.Delete(slices.Clone(list), i, i+1), &removed
 }
 
-// heldBy reports whether e is held up by source's concentration (on a spell other than keep, when keep
-// isn't empty: a caster starting a new concentration ends the old one).
-func heldBy(e Effect, source uuid.UUID, keep string) bool {
-	return e.Concentration && e.SourceCharacterID != nil && *e.SourceCharacterID == source && (keep == "" || e.Name != keep)
+// heldBy reports whether e is held up by source's concentration, but for one on the active spell keep (the caster's
+// concentration going on); nil keep: any.
+func heldBy(e Effect, source uuid.UUID, keep *uuid.UUID) bool {
+	if !e.Concentration || e.SourceCharacterID == nil || *e.SourceCharacterID != source {
+		return false
+	}
+	return keep == nil || (e.ActiveSpellID != nil && *e.ActiveSpellID != *keep)
+}
+
+// joinsConcentration: an effect of the spell the caster concentrates on (its active spell's spell and name) joins
+// it, as Bless on a third token does; the same catalog spell when both have one, else the same name.
+func joinsConcentration(spellID *uuid.UUID, spellName string, e Effect) bool {
+	if spellID != nil && e.SpellID != nil {
+		return *spellID == *e.SpellID
+	}
+	return strings.EqualFold(spellName, e.Name)
 }

@@ -136,10 +136,12 @@ type Sheet struct {
 	Situation Situation `json:"-"`
 }
 
-// GivenBonus is a bonus this character gives another creature (Bardic Inspiration): what that creature adds, at
-// this character's level. The table's effect named Feature, with this character as its source, carries it.
+// GivenBonus is a bonus this character gives another creature (Bardic Inspiration), at this character's level. An
+// effect with this Feature and this character as its source carries it.
 type GivenBonus struct {
+	// its source's slot: class:bard:bardic-inspiration
 	Feature string   `json:"feature"`
+	Name    string   `json:"name"`
 	Die     string   `json:"die"`
 	On      []string `json:"on"`
 	Apply   string   `json:"apply,omitempty"`
@@ -465,14 +467,14 @@ func (c *computer) givenBonuses() {
 		if die == "" && e.Table != "" {
 			die = c.tableText(e.Table)
 		}
-		if die == "" {
+		if die == "" || e.src.slot == "" {
 			continue
 		}
-		_, feature, found := strings.Cut(e.src.label, ": ")
+		_, name, found := strings.Cut(e.src.label, ": ")
 		if !found {
-			feature = e.src.label
+			name = e.src.label
 		}
-		c.sheet.Gives = append(c.sheet.Gives, GivenBonus{Feature: feature, Die: die, On: e.On, Apply: e.Apply,
-			Limit: e.Limit, Text: e.Text})
+		c.sheet.Gives = append(c.sheet.Gives, GivenBonus{Feature: e.src.slot, Name: name, Die: die, On: e.On,
+			Apply: e.Apply, Limit: e.Limit, Text: e.Text})
 	}
 }

@@ -1,6 +1,6 @@
 // Package campaignfeed carries a campaign's own events (not the table's) between go_dnd pods and out to the
-// campaign's open streams (GET /campaigns/{id}/events, and the table's): the group inventory's and the campaign log's
-// (docs/vtt/lld-dnd.md, "Group inventory", "Campaign log"). Nothing is kept here: a view reads what it shows when its
+// campaign's open streams (GET /campaigns/{id}/events, and the table's): the group inventory's, the campaign log's
+// and its characters' play changing (docs/vtt/lld-dnd.md, "Group inventory", "Campaign log"). Nothing is kept here: a view reads what it shows when its
 // stream opens, and again on each event.
 package campaignfeed
 
@@ -20,6 +20,10 @@ import (
 
 // InventoryChanged: the stash, its coins, or a character's items changed.
 const InventoryChanged = "inventory.changed"
+
+// CharacterChanged: what CharacterIDs have in play changed (hit points, effects, slots, uses, Always on), for their
+// sheets to read their card and roll situation again.
+const CharacterChanged = "character.changed"
 
 // The campaign log's events: an entry written, edited or deleted, or the log cleared (read it again).
 const (
@@ -55,7 +59,7 @@ type Event struct {
 	Type       string    `json:"type"`
 	CampaignID uuid.UUID `json:"campaign_id"`
 	Kind       string    `json:"kind,omitempty"`
-	// whose inventory changed, for their sheets to read it again
+	// whose inventory or play changed, for their sheets to read it again
 	CharacterIDs []uuid.UUID `json:"character_ids,omitempty"`
 	// to read out: "Bryn put 5 Arrows in the stash"
 	Message string    `json:"message,omitempty"`
@@ -97,17 +101,21 @@ func (e Event) Sees(userID uuid.UUID, dm bool) bool {
 	return true
 }
 
-// subjects: dnd.campaign.{campaign_id}.inventory.changed and dnd.campaign.{campaign_id}.log.changed
+// subjects: dnd.campaign.{campaign_id}.inventory.changed, .log.changed and .character.changed
 // (ttrpg-api/docs/nats-subjects.md).
 func subjects(campaignID uuid.UUID) []string {
 	return []string{fmt.Sprintf("dnd.campaign.%s.inventory.changed", campaignID),
-		fmt.Sprintf("dnd.campaign.%s.log.changed", campaignID)}
+		fmt.Sprintf("dnd.campaign.%s.log.changed", campaignID),
+		fmt.Sprintf("dnd.campaign.%s.character.changed", campaignID)}
 }
 
 func subject(e Event) string {
 	all := subjects(e.CampaignID)
-	if e.Type == InventoryChanged {
+	switch e.Type {
+	case InventoryChanged:
 		return all[0]
+	case CharacterChanged:
+		return all[2]
 	}
 	return all[1]
 }

@@ -224,7 +224,7 @@ func (h *LogRoutes) rollOwn(ctx context.Context, tx pgx.Tx, characterID, userID 
 		if err != nil {
 			return Entry{}, err
 		}
-		request.Attack, request.Critical = payload.Damage.Attack, payload.natural20()
+		payload.damageOf(&request)
 	}
 	built, err := h.buildOwn(ctx, characterID, request)
 	if err != nil {

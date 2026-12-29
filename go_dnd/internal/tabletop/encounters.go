@@ -132,10 +132,10 @@ type (
 		// what the turn cleared and ended; the effects' states before are in the events just before this one
 		ReactionCleared *uuid.UUID `json:"reaction_cleared,omitempty"`
 		// the turn's actions and movement its start cleared, as they were (turn.previous puts them back)
-		TurnCleared      *turnCleared         `json:"turn_cleared,omitempty"`
-		ReactionRestored *uuid.UUID           `json:"reaction_restored,omitempty"`
-		Ended            []endedEffect        `json:"ended,omitempty"`
-		Concentration    []endedConcentration `json:"concentration,omitempty"`
+		TurnCleared      *turnCleared  `json:"turn_cleared,omitempty"`
+		ReactionRestored *uuid.UUID    `json:"reaction_restored,omitempty"`
+		Ended            []endedEffect `json:"ended,omitempty"`
+		Spells           []endedSpell  `json:"spells,omitempty"`
 		// on turn.previous
 		Undid   *int64 `json:"undid,omitempty"`
 		TurnSeq *int64 `json:"turn_seq,omitempty"`
@@ -155,9 +155,22 @@ type (
 		ControllerCharacterID *uuid.UUID `json:"controller_character_id,omitempty"`
 		Effect                Effect     `json:"effect"`
 	}
-	endedConcentration struct {
-		CharacterID uuid.UUID `json:"character_id"`
-		Spell       string    `json:"spell"`
+	// an active spell a turn ended, as it was
+	endedSpell struct {
+		ID              uuid.UUID       `json:"id"`
+		CharacterID     uuid.UUID       `json:"character_id"`
+		SpellID         *uuid.UUID      `json:"spell_id,omitempty"`
+		SpellName       string          `json:"spell_name"`
+		Level           int16           `json:"level"`
+		Slot            string          `json:"slot"`
+		Concentration   bool            `json:"concentration,omitempty"`
+		Placement       string          `json:"placement"`
+		Duration        json.RawMessage `json:"duration,omitempty"`
+		CastSceneID     *uuid.UUID      `json:"cast_scene_id,omitempty"`
+		CastRound       *int32          `json:"cast_round,omitempty"`
+		CastCombatantID *uuid.UUID      `json:"cast_combatant_id,omitempty"`
+		RoundsLeft      *int32          `json:"rounds_left,omitempty"`
+		Deadline        json.RawMessage `json:"deadline,omitempty"`
 	}
 	encounterEndedPayload struct {
 		EncounterID uuid.UUID   `json:"encounter_id"`

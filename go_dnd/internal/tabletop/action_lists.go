@@ -38,6 +38,8 @@ type CharacterFeature struct {
 
 // CharacterAttack is an attack as the sheet works it out.
 type CharacterAttack struct {
+	// item:<id> or unarmed
+	Key       string
 	Name      string
 	Kind      string
 	Bonus     int
@@ -155,8 +157,8 @@ func attackEntries(attacks []CharacterAttack) []ActionEntry {
 		if a.Range != "" {
 			detail += fmt.Sprintf(", range %s ft", a.Range)
 		}
-		out = append(out, ActionEntry{Key: "attack:" + slugOf(a.Name), Code: "attack", Name: a.Name, Uses: UsesAction,
-			Kind: "attack", Detail: detail})
+		out = append(out, ActionEntry{Key: "attack:" + a.Key, Code: "attack", Name: a.Name, Uses: UsesAction,
+			Kind: "attack", Detail: detail, Attack: a.Key})
 	}
 	return out
 }

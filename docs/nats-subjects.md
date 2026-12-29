@@ -45,6 +45,14 @@ for that campaign, and unsubscribes when the last one closes. Nothing subscribes
     DM's clear: read the log again; no `for`). `for` is who the entry is for: `all`, `dms`, `self`, `self_dms`
     or `users` (a whisper: `author_id` and `recipients`). Each stream sends an event only to the members it's
     for, without `for`: the campaign's stream and the table's (no `id:`, so a table stream's cursor never moves).
+- `dnd.campaign.{campaign_id}.character.changed`: characters' play changed (hit points, effects, slots, uses,
+  concentration, active spells, Always on), published by the pod that committed it, after the commit: for every
+  table write whose events changed a character (`tabletop.Table.Publish`), and for an Always on switch
+  (`internal/characters`). A pod subscribes with the campaign's other subjects while it has a campaign stream open.
+  Only the campaign's stream sends it; the table's has the table's own events. Nothing is kept: a sheet that missed
+  one reads its card again when the stream reconnects.
+  - Payload: `{type: "character.changed", campaign_id, character_ids, by, at}`: which characters, no more. A sheet
+    showing one of them reads its card and roll situation again, through the routes' own access checks.
 ## go_sprint
 
 Subscribed in `go_sprint/pkg/websocket/notifier.go`; their payloads aren't documented here yet.

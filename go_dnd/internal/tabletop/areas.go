@@ -80,7 +80,7 @@ func areaRecord(a db.DndVttSceneArea) AreaRecord {
 	return AreaRecord{ID: a.ID, SceneID: a.SceneID, Kind: a.Kind, Name: a.Name, Description: a.Description,
 		Active: a.Active, Shown: a.Shown, Difficult: a.Difficult, Cells: cells, CasterCharacterID: a.CasterCharacterID,
 		SpellName: a.SpellName, SpellID: a.SpellID, CasterTokenID: a.CasterTokenID, Shape: a.Shape,
-		FollowsCaster: a.FollowsCaster, CreatedBy: a.CreatedBy, ActiveSpellID: a.ActiveSpellID,
+		FollowsCaster: a.FollowsCaster, CreatedBy: &a.CreatedBy, ActiveSpellID: a.ActiveSpellID,
 		EndsWithTurn: a.EndsWithTurn}
 }
 

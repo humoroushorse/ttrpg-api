@@ -45,15 +45,17 @@ func TestOwnLogRolls(t *testing.T) {
 	}
 	defer pool.Close()
 	userID, characterID, dieID := uuid.New(), uuid.New(), uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO dnd."user" (id, keycloak_id, username) VALUES ($1, gen_random_uuid(), 'own')`,
+	if _, err := pool.Exec(ctx, `INSERT INTO dnd."user" (id, keycloak_id, username, created_by, updated_by) VALUES ($1, gen_random_uuid(), 'own', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001')`,
 		userID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO dnd."character" (id, owner_id, name) VALUES ($1, $2, 'Lone Hero')`,
+	if _, err := pool.Exec(ctx, `INSERT INTO dnd."character" (id, owner_id, name, created_by, updated_by) VALUES ($1, $2, 'Lone Hero', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001')`,
 		characterID, userID); err != nil {
 		t.Fatal(err)
 	}
 	var campaignSeen []uuid.UUID
+	var damageAsked []sheetroll.Request
+	clubKey, trueStrike := "item:"+uuid.NewString(), uuid.New()
 	build := func(_ context.Context, campaignID, _ uuid.UUID, r sheetroll.Request) (sheetroll.Built, error) {
 		campaignSeen = append(campaignSeen, campaignID)
 		seven := 7
@@ -62,23 +64,33 @@ func TestOwnLogRolls(t *testing.T) {
 				Expression: dice.Expression{{Sign: 1, Count: 1, Sides: 20}, {Sign: 1, Value: &seven, Label: "DEX"}}}, nil
 		}
 		if r.Kind == sheetroll.KindDamage {
+			damageAsked = append(damageAsked, r)
 			club := dice.Expression{{Sign: 1, Count: 1, Sides: 6}}
 			if r.Critical {
 				club = club.Doubled()
 			}
 			return sheetroll.Built{Purpose: "Club damage", Mode: dice.Normal, Expression: club}, nil
 		}
+		offer := &sheetroll.DamageOffer{Attack: "Club"} // a card from before attack keys
+		switch r.Attack {
+		case clubKey:
+			offer = &sheetroll.DamageOffer{Key: clubKey, Attack: "Club"}
+		case clubKey + " (True Strike)":
+			offer = &sheetroll.DamageOffer{Key: clubKey, Attack: "Club (True Strike)", Variants: []uuid.UUID{trueStrike}}
+		}
 		return sheetroll.Built{Purpose: "Club attack", Mode: dice.Normal, Spent: []uuid.UUID{dieID},
-			Damage:     &sheetroll.DamageOffer{Attack: "Club"},
+			Damage:     offer,
 			Expression: dice.Expression{{Sign: 1, Count: 1, Sides: 20}, {Sign: 1, Value: &seven, Label: "Bonus"}}}, nil
 	}
 	spender := &spentEffects{}
 	h := &LogRoutes{master: pool, replica: pool, rolls: build, spender: spender}
+	// who writes: the rate limit counts each writer's rolls
+	writer := userID
 	roll := func(body sheetRollBody, opID *uuid.UUID) (Entry, error) {
 		var out Entry
 		err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 			var err error
-			out, err = h.rollOwn(ctx, tx, characterID, userID, body, opID)
+			out, err = h.rollOwn(ctx, tx, characterID, writer, body, opID)
 			return err
 		})
 		return out, err
@@ -160,6 +172,44 @@ func TestOwnLogRolls(t *testing.T) {
 	if err := json.Unmarshal(attack.Payload, &told); err != nil || told.Origin != OriginServer {
 		t.Errorf("the server's attack: origin %q (%v)", told.Origin, err)
 	}
+
+	// damage names the card's attack by its key, with the spells that changed the to-hit (none is none, not what's
+	// Always on now); a card from before keys by its name, with what's Always on. An editor rolls these, under
+	// their own rate limit
+	writer = uuid.New()
+	if _, err := pool.Exec(ctx, `INSERT INTO dnd."user" (id, keycloak_id, username, created_by, updated_by) VALUES ($1, gen_random_uuid(), 'own editor', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001')`,
+		writer); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		attack   string
+		variants []uuid.UUID
+	}{{clubKey + " (True Strike)", []uuid.UUID{trueStrike}}, {clubKey, []uuid.UUID{}}} {
+		keyed, err := roll(sheetRollBody{Kind: sheetroll.KindAttack, Attack: c.attack, Mode: dice.Normal}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		damageAsked = nil
+		if _, err := roll(sheetRollBody{Kind: sheetroll.KindDamage, ParentEntryID: &keyed.ID}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if len(damageAsked) != 1 || damageAsked[0].Attack != clubKey || damageAsked[0].Variants == nil ||
+			len(damageAsked[0].Variants) != len(c.variants) || (len(c.variants) == 1 && damageAsked[0].Variants[0] != trueStrike) ||
+			damageAsked[0].AttackName == "" {
+			t.Errorf("%s: the damage asked %+v", c.attack, damageAsked)
+		}
+	}
+	damageAsked = nil
+	old, err := roll(sheetRollBody{Kind: sheetroll.KindAttack, Attack: "Club", Mode: dice.Normal}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := roll(sheetRollBody{Kind: sheetroll.KindDamage, ParentEntryID: &old.ID}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(damageAsked) != 1 || damageAsked[0].Attack != "Club" || damageAsked[0].Variants != nil {
+		t.Errorf("a card from before keys: the damage asked %+v", damageAsked)
+	}
 }
 
 // waitingFight is a fight waiting for every character's initiative.
@@ -188,11 +238,11 @@ func TestFightInitiativeRoller(t *testing.T) {
 		sql  string
 		args []any
 	}{
-		{`INSERT INTO dnd."user" (id, keycloak_id, username) VALUES ($1, gen_random_uuid(), 'dm'),
-			($2, gen_random_uuid(), 'player'), ($3, gen_random_uuid(), 'other')`, []any{dmID, playerID, otherID}},
-		{`INSERT INTO dnd.campaign (id, owner_id, name) VALUES ($1, $2, 'Fight')`, []any{campaignID, dmID}},
-		{`INSERT INTO dnd."character" (id, owner_id, name) VALUES ($1, $2, 'Quick')`, []any{characterID, playerID}},
-		{`INSERT INTO dnd.campaign_character (campaign_id, character_id) VALUES ($1, $2)`, []any{campaignID, characterID}},
+		{`INSERT INTO dnd."user" (id, keycloak_id, username, created_by, updated_by) VALUES ($1, gen_random_uuid(), 'dm', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001'),
+			($2, gen_random_uuid(), 'player', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001'), ($3, gen_random_uuid(), 'other', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001')`, []any{dmID, playerID, otherID}},
+		{`INSERT INTO dnd.campaign (id, owner_id, name, created_by, updated_by) VALUES ($1, $2, 'Fight', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001')`, []any{campaignID, dmID}},
+		{`INSERT INTO dnd."character" (id, owner_id, name, created_by, updated_by) VALUES ($1, $2, 'Quick', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001')`, []any{characterID, playerID}},
+		{`INSERT INTO dnd.campaign_character (campaign_id, character_id, created_by, updated_by) VALUES ($1, $2, '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001')`, []any{campaignID, characterID}},
 	} {
 		if _, err := pool.Exec(ctx, statement.sql, statement.args...); err != nil {
 			t.Fatal(err)

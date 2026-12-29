@@ -3,7 +3,6 @@ package tabletop
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 
 	"github.com/google/uuid"
@@ -34,7 +33,7 @@ var playCommandFields = map[string][]string{
 		"exhaustion", "death_successes", "death_failures", "stable", "critical"},
 	HealthUndo: {"character_id", "token_id"},
 	EffectAdd: {"character_id", "token_id", "effect_kind", "condition", "name", "polarity", "key", "concentration",
-		"source_character_id", "spell_id", "choice", "duration_amount", "duration_unit", "visibility", "ends_at",
+		"source_character_id", "spell_id", "feature", "choice", "duration_amount", "duration_unit", "visibility", "ends_at",
 		"ends_on_combatant_id"},
 	EffectRemove:      {"character_id", "token_id", "effect_id"},
 	ConcentrationDrop: {"character_id"},
@@ -297,6 +296,8 @@ func (c *command) undoHealth() (Event, error) {
 		return Event{}, httpx.Conflict("nothing to undo from the last 15 minutes")
 	}
 	back := *p.Previous
+	// concentration is its active spell's, which undo doesn't bring back
+	back.ConcentratingOn = t.state.ConcentratingOn
 	if back.Effects == nil {
 		back.Effects = []Effect{}
 	}
@@ -309,8 +310,8 @@ func (c *command) undoHealth() (Event, error) {
 	return c.save(t, back)
 }
 
-// addEffect is effect.add. A concentration effect makes its source concentrate on it: a different spell
-// it was concentrating on ends first, with everything that one held up.
+// addEffect is effect.add. A concentration effect is on its source's concentration: the same spell's joins it, and
+// another ends the one before, with everything that held up, and starts its own active spell.
 func (c *command) addEffect() ([]Event, error) {
 	t, err := c.target()
 	if err != nil {
@@ -320,12 +321,15 @@ func (c *command) addEffect() ([]Event, error) {
 	if err != nil {
 		return nil, err
 	}
+	level := int16(0)
 	if e.SpellID != nil {
-		if _, err := c.q.CatalogSpellName(c.ctx, *e.SpellID); errors.Is(err, pgx.ErrNoRows) {
+		spell, err := c.q.CatalogSpellForCast(c.ctx, *e.SpellID)
+		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, httpx.Unprocessable("spell_id: no such spell")
 		} else if err != nil {
 			return nil, err
 		}
+		level = int16(spell.Level)
 	}
 	if err := c.effectDeadline(&e); err != nil {
 		return nil, err
@@ -357,9 +361,10 @@ func (c *command) addEffect() ([]Event, error) {
 		return nil, httpx.Conflict("it already has %s from that caster, kept up by their concentration", x.Name)
 	}
 	var events []Event
+	started := false
 	if e.Concentration {
-		ended, err := c.endConcentration(*e.SourceCharacterID, e.Name)
-		if err != nil {
+		var ended []Event
+		if ended, started, err = c.concentrate(&e, level); err != nil {
 			return nil, err
 		}
 		events = append(events, ended...)
@@ -374,7 +379,8 @@ func (c *command) addEffect() ([]Event, error) {
 	}
 	after := t.state
 	after.Effects = list
-	if e.Concentration && t.characterID != nil && *t.characterID == *e.SourceCharacterID {
+	self := t.characterID != nil && e.SourceCharacterID != nil && *t.characterID == *e.SourceCharacterID
+	if started && self {
 		after.ConcentratingOn = &e.Name
 		after.ConcentrationSaveDC = nil // a new concentration: the old one's save is moot
 	}
@@ -383,22 +389,12 @@ func (c *command) addEffect() ([]Event, error) {
 		return nil, err
 	}
 	events = append(events, ev)
-	if e.Concentration && (t.characterID == nil || *t.characterID != *e.SourceCharacterID) {
+	if started && !self {
 		ev, err := c.setConcentration(*e.SourceCharacterID, &e.Name)
 		if err != nil {
 			return nil, err
 		}
-		if ev != nil {
-			events = append(events, *ev)
-		}
-	}
-	if e.Concentration {
-		// a new concentration ends the caster's active spells its old one held up
-		ended, err := c.endConcentrationSpells(*e.SourceCharacterID, &e.Name)
-		if err != nil {
-			return nil, err
-		}
-		events = append(events, ended...)
+		events = append(events, ev)
 	}
 	return events, nil
 }
@@ -454,86 +450,4 @@ func (c *command) dropConcentration() ([]Event, error) {
 		return nil, httpx.Forbidden("only the campaign's DMs and its player can end its concentration")
 	}
 	return c.endConcentrationOf(id)
-}
-
-// endConcentration removes every effect the source's concentration holds up (except on the spell keep,
-// when given), from the campaign's characters and markers. Inside the table lock, so nothing is added
-// meanwhile. The command's answer stays its target's.
-func (c *command) endConcentration(source uuid.UUID, keep string) ([]Event, error) {
-	answer := c.answer
-	defer func() { c.answer = answer }()
-	pattern := []byte(fmt.Sprintf(`[{"source_character_id": %q, "concentration": true}]`, source.String()))
-	campaignID := c.scene.CampaignID
-	var events []Event
-	characters, err := c.q.CharactersWithEffect(c.ctx, db.CharactersWithEffectParams{CampaignID: campaignID, Pattern: pattern})
-	if err != nil {
-		return nil, err
-	}
-	for _, id := range characters {
-		t := target{characterID: &id}
-		if t, err = c.reload(t); err != nil {
-			return nil, err
-		}
-		if ev, err := c.withoutHeld(t, source, keep); err != nil {
-			return nil, err
-		} else if ev != nil {
-			events = append(events, *ev)
-		}
-	}
-	tokens, err := c.q.TokensWithEffect(c.ctx, db.TokensWithEffectParams{CampaignID: campaignID, Pattern: pattern})
-	if err != nil {
-		return nil, err
-	}
-	for _, id := range tokens {
-		m, err := c.q.Token(c.ctx, db.TokenParams{ID: id, CampaignID: campaignID})
-		if err != nil {
-			return nil, err
-		}
-		ev, err := c.withoutHeld(target{marker: &m, state: markerPlay(m)}, source, keep)
-		if err != nil {
-			return nil, err
-		}
-		if ev != nil {
-			events = append(events, *ev)
-		}
-	}
-	return events, nil
-}
-
-func (c *command) withoutHeld(t target, source uuid.UUID, keep string) (*Event, error) {
-	var gone []Effect
-	kept := slices.DeleteFunc(slices.Clone(t.state.Effects), func(e Effect) bool {
-		if heldBy(e, source, keep) {
-			gone = append(gone, e)
-			return true
-		}
-		return false
-	})
-	if len(gone) == 0 {
-		return nil, nil
-	}
-	if c.ended != nil {
-		*c.ended = append(*c.ended, endedOf(t, gone)...)
-	}
-	after := t.state
-	after.Effects = kept
-	ev, err := c.save(t, after)
-	return &ev, err
-}
-
-// setConcentration sets what the character concentrates on (nil: nothing); nil event when unchanged.
-func (c *command) setConcentration(id uuid.UUID, spell *string) (*Event, error) {
-	t, err := c.reload(target{characterID: &id})
-	if err != nil {
-		return nil, err
-	}
-	cur := t.state.ConcentratingOn
-	if (cur == nil && spell == nil) || (cur != nil && spell != nil && *cur == *spell) {
-		return nil, nil
-	}
-	after := t.state
-	after.ConcentratingOn = spell
-	after.ConcentrationSaveDC = nil // a new concentration: the old one's save is moot
-	ev, err := c.save(t, after)
-	return &ev, err
 }

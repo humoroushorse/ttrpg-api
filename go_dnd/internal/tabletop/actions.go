@@ -126,6 +126,8 @@ type ActionEntry struct {
 	// an attack's numbers, a feature's first sentence; where a feature comes from
 	Detail string `json:"detail,omitempty"`
 	Source string `json:"source,omitempty"`
+	// the sheet attack's key
+	Attack string `json:"attack,omitempty"`
 	// a standard action's rules text (HTML), from the glossary; 2024 only
 	RulesHTML string `json:"rules_html,omitempty"`
 	// its limited uses' key; an item's inventory row and tags
@@ -173,7 +175,7 @@ type characterActions struct {
 }
 
 // actionKey names a list's entry for its star and last use.
-var actionKey = regexp.MustCompile(`^((spell|item):[0-9a-f-]{36}|(action|bonus_action):[a-z_]{1,40}|(attack|feature|feat):[a-z0-9-]{1,80})$`)
+var actionKey = regexp.MustCompile(`^((spell|item):[0-9a-f-]{36}|(action|bonus_action):[a-z_]{1,40}|attack:(item:[0-9a-f-]{36}|unarmed)|(feature|feat):[a-z0-9-]{1,80})$`)
 
 // ReadVttCharacterActions is GET /vtt/campaigns/{entity_id}/characters/{character_id}/actions: what a character
 // can do, for the DMs and whoever may edit it.
@@ -364,7 +366,7 @@ func (h *TableRoutes) SetVttActionFavorite(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if !actionKey.MatchString(key) {
-		writeError(w, r, httpx.Unprocessable("action_key: spell:<id>, action:<code> or bonus_action:<code>"))
+		writeError(w, r, httpx.Unprocessable("action_key: spell:<id>, item:<id>, action:<code>, bonus_action:<code>, attack:item:<id>, attack:unarmed, feature:<slug> or feat:<slug>"))
 		return
 	}
 	err = h.write(ctx, id, access.ViewTable, func(q *db.Queries, who access.Campaign, _ db.LockTableStateRow, userID uuid.UUID) ([]Event, error) {

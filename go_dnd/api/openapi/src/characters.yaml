@@ -659,6 +659,27 @@ paths:
           $ref: '#/components/responses/Error'
         '422':
           $ref: '#/components/responses/Error'
+  /api/v1/campaigns/{entity_id}/gives:
+    parameters:
+    - *id001
+    get:
+      tags:
+      - Campaigns
+      operationId: listCampaignGives
+      summary: What the characters the caller may name as an effect's source give others (Bardic Inspiration)
+      description: A DM's every character in the campaign, a player's own. An effect.add with one's feature and
+        character_id as its source_character_id gives its bearer the die.
+      responses:
+        '200':
+          description: Each character's gives, at its current level
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignGiveList'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
   /api/v1/campaigns/{entity_id}/rules/preview:
     parameters:
     - *id001
@@ -1806,6 +1827,27 @@ components:
             type: array
             items:
               $ref: '#/components/schemas/CampaignCharacter'
+    CampaignGiveList:
+      type: object
+      required: [gives]
+      properties:
+        gives:
+          type: array
+          items:
+            type: object
+            required: [character_id, feature, name, die]
+            properties:
+              character_id:
+                type: string
+                format: uuid
+              feature:
+                type: string
+                description: class:bard:bardic-inspiration
+              name:
+                type: string
+              die:
+                type: string
+                description: 1d8
     SheetOperation:
       type: object
       description: 'One change, as its route takes it: `body` is that route''s request body. choice.add,
@@ -2201,6 +2243,10 @@ components:
           items:
             type: object
             properties:
+              key:
+                type: string
+                description: What rolls name it by, whatever its name says now; item:<character_item id> for a
+                  weapon, unarmed for the unarmed strike.
               name:
                 type: string
               kind:
@@ -2233,6 +2279,12 @@ components:
               note:
                 type: string
                 description: What the variant means for the turn ("True Strike is your action, one attack, not Extra Attack").
+              variant_spells:
+                type: array
+                description: The ids of the spells variant names; an attack card's damage is rolled with them.
+                items:
+                  type: string
+                  format: uuid
               damage_roll:
                 type: object
                 additionalProperties: true

@@ -76,6 +76,7 @@
     ],
     "items": [
       {
+        "id": "f0000000-0000-4000-8000-000000000000",
         "name": "Chain Mail",
         "category": "armor",
         "subcategory": "Heavy Armor",
@@ -99,6 +100,7 @@
         ]
       },
       {
+        "id": "f0000001-0000-4000-8000-000000000000",
         "name": "Shield",
         "category": "armor",
         "subcategory": "Shield",
@@ -114,6 +116,7 @@
         ]
       },
       {
+        "id": "f0000002-0000-4000-8000-000000000000",
         "name": "Leather Armor",
         "category": "armor",
         "subcategory": "Light Armor",

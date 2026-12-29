@@ -20,10 +20,10 @@ RETURNING spell_id, class_id, qualifier, created_at, created_by
 `
 
 type AddLinkParams struct {
-	SpellID   uuid.UUID  `json:"spell_id"`
-	ClassID   uuid.UUID  `json:"class_id"`
-	Qualifier *string    `json:"qualifier"`
-	UserID    *uuid.UUID `json:"user_id"`
+	SpellID   uuid.UUID `json:"spell_id"`
+	ClassID   uuid.UUID `json:"class_id"`
+	Qualifier *string   `json:"qualifier"`
+	UserID    uuid.UUID `json:"user_id"`
 }
 
 type AddLinkRow struct {
@@ -31,7 +31,7 @@ type AddLinkRow struct {
 	ClassID   uuid.UUID          `json:"class_id"`
 	Qualifier *string            `json:"qualifier"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	CreatedBy *uuid.UUID         `json:"created_by"`
+	CreatedBy uuid.UUID          `json:"created_by"`
 }
 
 // No row when the link already exists (GetLink returns it unchanged).
@@ -105,7 +105,7 @@ type GetLinkRow struct {
 	ClassID   uuid.UUID          `json:"class_id"`
 	Qualifier *string            `json:"qualifier"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	CreatedBy *uuid.UUID         `json:"created_by"`
+	CreatedBy uuid.UUID          `json:"created_by"`
 }
 
 func (q *Queries) GetLink(ctx context.Context, arg GetLinkParams) (GetLinkRow, error) {
@@ -163,7 +163,7 @@ type ListClassSpellsRow struct {
 	ClassID   uuid.UUID          `json:"class_id"`
 	Qualifier *string            `json:"qualifier"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	CreatedBy *uuid.UUID         `json:"created_by"`
+	CreatedBy uuid.UUID          `json:"created_by"`
 }
 
 // A class's links to live spells, by spell name then newest edition.

@@ -91,7 +91,7 @@ func (h *CampaignRoutes) UpdateCampaignMember(w http.ResponseWriter, r *http.Req
 		if err != nil {
 			return nil, err
 		}
-		return events, q.SetMemberRole(r.Context(), db.SetMemberRoleParams{CampaignID: id, UserID: memberID, Role: body.Role, By: &userID})
+		return events, q.SetMemberRole(r.Context(), db.SetMemberRoleParams{CampaignID: id, UserID: memberID, Role: body.Role, By: userID})
 	})
 }
 
@@ -129,7 +129,7 @@ func (h *CampaignRoutes) RemoveCampaignMember(w http.ResponseWriter, r *http.Req
 			return nil, err
 		}
 		for _, characterID := range left {
-			if err := q.LogCampaignLeave(ctx, db.LogCampaignLeaveParams{CharacterID: characterID, By: &userID, CampaignID: id}); err != nil {
+			if err := q.LogCampaignLeave(ctx, db.LogCampaignLeaveParams{CharacterID: characterID, By: userID, CampaignID: id}); err != nil {
 				return nil, err
 			}
 		}

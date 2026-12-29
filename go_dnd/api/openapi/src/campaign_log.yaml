@@ -145,8 +145,9 @@ paths:
         The server builds the roll from the sheet and what's on the character, each term labelled with where it came
         from: an attack (its to-hit), its damage, a save, an ability check, a skill check, initiative. The entry is a
         rolls entry with payload source sheet, kind, sheet (what it came from), and for an attack damage (what its
-        card's Roll damage rolls). With parent_entry_id (an attack roll's entry), its damage: that attack's, its dice
-        doubled after a natural 20, once; the attack's entry gets damage_entry_id. In a campaign it goes to the
+        card's Roll damage rolls: the attack's key and name, and variants, the Always on spells that changed it). With
+        parent_entry_id (an attack roll's entry), its damage: that attack's, with those spells whatever is Always on
+        now, its dice doubled after a natural 20, once (422 when the weapon isn't equipped now); the attack's entry gets damage_entry_id. In a campaign it goes to the
         campaign's log, for the character's owner or the campaign's DMs (character_id defaults to this character; a
         DM may name another of the campaign's), ten messages and rolls per 10 seconds; the table sends roll.sheet
         instead, so the roll belongs to the fight. Initiative: when a fight running in its campaign has this
@@ -346,7 +347,7 @@ components:
           description: >-
             Whose sheet. Required unless parent_entry_id says (the attack's character); POST /characters/{id}/rolls
             defaults it to that character.
-        attack: {type: string, description: "attack, damage: the attack's name as the sheet lists it (Longsword, Unarmed Strike)."}
+        attack: {type: string, description: "attack, damage: the attack's key on the sheet (item:<character_item id>, unarmed)."}
         ability: {type: string, enum: [str, dex, con, int, wis, cha], description: "save, check."}
         skill: {type: string, description: "skill: the skill's code (stealth, sleight_of_hand)."}
         grip: {type: string, enum: [one_handed, two_handed], description: "damage: a versatile weapon's two-handed die; one_handed by default."}

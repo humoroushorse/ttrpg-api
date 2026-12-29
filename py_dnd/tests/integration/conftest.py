@@ -23,6 +23,7 @@ from py_dnd.core.config import get_settings  # noqa: E402
 from py_dnd.features.auth.schemas import AuthUserToken  # noqa: E402
 from py_dnd.features.auth.service import get_auth  # noqa: E402
 from py_dnd.features.user.service import get_current_user_id  # noqa: E402
+from py_dnd.shared.models import SYSTEM_USER_ID  # noqa: E402
 
 if get_settings().POSTGRES_MASTER_URI != TEST_URI or get_settings().POSTGRES_REPLICA_URI != TEST_URI:
     pytest.exit(
@@ -41,7 +42,7 @@ def client() -> Iterator[TestClient]:
     """The app, signed in. One for the whole session: its lifespan closes the database engines when it ends."""
     run_sql("TRUNCATE dnd.source CASCADE")
     app.dependency_overrides[get_auth] = lambda: TEST_USER
-    app.dependency_overrides[get_current_user_id] = lambda: None
+    app.dependency_overrides[get_current_user_id] = lambda: SYSTEM_USER_ID
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()

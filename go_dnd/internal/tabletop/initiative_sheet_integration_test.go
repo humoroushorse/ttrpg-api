@@ -28,21 +28,21 @@ func TestSheetInitiative(t *testing.T) {
 		sql  string
 		args []any
 	}{
-		{`INSERT INTO dnd."user" (id, keycloak_id, username) VALUES ($1, gen_random_uuid(), 'dm')`, []any{userID}},
-		{`INSERT INTO dnd."character" (id, owner_id, name) VALUES ($1, $2, 'Quick')`, []any{characterID, userID}},
-		{`INSERT INTO dnd.campaign (id, owner_id, name) VALUES ($1, $2, 'Fight')`, []any{campaignID, userID}},
-		{`INSERT INTO dnd.campaign_character (campaign_id, character_id) VALUES ($1, $2)`, []any{campaignID, characterID}},
-		{`INSERT INTO dnd_vtt.scene (id, campaign_id, name, width_cells, height_cells, cell_px)
-			VALUES ($1, $2, 'Hall', 10, 10, 50)`, []any{sceneID, campaignID}},
-		{`INSERT INTO dnd_vtt.scene_token (id, campaign_id, scene_id, kind, character_id, x, y)
-			VALUES ($1, $2, $3, 'character', $4, 1, 1)`, []any{tokenID, campaignID, sceneID, characterID}},
-		{`INSERT INTO dnd_vtt.scene_token (id, campaign_id, scene_id, kind, name, x, y)
-			VALUES ($1, $2, $3, 'marker', 'Goblin', 2, 2)`, []any{markerID, campaignID, sceneID}},
-		{`INSERT INTO dnd_vtt.encounter (id, campaign_id, scene_id) VALUES ($1, $2, $3)`,
+		{`INSERT INTO dnd."user" (id, keycloak_id, username, created_by, updated_by) VALUES ($1, gen_random_uuid(), 'dm', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001')`, []any{userID}},
+		{`INSERT INTO dnd."character" (id, owner_id, name, created_by, updated_by) VALUES ($1, $2, 'Quick', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001')`, []any{characterID, userID}},
+		{`INSERT INTO dnd.campaign (id, owner_id, name, created_by, updated_by) VALUES ($1, $2, 'Fight', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001')`, []any{campaignID, userID}},
+		{`INSERT INTO dnd.campaign_character (campaign_id, character_id, created_by, updated_by) VALUES ($1, $2, '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001')`, []any{campaignID, characterID}},
+		{`INSERT INTO dnd_vtt.scene (id, campaign_id, name, width_cells, height_cells, cell_px, created_by, updated_by)
+			VALUES ($1, $2, 'Hall', 10, 10, 50, '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001')`, []any{sceneID, campaignID}},
+		{`INSERT INTO dnd_vtt.scene_token (id, campaign_id, scene_id, kind, character_id, x, y, created_by, updated_by)
+			VALUES ($1, $2, $3, 'character', $4, 1, 1, '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001')`, []any{tokenID, campaignID, sceneID, characterID}},
+		{`INSERT INTO dnd_vtt.scene_token (id, campaign_id, scene_id, kind, name, x, y, created_by, updated_by)
+			VALUES ($1, $2, $3, 'marker', 'Goblin', 2, 2, '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001')`, []any{markerID, campaignID, sceneID}},
+		{`INSERT INTO dnd_vtt.encounter (id, campaign_id, scene_id, created_by, updated_by) VALUES ($1, $2, $3, '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001')`,
 			[]any{encounterID, campaignID, sceneID}},
-		{`INSERT INTO dnd_vtt.combatant (id, encounter_id, token_id, initiative, roll, sort) VALUES ($1, $2, $3, 12, 12, 0)`,
+		{`INSERT INTO dnd_vtt.combatant (id, encounter_id, token_id, initiative, roll, sort, created_by, updated_by) VALUES ($1, $2, $3, 12, 12, 0, '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001')`,
 			[]any{markerCombatantID, encounterID, markerID}},
-		{`INSERT INTO dnd_vtt.combatant (id, encounter_id, token_id, sort) VALUES ($1, $2, $3, 1)`,
+		{`INSERT INTO dnd_vtt.combatant (id, encounter_id, token_id, sort, created_by, updated_by) VALUES ($1, $2, $3, 1, '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001')`,
 			[]any{combatantID, encounterID, tokenID}},
 	} {
 		if _, err := pool.Exec(ctx, statement.sql, statement.args...); err != nil {
@@ -117,18 +117,18 @@ func TestSheetInitiativeEntered(t *testing.T) {
 		sql  string
 		args []any
 	}{
-		{`INSERT INTO dnd."user" (id, keycloak_id, username) VALUES ($1, gen_random_uuid(), 'dm')`, []any{userID}},
-		{`INSERT INTO dnd."character" (id, owner_id, name) VALUES ($1, $2, 'Steady')`, []any{characterID, userID}},
-		{`INSERT INTO dnd.campaign (id, owner_id, name, settings) VALUES ($1, $2, 'Table', '{"play": {"dice": "players"}}')`,
+		{`INSERT INTO dnd."user" (id, keycloak_id, username, created_by, updated_by) VALUES ($1, gen_random_uuid(), 'dm', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001')`, []any{userID}},
+		{`INSERT INTO dnd."character" (id, owner_id, name, created_by, updated_by) VALUES ($1, $2, 'Steady', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001')`, []any{characterID, userID}},
+		{`INSERT INTO dnd.campaign (id, owner_id, name, settings, created_by, updated_by) VALUES ($1, $2, 'Table', '{"play": {"dice": "players"}}', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001')`,
 			[]any{campaignID, userID}},
-		{`INSERT INTO dnd.campaign_character (campaign_id, character_id) VALUES ($1, $2)`, []any{campaignID, characterID}},
-		{`INSERT INTO dnd_vtt.scene (id, campaign_id, name, width_cells, height_cells, cell_px)
-			VALUES ($1, $2, 'Hall', 10, 10, 50)`, []any{sceneID, campaignID}},
-		{`INSERT INTO dnd_vtt.scene_token (id, campaign_id, scene_id, kind, character_id, x, y)
-			VALUES ($1, $2, $3, 'character', $4, 1, 1)`, []any{tokenID, campaignID, sceneID, characterID}},
-		{`INSERT INTO dnd_vtt.encounter (id, campaign_id, scene_id) VALUES ($1, $2, $3)`,
+		{`INSERT INTO dnd.campaign_character (campaign_id, character_id, created_by, updated_by) VALUES ($1, $2, '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001')`, []any{campaignID, characterID}},
+		{`INSERT INTO dnd_vtt.scene (id, campaign_id, name, width_cells, height_cells, cell_px, created_by, updated_by)
+			VALUES ($1, $2, 'Hall', 10, 10, 50, '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001')`, []any{sceneID, campaignID}},
+		{`INSERT INTO dnd_vtt.scene_token (id, campaign_id, scene_id, kind, character_id, x, y, created_by, updated_by)
+			VALUES ($1, $2, $3, 'character', $4, 1, 1, '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001')`, []any{tokenID, campaignID, sceneID, characterID}},
+		{`INSERT INTO dnd_vtt.encounter (id, campaign_id, scene_id, created_by, updated_by) VALUES ($1, $2, $3, '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001')`,
 			[]any{encounterID, campaignID, sceneID}},
-		{`INSERT INTO dnd_vtt.combatant (id, encounter_id, token_id, sort) VALUES ($1, $2, $3, 0)`,
+		{`INSERT INTO dnd_vtt.combatant (id, encounter_id, token_id, sort, created_by, updated_by) VALUES ($1, $2, $3, 0, '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001')`,
 			[]any{combatantID, encounterID, tokenID}},
 	} {
 		if _, err := pool.Exec(ctx, statement.sql, statement.args...); err != nil {

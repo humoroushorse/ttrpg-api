@@ -64,8 +64,8 @@ func toCampaign(row db.DndCampaign, role access.Role) Campaign {
 	return Campaign{
 		ID: row.ID, OwnerID: row.OwnerID, Name: row.Name, Description: row.Description,
 		Rules: stored, Settings: withAccess(row.Settings), Role: string(role),
-		CreatedAt: httpx.Timestamp(row.CreatedAt.Time), CreatedBy: row.CreatedBy,
-		UpdatedAt: httpx.Timestamp(row.UpdatedAt.Time), UpdatedBy: row.UpdatedBy,
+		CreatedAt: httpx.Timestamp(row.CreatedAt.Time), CreatedBy: &row.CreatedBy,
+		UpdatedAt: httpx.Timestamp(row.UpdatedAt.Time), UpdatedBy: &row.UpdatedBy,
 	}
 }
 
@@ -386,7 +386,7 @@ func (h *CampaignRoutes) create(ctx context.Context, r *http.Request) (db.DndCam
 	if err != nil {
 		return db.DndCampaign{}, err
 	}
-	if err := q.AddMember(ctx, db.AddMemberParams{CampaignID: row.ID, UserID: userID, Role: string(access.DM), By: &userID}); err != nil {
+	if err := q.AddMember(ctx, db.AddMemberParams{CampaignID: row.ID, UserID: userID, Role: string(access.DM), By: userID}); err != nil {
 		return db.DndCampaign{}, err
 	}
 	return row, tx.Commit(ctx)
@@ -457,7 +457,7 @@ func (h *CampaignRoutes) write(ctx context.Context, r *http.Request, id uuid.UUI
 		return db.DndCampaign{}, "", nil, err
 	}
 	stored, _ := json.Marshal(ruleSet)
-	row, err := q.UpdateCampaign(ctx, db.UpdateCampaignParams{ID: id, UserID: &userID, Name: name, Description: description,
+	row, err := q.UpdateCampaign(ctx, db.UpdateCampaignParams{ID: id, UserID: userID, Name: name, Description: description,
 		Rules: stored, Settings: settings})
 	if err != nil {
 		return db.DndCampaign{}, "", nil, err

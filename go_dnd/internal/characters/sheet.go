@@ -202,7 +202,7 @@ func LoadSnapshot(ctx context.Context, q *db.Queries, id uuid.UUID) (sheet.Snaps
 		return sheet.Snapshot{}, err
 	}
 	for _, it := range items {
-		si := sheet.Item{Equipped: it.Equipped, Attuned: it.Attuned, RequiresAttunement: it.RequiresAttunement}
+		si := sheet.Item{ID: it.ID, Equipped: it.Equipped, Attuned: it.Attuned, RequiresAttunement: it.RequiresAttunement}
 		switch {
 		case it.CustomName != nil:
 			si.Name = *it.CustomName

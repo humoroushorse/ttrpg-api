@@ -102,7 +102,7 @@ func (h *CharacterRoutes) PutCharacterLevel(w http.ResponseWriter, r *http.Reque
 			return change{}, httpx.Unprocessable("hp_value must be at least 1")
 		}
 		saved, err := q.UpsertLevel(ctx, db.UpsertLevelParams{CharacterID: id, Level: int32(level), ClassID: classID,
-			HpMethod: method, HpValue: value, UserID: &userID})
+			HpMethod: method, HpValue: value, UserID: userID})
 		if err != nil {
 			return change{}, err
 		}

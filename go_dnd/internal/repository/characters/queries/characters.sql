@@ -405,7 +405,7 @@ SELECT COALESCE(min(level_gained), 3)::int FROM dnd.subclass
 WHERE parent_class_slug = @class_slug AND dnd_version_year = @year::int AND deleted_at IS NULL;
 
 -- name: ItemsForSheet :many
-SELECT ci.equipped, ci.attuned, ci.level_received, ci.custom_name, it.name AS item_name, it.category, it.subcategory,
+SELECT ci.id, ci.equipped, ci.attuned, ci.level_received, ci.custom_name, it.name AS item_name, it.category, it.subcategory,
        COALESCE(it.requires_attunement, false)::bool AS requires_attunement, it.effects, it.properties
 FROM dnd.character_item ci LEFT JOIN dnd.item it ON it.id = ci.item_id
 WHERE ci.character_id = @character_id
@@ -651,6 +651,12 @@ FROM dnd.character_always_on a
 JOIN dnd.spell s ON s.id = a.spell_id AND s.deleted_at IS NULL
 WHERE a.character_id = @character_id
 ORDER BY s.name, a.spell_id;
+-- name: VariantSpells :many
+-- The spells that changed an attack's to-hit (True Strike), for its damage: whether or not they're Always on now.
+SELECT s.id AS spell_id, s.slug, s.name, s.effects
+FROM dnd.spell s
+WHERE s.id = ANY(@ids::uuid[]) AND s.deleted_at IS NULL
+ORDER BY s.name, s.id;
 
 -- name: AddAlwaysOn :execrows
 INSERT INTO dnd.character_always_on (character_id, spell_id, created_by, updated_by)

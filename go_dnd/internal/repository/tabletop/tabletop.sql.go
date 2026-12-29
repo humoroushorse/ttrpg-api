@@ -104,6 +104,17 @@ func (q *Queries) ActiveSpellAreas(ctx context.Context, arg ActiveSpellAreasPara
 	return items, nil
 }
 
+const activeSpellExists = `-- name: ActiveSpellExists :one
+SELECT EXISTS (SELECT 1 FROM dnd.active_spell WHERE id = $1::uuid)
+`
+
+func (q *Queries) ActiveSpellExists(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, activeSpellExists, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const activeSpells = `-- name: ActiveSpells :many
 SELECT id, campaign_id, character_id, spell_id, spell_name, level, slot, concentration, placement, duration, cast_scene_id, cast_round, cast_combatant_id, rounds_left, created_at, created_by, updated_at, updated_by, deadline FROM dnd_vtt.active_spell_view
 WHERE campaign_id = $1::uuid
@@ -840,21 +851,27 @@ func (q *Queries) CampaignSeqs(ctx context.Context, ids []uuid.UUID) ([]Campaign
 }
 
 const catalogSpellForCast = `-- name: CatalogSpellForCast :one
-SELECT name, level, duration_kind FROM dnd.spell WHERE id = $1::uuid AND deleted_at IS NULL
+SELECT name, level, duration_kind, is_concentration FROM dnd.spell WHERE id = $1::uuid AND deleted_at IS NULL
 `
 
 type CatalogSpellForCastRow struct {
-	Name         string  `json:"name"`
-	Level        int32   `json:"level"`
-	DurationKind *string `json:"duration_kind"`
+	Name            string  `json:"name"`
+	Level           int32   `json:"level"`
+	DurationKind    *string `json:"duration_kind"`
+	IsConcentration bool    `json:"is_concentration"`
 }
 
 // Active spells (internal/tabletop/active_spells.go): a character's casts still going, and the areas each put down.
-// A live catalog spell's name, level and duration, for a cast.
+// A live catalog spell's name, level, duration and whether it needs concentration, for a cast.
 func (q *Queries) CatalogSpellForCast(ctx context.Context, id uuid.UUID) (CatalogSpellForCastRow, error) {
 	row := q.db.QueryRow(ctx, catalogSpellForCast, id)
 	var i CatalogSpellForCastRow
-	err := row.Scan(&i.Name, &i.Level, &i.DurationKind)
+	err := row.Scan(
+		&i.Name,
+		&i.Level,
+		&i.DurationKind,
+		&i.IsConcentration,
+	)
 	return i, err
 }
 
@@ -923,7 +940,7 @@ type CharacterConcentrationSpellsParams struct {
 	CharacterID uuid.UUID `json:"character_id"`
 }
 
-// A caster's active spells held up by its concentration.
+// A caster's active spells held up by its concentration: one (uq_dnd_active_spell_concentration).
 func (q *Queries) CharacterConcentrationSpells(ctx context.Context, arg CharacterConcentrationSpellsParams) ([]DndVttActiveSpellView, error) {
 	rows, err := q.db.Query(ctx, characterConcentrationSpells, arg.CampaignID, arg.CharacterID)
 	if err != nil {
@@ -1006,10 +1023,12 @@ func (q *Queries) CharacterPlayersOn(ctx context.Context, arg CharacterPlayersOn
 }
 
 const characterState = `-- name: CharacterState :one
-SELECT hp_current, hp_max, hp_temp, armor_class, effects, exhaustion, death_successes, death_failures, stable,
-       concentrating_on, concentration_save_dc, slots_used, pact_slots_used, uses_used
-FROM dnd.character_state
-WHERE character_id = $1::uuid
+SELECT cs.hp_current, cs.hp_max, cs.hp_temp, cs.armor_class, cs.effects, cs.exhaustion, cs.death_successes,
+       cs.death_failures, cs.stable, ca.spell_name AS concentrating_on, cs.concentration_save_dc, cs.slots_used,
+       cs.pact_slots_used, cs.uses_used
+FROM dnd.character_state cs
+LEFT JOIN dnd.active_spell ca ON ca.character_id = cs.character_id AND ca.concentration
+WHERE cs.character_id = $1::uuid
 `
 
 type CharacterStateRow struct {
@@ -1029,7 +1048,8 @@ type CharacterStateRow struct {
 	UsesUsed            []byte  `json:"uses_used"`
 }
 
-// A character's play state, in a campaign or not. No row: never changed (full hit points, no effects).
+// A character's play state, in a campaign or not. No row: never changed (full hit points, no effects). What it
+// concentrates on is its concentration's active spell.
 func (q *Queries) CharacterState(ctx context.Context, characterID uuid.UUID) (CharacterStateRow, error) {
 	row := q.db.QueryRow(ctx, characterState, characterID)
 	var i CharacterStateRow
@@ -1324,13 +1344,14 @@ SELECT t.id, t.campaign_id, t.scene_id, t.kind, t.character_id, t.controller_cha
        t.armor_class AS token_armor_class, t.effects AS token_effects,
        c.name AS character_name, COALESCE(c.details ->> 'portrait', '')::varchar AS character_portrait,
        cs.hp_current, cs.hp_max, cs.hp_temp, cs.armor_class, cs.effects, cs.exhaustion, cs.death_successes,
-       cs.death_failures, cs.stable, cs.concentrating_on, cs.concentration_save_dc, cs.slots_used, cs.pact_slots_used,
+       cs.death_failures, cs.stable, ca.spell_name AS concentrating_on, cs.concentration_save_dc, cs.slots_used, cs.pact_slots_used,
        cs.uses_used,
        dnd_vtt.character_players_at(t.campaign_id, COALESCE(t.character_id, t.controller_character_id))::uuid[] AS players_at
 FROM dnd_vtt.combatant cb
 JOIN dnd_vtt.scene_token t ON t.id = cb.token_id
 LEFT JOIN dnd."character" c ON c.id = t.character_id
 LEFT JOIN dnd.character_state cs ON cs.character_id = t.character_id
+LEFT JOIN dnd.active_spell ca ON ca.character_id = t.character_id AND ca.concentration
 WHERE cb.encounter_id = $1::uuid AND t.scene_id <> $2::uuid
   AND (t.character_id IS NULL OR c.deleted_at IS NULL)
 ORDER BY t.created_at, t.id
@@ -1361,9 +1382,9 @@ type CombatantTokensElsewhereRow struct {
 	MonsterID             *uuid.UUID         `json:"monster_id"`
 	SeenBy                string             `json:"seen_by"`
 	CreatedAt             pgtype.Timestamptz `json:"created_at"`
-	CreatedBy             *uuid.UUID         `json:"created_by"`
+	CreatedBy             uuid.UUID          `json:"created_by"`
 	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy             *uuid.UUID         `json:"updated_by"`
+	UpdatedBy             uuid.UUID          `json:"updated_by"`
 	TokenHpCurrent        *int32             `json:"token_hp_current"`
 	TokenHpMax            *int32             `json:"token_hp_max"`
 	TokenHpTemp           int32              `json:"token_hp_temp"`
@@ -1479,9 +1500,9 @@ type CombatantsRow struct {
 	ReactionUsed    bool               `json:"reaction_used"`
 	HiddenSnapshot  []byte             `json:"hidden_snapshot"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	CreatedBy       *uuid.UUID         `json:"created_by"`
+	CreatedBy       uuid.UUID          `json:"created_by"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy       *uuid.UUID         `json:"updated_by"`
+	UpdatedBy       uuid.UUID          `json:"updated_by"`
 	MovedAway       bool               `json:"moved_away"`
 	ActionUsed      bool               `json:"action_used"`
 	BonusActionUsed bool               `json:"bonus_action_used"`
@@ -2133,7 +2154,7 @@ type EventsAfterRow struct {
 	Audience  string             `json:"audience"`
 	Payload   []byte             `json:"payload"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	CreatedBy *uuid.UUID         `json:"created_by"`
+	CreatedBy uuid.UUID          `json:"created_by"`
 }
 
 // Replay, oldest first. The stream filters each event by audience and scene for its viewer.
@@ -3110,6 +3131,25 @@ func (q *Queries) RemoveSoloActiveSpells(ctx context.Context, arg RemoveSoloActi
 	return err
 }
 
+const removeStrayConcentration = `-- name: RemoveStrayConcentration :exec
+DELETE FROM dnd.active_spell s
+WHERE s.character_id = $1::uuid AND s.concentration
+  AND NOT EXISTS (SELECT 1 FROM dnd_vtt.active_spell_table t
+                  WHERE t.active_spell_id = s.id AND t.campaign_id = $2::uuid)
+`
+
+type RemoveStrayConcentrationParams struct {
+	CharacterID uuid.UUID `json:"character_id"`
+	CampaignID  uuid.UUID `json:"campaign_id"`
+}
+
+// A caster's concentration the campaign's table doesn't see (cast with no campaign, or with no part on the table):
+// it goes before the caster concentrates here.
+func (q *Queries) RemoveStrayConcentration(ctx context.Context, arg RemoveStrayConcentrationParams) error {
+	_, err := q.db.Exec(ctx, removeStrayConcentration, arg.CharacterID, arg.CampaignID)
+	return err
+}
+
 const removeToken = `-- name: RemoveToken :exec
 DELETE FROM dnd_vtt.scene_token WHERE id = $1::uuid AND campaign_id = $2::uuid
 `
@@ -3121,6 +3161,64 @@ type RemoveTokenParams struct {
 
 func (q *Queries) RemoveToken(ctx context.Context, arg RemoveTokenParams) error {
 	_, err := q.db.Exec(ctx, removeToken, arg.ID, arg.CampaignID)
+	return err
+}
+
+const restoreActiveSpell = `-- name: RestoreActiveSpell :exec
+WITH spell AS (
+    INSERT INTO dnd.active_spell (id, campaign_id, character_id, spell_id, spell_name, level, slot, concentration,
+                                  duration, rounds_left, created_by, updated_by)
+    VALUES ($7::uuid, $8::uuid, $9::uuid, $10::uuid, $11::varchar,
+            $12::smallint, $13::varchar, $14::bool, $15::jsonb,
+            $16::int, $6::uuid, $6::uuid)
+    RETURNING id, campaign_id
+)
+INSERT INTO dnd_vtt.active_spell_table (active_spell_id, campaign_id, placement, cast_scene_id, cast_round,
+                                        cast_combatant_id, deadline, created_by, updated_by)
+SELECT id, campaign_id, $1::varchar, $2::uuid, $3::int,
+       $4::uuid, $5::jsonb, $6::uuid, $6::uuid
+FROM spell
+`
+
+type RestoreActiveSpellParams struct {
+	Placement       string     `json:"placement"`
+	CastSceneID     *uuid.UUID `json:"cast_scene_id"`
+	CastRound       *int32     `json:"cast_round"`
+	CastCombatantID *uuid.UUID `json:"cast_combatant_id"`
+	Deadline        []byte     `json:"deadline"`
+	By              uuid.UUID  `json:"by"`
+	ID              uuid.UUID  `json:"id"`
+	CampaignID      uuid.UUID  `json:"campaign_id"`
+	CharacterID     uuid.UUID  `json:"character_id"`
+	SpellID         *uuid.UUID `json:"spell_id"`
+	SpellName       string     `json:"spell_name"`
+	Level           int16      `json:"level"`
+	Slot            string     `json:"slot"`
+	Concentration   bool       `json:"concentration"`
+	Duration        []byte     `json:"duration"`
+	RoundsLeft      *int32     `json:"rounds_left"`
+}
+
+// An active spell a turn ended, back with its id as turn.previous puts it (its areas don't come back).
+func (q *Queries) RestoreActiveSpell(ctx context.Context, arg RestoreActiveSpellParams) error {
+	_, err := q.db.Exec(ctx, restoreActiveSpell,
+		arg.Placement,
+		arg.CastSceneID,
+		arg.CastRound,
+		arg.CastCombatantID,
+		arg.Deadline,
+		arg.By,
+		arg.ID,
+		arg.CampaignID,
+		arg.CharacterID,
+		arg.SpellID,
+		arg.SpellName,
+		arg.Level,
+		arg.Slot,
+		arg.Concentration,
+		arg.Duration,
+		arg.RoundsLeft,
+	)
 	return err
 }
 
@@ -3175,18 +3273,18 @@ func (q *Queries) RestoreScenes(ctx context.Context, arg RestoreScenesParams) er
 
 const saveCharacterState = `-- name: SaveCharacterState :exec
 INSERT INTO dnd.character_state (character_id, hp_current, hp_max, hp_temp, armor_class, effects, exhaustion,
-                                 death_successes, death_failures, stable, concentrating_on, concentration_save_dc,
+                                 death_successes, death_failures, stable, concentration_save_dc,
                                  slots_used, pact_slots_used, uses_used, created_by, updated_by)
 VALUES ($1::uuid, $2::int, $3::int,
         $4::int, $5::int, $6::jsonb, $7::smallint,
-        $8::smallint, $9::smallint, $10::boolean, $11::varchar,
-        $12::smallint, $13::smallint[], $14::smallint,
-        $15::jsonb, $16::uuid, $16::uuid)
+        $8::smallint, $9::smallint, $10::boolean,
+        $11::smallint, $12::smallint[], $13::smallint,
+        $14::jsonb, $15::uuid, $15::uuid)
 ON CONFLICT (character_id) DO UPDATE
 SET hp_current = EXCLUDED.hp_current, hp_max = EXCLUDED.hp_max, hp_temp = EXCLUDED.hp_temp,
     armor_class = EXCLUDED.armor_class, effects = EXCLUDED.effects, exhaustion = EXCLUDED.exhaustion,
     death_successes = EXCLUDED.death_successes, death_failures = EXCLUDED.death_failures, stable = EXCLUDED.stable,
-    concentrating_on = EXCLUDED.concentrating_on, concentration_save_dc = EXCLUDED.concentration_save_dc,
+    concentration_save_dc = EXCLUDED.concentration_save_dc,
     slots_used = EXCLUDED.slots_used,
     pact_slots_used = EXCLUDED.pact_slots_used, uses_used = EXCLUDED.uses_used, updated_at = now(),
     updated_by = EXCLUDED.updated_by
@@ -3203,7 +3301,6 @@ type SaveCharacterStateParams struct {
 	DeathSuccesses      int16     `json:"death_successes"`
 	DeathFailures       int16     `json:"death_failures"`
 	Stable              bool      `json:"stable"`
-	ConcentratingOn     *string   `json:"concentrating_on"`
 	ConcentrationSaveDc *int16    `json:"concentration_save_dc"`
 	SlotsUsed           []int16   `json:"slots_used"`
 	PactSlotsUsed       int16     `json:"pact_slots_used"`
@@ -3223,7 +3320,6 @@ func (q *Queries) SaveCharacterState(ctx context.Context, arg SaveCharacterState
 		arg.DeathSuccesses,
 		arg.DeathFailures,
 		arg.Stable,
-		arg.ConcentratingOn,
 		arg.ConcentrationSaveDc,
 		arg.SlotsUsed,
 		arg.PactSlotsUsed,
@@ -3736,12 +3832,13 @@ SELECT t.id, t.campaign_id, t.scene_id, t.kind, t.character_id, t.controller_cha
        t.armor_class AS token_armor_class, t.effects AS token_effects,
        c.name AS character_name, COALESCE(c.details ->> 'portrait', '')::varchar AS character_portrait,
        cs.hp_current, cs.hp_max, cs.hp_temp, cs.armor_class, cs.effects, cs.exhaustion, cs.death_successes,
-       cs.death_failures, cs.stable, cs.concentrating_on, cs.concentration_save_dc, cs.slots_used, cs.pact_slots_used,
+       cs.death_failures, cs.stable, ca.spell_name AS concentrating_on, cs.concentration_save_dc, cs.slots_used, cs.pact_slots_used,
        cs.uses_used,
        dnd_vtt.character_players_at(t.campaign_id, COALESCE(t.character_id, t.controller_character_id))::uuid[] AS players_at
 FROM dnd_vtt.scene_token t
 LEFT JOIN dnd."character" c ON c.id = t.character_id
 LEFT JOIN dnd.character_state cs ON cs.character_id = t.character_id
+LEFT JOIN dnd.active_spell ca ON ca.character_id = t.character_id AND ca.concentration
 WHERE t.id = $1::uuid AND t.campaign_id = $2::uuid
 `
 
@@ -3770,9 +3867,9 @@ type SceneTokenRow struct {
 	MonsterID             *uuid.UUID         `json:"monster_id"`
 	SeenBy                string             `json:"seen_by"`
 	CreatedAt             pgtype.Timestamptz `json:"created_at"`
-	CreatedBy             *uuid.UUID         `json:"created_by"`
+	CreatedBy             uuid.UUID          `json:"created_by"`
 	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy             *uuid.UUID         `json:"updated_by"`
+	UpdatedBy             uuid.UUID          `json:"updated_by"`
 	TokenHpCurrent        *int32             `json:"token_hp_current"`
 	TokenHpMax            *int32             `json:"token_hp_max"`
 	TokenHpTemp           int32              `json:"token_hp_temp"`
@@ -3858,12 +3955,13 @@ SELECT t.id, t.campaign_id, t.scene_id, t.kind, t.character_id, t.controller_cha
        t.armor_class AS token_armor_class, t.effects AS token_effects,
        c.name AS character_name, COALESCE(c.details ->> 'portrait', '')::varchar AS character_portrait,
        cs.hp_current, cs.hp_max, cs.hp_temp, cs.armor_class, cs.effects, cs.exhaustion, cs.death_successes,
-       cs.death_failures, cs.stable, cs.concentrating_on, cs.concentration_save_dc, cs.slots_used, cs.pact_slots_used,
+       cs.death_failures, cs.stable, ca.spell_name AS concentrating_on, cs.concentration_save_dc, cs.slots_used, cs.pact_slots_used,
        cs.uses_used,
        dnd_vtt.character_players_at(t.campaign_id, COALESCE(t.character_id, t.controller_character_id))::uuid[] AS players_at
 FROM dnd_vtt.scene_token t
 LEFT JOIN dnd."character" c ON c.id = t.character_id
 LEFT JOIN dnd.character_state cs ON cs.character_id = t.character_id
+LEFT JOIN dnd.active_spell ca ON ca.character_id = t.character_id AND ca.concentration
 WHERE t.scene_id = $1::uuid AND (t.character_id IS NULL OR c.deleted_at IS NULL)
 ORDER BY t.created_at, t.id
 `
@@ -3888,9 +3986,9 @@ type SceneTokensRow struct {
 	MonsterID             *uuid.UUID         `json:"monster_id"`
 	SeenBy                string             `json:"seen_by"`
 	CreatedAt             pgtype.Timestamptz `json:"created_at"`
-	CreatedBy             *uuid.UUID         `json:"created_by"`
+	CreatedBy             uuid.UUID          `json:"created_by"`
 	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy             *uuid.UUID         `json:"updated_by"`
+	UpdatedBy             uuid.UUID          `json:"updated_by"`
 	TokenHpCurrent        *int32             `json:"token_hp_current"`
 	TokenHpMax            *int32             `json:"token_hp_max"`
 	TokenHpTemp           int32              `json:"token_hp_temp"`
@@ -4348,6 +4446,46 @@ SELECT id, campaign_id, character_id, spell_id, spell_name, level, slot, concent
 // A character's spells going with no campaign, oldest first.
 func (q *Queries) SoloActiveSpells(ctx context.Context, characterID uuid.UUID) ([]DndActiveSpell, error) {
 	rows, err := q.db.Query(ctx, soloActiveSpells, characterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DndActiveSpell{}
+	for rows.Next() {
+		var i DndActiveSpell
+		if err := rows.Scan(
+			&i.ID,
+			&i.CampaignID,
+			&i.CharacterID,
+			&i.SpellID,
+			&i.SpellName,
+			&i.Level,
+			&i.Slot,
+			&i.Concentration,
+			&i.Duration,
+			&i.RoundsLeft,
+			&i.CreatedAt,
+			&i.CreatedBy,
+			&i.UpdatedAt,
+			&i.UpdatedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const soloConcentrationSpell = `-- name: SoloConcentrationSpell :many
+SELECT id, campaign_id, character_id, spell_id, spell_name, level, slot, concentration, duration, rounds_left, created_at, created_by, updated_at, updated_by FROM dnd.active_spell WHERE character_id = $1::uuid AND campaign_id IS NULL AND concentration
+`
+
+// A character's concentration with no campaign: one at most.
+func (q *Queries) SoloConcentrationSpell(ctx context.Context, characterID uuid.UUID) ([]DndActiveSpell, error) {
+	rows, err := q.db.Query(ctx, soloConcentrationSpell, characterID)
 	if err != nil {
 		return nil, err
 	}
