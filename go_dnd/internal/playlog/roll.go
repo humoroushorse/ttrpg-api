@@ -147,8 +147,8 @@ func RollFromSheet(ctx context.Context, tx db.DBTX, build BuildFunc, die func(in
 		if err != nil {
 			return RollResult{}, err
 		}
-		characterID, request.Attack = &payload.Sheet.CharacterID, payload.Damage.Attack
-		request.Critical = payload.natural20()
+		characterID = &payload.Sheet.CharacterID
+		payload.damageOf(&request)
 		if encounterID == nil {
 			encounterID = attack.EncounterID
 		}
@@ -311,6 +311,15 @@ func (p RollPayload) Body() string {
 		return EnteredBody(p.Purpose, p)
 	}
 	return RollBody(p.Purpose, p.Terms, p.Total)
+}
+
+// damageOf makes request the card's damage. A card from before keys has no key or variants: it goes by name, with
+// what's Always on now.
+func (p RollPayload) damageOf(request *sheetroll.Request) {
+	request.Attack, request.AttackName, request.Critical = p.Damage.Attack, p.Damage.Attack, p.natural20()
+	if p.Damage.Key != "" {
+		request.Attack, request.Variants = p.Damage.Key, append([]uuid.UUID{}, p.Damage.Variants...)
+	}
 }
 
 // natural20: the attack's d20 that counted came up 20, rolled or as entered.

@@ -99,7 +99,7 @@ class CampaignInvite(MixinBookeeping, DndSchemaBase):
     uses: Mapped[int] = mapped_column(server_default="0", nullable=False)
     # revoked by a DM, or declined by the invited user
     revoked_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    revoked_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey(USER_ID_FK, ondelete="SET NULL"), nullable=True)
+    revoked_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey(USER_ID_FK, ondelete="RESTRICT"), nullable=True)
 
 
 class CampaignCharacter(MixinBookeeping, DndSchemaBase):
@@ -167,7 +167,7 @@ class CampaignChange(DndSchemaBase):
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
-    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey(USER_ID_FK, ondelete="SET NULL"), nullable=True)
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey(USER_ID_FK, ondelete="RESTRICT"), nullable=False)
     # stash.add, stash.update, stash.remove, item.move, coins.move, coins.split, ...
     action: Mapped[str] = mapped_column(nullable=False)
     # the changed row: campaign_item + its id, ...
@@ -220,8 +220,6 @@ class CharacterState(MixinBookeeping, DndSchemaBase):
     death_failures: Mapped[int] = mapped_column(SmallInteger, server_default="0", nullable=False)
     # three death save successes: it stays at 0 hit points but rolls no more (the counts are back to 0)
     stable: Mapped[bool] = mapped_column(server_default=text("false"), nullable=False)
-    # the spell it concentrates on
-    concentrating_on: Mapped[str | None] = mapped_column(nullable=True)
     # damage while concentrating: the Constitution save waiting to be rolled (the higher of two); null for none
     concentration_save_dc: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     # used per spell level, 1 to 9 (index 1 is level 1); empty: none used. A long rest empties it
@@ -248,6 +246,10 @@ class ActiveSpell(MixinBookeeping, DndSchemaBase):
         CheckConstraint("char_length(spell_name) BETWEEN 1 AND 200", name="spell_name"),
         Index("ix_dnd_active_spell_campaign_id_character_id", "campaign_id", "character_id"),
         Index("ix_dnd_active_spell_character_id", "character_id"),
+        # a caster concentrates on one spell at a time: this row is its concentration
+        Index(
+            "uq_dnd_active_spell_concentration", "character_id", unique=True, postgresql_where=text("concentration")
+        ),
         {"schema": "dnd"},
     )
 

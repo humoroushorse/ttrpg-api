@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -45,8 +46,8 @@ func soloCharacter(t *testing.T, pool *pgxpool.Pool) (characterID, userID, bless
 		sql  string
 		args []any
 	}{
-		{`INSERT INTO dnd."user" (id, keycloak_id, username) VALUES ($1, gen_random_uuid(), 'solo')`, []any{userID}},
-		{`INSERT INTO dnd."character" (id, owner_id, name) VALUES ($1, $2, 'Solo')`, []any{characterID, userID}},
+		{`INSERT INTO dnd."user" (id, keycloak_id, username, created_by, updated_by) VALUES ($1, gen_random_uuid(), 'solo', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001')`, []any{userID}},
+		{`INSERT INTO dnd."character" (id, owner_id, name, created_by, updated_by) VALUES ($1, $2, 'Solo', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001')`, []any{characterID, userID}},
 	} {
 		if _, err := pool.Exec(ctx, statement.sql, statement.args...); err != nil {
 			t.Fatal(err)
@@ -54,8 +55,8 @@ func soloCharacter(t *testing.T, pool *pgxpool.Pool) (characterID, userID, bless
 	}
 	sourceID := uuid.New()
 	// names of its own, so each test that calls this gets its own source
-	if _, err := pool.Exec(ctx, `INSERT INTO dnd.source (id, slug, name, name_short, dnd_version, dnd_version_year)
-		VALUES ($1, $2, $3, $4, '5.5e', 2024)`, sourceID, "source:"+sourceID.String(),
+	if _, err := pool.Exec(ctx, `INSERT INTO dnd.source (id, slug, name, name_short, dnd_version, dnd_version_year, created_by, updated_by)
+		VALUES ($1, $2, $3, $4, '5.5e', 2024, '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001')`, sourceID, "source:"+sourceID.String(),
 		"Test "+sourceID.String()[:8], "T"+sourceID.String()[:6]); err != nil {
 		t.Fatal(err)
 	}
@@ -67,9 +68,9 @@ func soloCharacter(t *testing.T, pool *pgxpool.Pool) (characterID, userID, bless
 		if _, err := pool.Exec(ctx, `INSERT INTO dnd.spell (id, source_id, slug, name, dnd_version, dnd_version_year,
 			level, school, is_ritual, casting_time, range, has_verbal_component, has_somatic_component,
 			has_material_component, has_spell_cost, are_materials_consumed, duration, is_concentration,
-			description, has_saving_throw, vtt, version_key)
+			description, has_saving_throw, vtt, version_key, created_by, updated_by)
 			VALUES ($1, $2, $3, $4, '5.5e', 2024, $5, 'Enchantment', false, 'Action', '30 feet', true, true, false,
-			        false, false, 'Concentration, up to 1 minute', true, '', false, '{}', $3)`,
+			        false, false, 'Concentration, up to 1 minute', true, '', false, '{}', $3, '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001')`,
 			spell.id, sourceID, "spell:"+spell.id.String(), spell.name, spell.level); err != nil {
 			t.Fatal(err)
 		}
@@ -238,6 +239,32 @@ func TestSoloCommands(t *testing.T) {
 	}
 	if spells, _ := db.New(pool).SoloActiveSpells(context.Background(), character); len(spells) != 0 {
 		t.Errorf("a one-minute spell outlasted a long rest: %+v", spells)
+	}
+
+	// concentration started by an effect has its active spell, and the effect points at it; a cast ends both
+	state = run(map[string]any{"type": EffectAdd, "character_id": character, "effect_kind": EffectCustom,
+		"name": "Hold Person", "concentration": true, "source_character_id": character})
+	spells, err = db.New(pool).SoloActiveSpells(context.Background(), character)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := slices.IndexFunc(state.Effects, func(e Effect) bool { return e.Name == "Hold Person" })
+	if len(spells) != 1 || !spells[0].Concentration || spells[0].SpellName != "Hold Person" || held < 0 ||
+		state.Effects[held].ActiveSpellID == nil || *state.Effects[held].ActiveSpellID != spells[0].ID ||
+		state.ConcentratingOn == nil || *state.ConcentratingOn != "Hold Person" {
+		t.Errorf("Hold Person from an effect: spells %+v, effects %+v", spells, state.Effects)
+	}
+	state = run(map[string]any{"type": SpellCast, "character_id": character, "spell_id": bless, "level": 1,
+		"duration_amount": 1, "duration_unit": "minutes"})
+	spells, _ = db.New(pool).SoloActiveSpells(context.Background(), character)
+	if len(spells) != 1 || spells[0].SpellID == nil || *spells[0].SpellID != bless || !spells[0].Concentration ||
+		slices.ContainsFunc(state.Effects, func(e Effect) bool { return e.Name == "Hold Person" }) {
+		t.Errorf("casting Bless (concentration from the catalog) ends Hold Person: spells %+v, effects %+v", spells,
+			state.Effects)
+	}
+	reloaded, err := loadPlayState(context.Background(), db.New(pool), character)
+	if err != nil || reloaded.ConcentratingOn == nil || !strings.HasPrefix(*reloaded.ConcentratingOn, "Bless") {
+		t.Errorf("concentrating on, read from its active spell: %v (%v)", reloaded.ConcentratingOn, err)
 	}
 
 	// free dice: into its own log, @DEX from its sheet, nothing on it changed; its command_id again is the same roll

@@ -23,6 +23,7 @@ from py_dnd.features.auth.schemas import AuthUserToken
 from py_dnd.features.auth.service import get_auth
 from py_dnd.features.user.service import get_current_user_id
 from py_dnd.main import app
+from py_dnd.shared.models import SYSTEM_USER_ID
 
 DATA_DIR = pathlib.Path(
     os.environ.get(
@@ -62,7 +63,7 @@ def main() -> int:
     app.dependency_overrides[get_auth] = lambda: AuthUserToken.model_construct(
         sub="load-seeds", preferred_username="load-seeds"
     )
-    app.dependency_overrides[get_current_user_id] = lambda: None
+    app.dependency_overrides[get_current_user_id] = lambda: SYSTEM_USER_ID
     # the app's startup only runs once per process
     with TestClient(app) as client:
         return 0 if load(client) else 1

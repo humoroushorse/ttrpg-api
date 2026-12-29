@@ -129,7 +129,7 @@ func (h *CharacterRoutes) CreateCharacterItem(w http.ResponseWriter, r *http.Req
 		}
 		saved, err := q.InsertItem(ctx, db.InsertItemParams{ID: clientID, CharacterID: id, ItemID: itemID, CustomName: v.customName,
 			CustomDescription: v.customDescription, Quantity: v.quantity, Equipped: v.equipped, Attuned: v.attuned,
-			LevelReceived: v.levelReceived, Note: v.note, GrantedByID: grantedBy, UserID: &userID})
+			LevelReceived: v.levelReceived, Note: v.note, GrantedByID: grantedBy, UserID: userID})
 		if err != nil {
 			return change{}, err
 		}
@@ -169,7 +169,7 @@ func (h *CharacterRoutes) UpdateCharacterItem(w http.ResponseWriter, r *http.Req
 		}
 		saved, err := q.UpdateItem(ctx, db.UpdateItemParams{ID: itemID, CharacterID: id, CustomName: v.customName,
 			CustomDescription: v.customDescription, Quantity: v.quantity, Equipped: v.equipped, Attuned: v.attuned,
-			LevelReceived: v.levelReceived, Note: v.note, UserID: &userID})
+			LevelReceived: v.levelReceived, Note: v.note, UserID: userID})
 		if err != nil {
 			return change{}, err
 		}
@@ -214,7 +214,7 @@ func setFlags(ctx context.Context, q *db.Queries, characterID uuid.UUID, item db
 		return nil, nil
 	}
 	saved, err := q.SetItemFlags(ctx, db.SetItemFlagsParams{ID: item.ID, CharacterID: characterID, Pinned: item.Pinned,
-		Quest: item.Quest, HolderHidden: item.HolderHidden, UserID: &userID})
+		Quest: item.Quest, HolderHidden: item.HolderHidden, UserID: userID})
 	return &saved, err
 }
 
@@ -308,7 +308,7 @@ func (h *CharacterRoutes) PrepareCharacterSpell(w http.ResponseWriter, r *http.R
 		if !onList {
 			return change{}, httpx.Unprocessable("spell_id: that spell isn't on the %s spell list", class.Name)
 		}
-		if _, err := q.AddPreparedSpell(ctx, db.AddPreparedSpellParams{CharacterID: id, SpellID: spellID, ClassID: class.ID, UserID: &userID}); err != nil {
+		if _, err := q.AddPreparedSpell(ctx, db.AddPreparedSpellParams{CharacterID: id, SpellID: spellID, ClassID: class.ID, UserID: userID}); err != nil {
 			return change{}, err
 		}
 		sid := uuid.UUID(spellID)

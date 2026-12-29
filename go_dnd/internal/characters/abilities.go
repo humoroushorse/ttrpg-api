@@ -234,7 +234,7 @@ func (h *CharacterRoutes) RollCharacterLevelHP(w http.ResponseWriter, r *http.Re
 		rolls = append(rolls, roll)
 		stored, _ := json.Marshal(rolls)
 		value := int32(roll.Value)
-		levelID, err := q.SetLevelHPRoll(ctx, db.SetLevelHPRollParams{CharacterID: id, Level: int32(level), HpValue: &value, HpRolls: stored, UserID: &userID})
+		levelID, err := q.SetLevelHPRoll(ctx, db.SetLevelHPRollParams{CharacterID: id, Level: int32(level), HpValue: &value, HpRolls: stored, UserID: userID})
 		if err != nil {
 			return change{}, err
 		}

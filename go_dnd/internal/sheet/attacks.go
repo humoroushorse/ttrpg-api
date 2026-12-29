@@ -7,10 +7,17 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/google/uuid"
 )
+
+// UnarmedKey is the unarmed strike's attack key.
+const UnarmedKey = "unarmed"
 
 // Attack is a weapon attack (or the unarmed strike) with its bonus and damage.
 type Attack struct {
+	// item:<character_item id> or unarmed; a variant renames the attack, not this
+	Key        string   `json:"key"`
 	Name       string   `json:"name"`
 	Kind       string   `json:"kind"` // melee | ranged
 	Ability    string   `json:"ability"`
@@ -25,6 +32,8 @@ type Attack struct {
 	// an Always on spell changing it: "True Strike"; Note says what that means for the turn
 	Variant string `json:"variant,omitempty"`
 	Note    string `json:"note,omitempty"`
+	// an attack card's damage is rolled with these, whatever is Always on by then
+	VariantSpells []uuid.UUID `json:"variant_spells,omitempty"`
 	// the damage as dice, for rolling it (Damage is the same, as text)
 	DamageRoll DamageRoll `json:"damage_roll"`
 }
@@ -131,7 +140,7 @@ func (c *computer) attacks() {
 		maDie, maSource, maWeapons = c.tableText(e.Table), e.src.label, e.WeaponKinds
 	}
 	out := []Attack{}
-	unarmed := Attack{Name: "Unarmed Strike", Kind: "melee", Ability: "str", Proficient: true, Properties: []string{}}
+	unarmed := Attack{Key: UnarmedKey, Name: "Unarmed Strike", Kind: "melee", Ability: "str", Proficient: true, Properties: []string{}}
 	if maDie != "" && dex > str {
 		unarmed.Ability = "dex"
 	}
@@ -151,7 +160,7 @@ func (c *computer) attacks() {
 			continue
 		}
 		props := splitProperties(it.Properties["Properties"])
-		a := Attack{Name: it.Name, Kind: "melee", Ability: "str", Properties: props, Mastery: it.Properties["Mastery"]}
+		a := Attack{Key: "item:" + it.ID.String(), Name: it.Name, Kind: "melee", Ability: "str", Properties: props, Mastery: it.Properties["Mastery"]}
 		if strings.Contains(strings.ToLower(it.Subcategory), "ranged") {
 			a.Kind, a.Ability = "ranged", "dex"
 		}
@@ -256,10 +265,36 @@ func (c *computer) withVariant(a Attack, always AlwaysOnSpell, e Effect) Attack 
 	} else {
 		a.Name, a.Variant = strings.TrimSuffix(a.Name, ")")+", "+spell+")", a.Variant+", "+spell
 	}
+	if !slices.Contains(a.VariantSpells, always.SpellID) {
+		a.VariantSpells = append(a.VariantSpells, always.SpellID)
+	}
 	if e.Action == "action" {
 		a.Note = spell + " is your action: one attack, not Extra Attack"
 	}
 	return a
+}
+
+// WithVariants swaps the snapshot's attack_variant atoms for spells' (an attack card's damage keeps its to-hit's
+// variants); the other Always on atoms (Guidance) stay.
+func (s Snapshot) WithVariants(spells []AlwaysOnSpell) Snapshot {
+	isVariant := func(e Effect) bool { return e.Type == "attack_variant" }
+	out := s
+	out.AlwaysOn = make([]AlwaysOnSpell, 0, len(s.AlwaysOn)+len(spells))
+	for _, spell := range s.AlwaysOn {
+		spell.Effects = slices.DeleteFunc(slices.Clone(spell.Effects), isVariant)
+		out.AlwaysOn = append(out.AlwaysOn, spell)
+	}
+	for _, spell := range spells {
+		variants := slices.DeleteFunc(slices.Clone(spell.Effects), func(e Effect) bool { return !isVariant(e) })
+		i := slices.IndexFunc(out.AlwaysOn, func(on AlwaysOnSpell) bool { return on.SpellID == spell.SpellID })
+		if i < 0 {
+			spell.Effects = variants
+			out.AlwaysOn = append(out.AlwaysOn, spell)
+			continue
+		}
+		out.AlwaysOn[i].Effects = append(out.AlwaysOn[i].Effects, variants...)
+	}
+	return out
 }
 
 // castingAbility is the ability the character casts the spell with: a feat's or trait's grant of it (Magic

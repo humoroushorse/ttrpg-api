@@ -370,6 +370,7 @@
     ],
     "items": [
       {
+        "id": "e0000000-0000-4000-8000-000000000000",
         "name": "Quarterstaff",
         "category": "weapon",
         "subcategory": "Simple Melee Weapons",
@@ -385,6 +386,7 @@
         "effects": []
       },
       {
+        "id": "e0000001-0000-4000-8000-000000000000",
         "name": "Shield",
         "category": "armor",
         "subcategory": "Shield",

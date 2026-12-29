@@ -308,8 +308,9 @@ type command struct {
 	placed []TokenView
 	// TABLE_ALLOW_NON_SRD
 	allowNonSRD bool
-	// set while a turn ends a concentration, so turn.previous can put back what it took
-	ended *[]endedEffect
+	// set while a turn ends effects and spells, so turn.previous can put back what it took
+	ended       *[]endedEffect
+	endedSpells *[]endedSpell
 	// published after the commit, never saved
 	live []Event
 	// what the command did that the rules warn about (an action used twice, a move past its speed), for the answer

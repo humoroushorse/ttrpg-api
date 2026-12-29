@@ -30,13 +30,18 @@ func NewResolver(master *pgxpool.Pool) *Resolver {
 	return &Resolver{master: master}
 }
 
-// The live row, or a new one; ON CONFLICT covers a concurrent first write.
+// SystemUserID is the user seed loads and jobs write as: created_by and updated_by always name someone.
+var SystemUserID = uuid.MustParse("00000000-0000-0000-0000-000000000001")
+
+// The live row, or a new one, its own creator; ON CONFLICT covers a concurrent first write.
 const findOrCreate = `
 WITH found AS (
     SELECT id FROM dnd."user" WHERE keycloak_id = $1 AND deleted_at IS NULL
+), fresh AS (
+    SELECT uuidv7() AS id
 ), created AS (
-    INSERT INTO dnd."user" (keycloak_id, username)
-    SELECT $1, $2 WHERE NOT EXISTS (SELECT 1 FROM found)
+    INSERT INTO dnd."user" (id, keycloak_id, username, created_by, updated_by)
+    SELECT fresh.id, $1, $2, fresh.id, fresh.id FROM fresh WHERE NOT EXISTS (SELECT 1 FROM found)
     ON CONFLICT (keycloak_id) DO NOTHING
     RETURNING id
 )

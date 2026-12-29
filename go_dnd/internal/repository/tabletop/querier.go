@@ -15,6 +15,7 @@ type Querier interface {
 	ActiveSpell(ctx context.Context, arg ActiveSpellParams) (DndVttActiveSpellView, error)
 	// The areas a cast put on the map, on whatever scene, for ending them with it.
 	ActiveSpellAreas(ctx context.Context, arg ActiveSpellAreasParams) ([]DndVttSceneArea, error)
+	ActiveSpellExists(ctx context.Context, id uuid.UUID) (bool, error)
 	// The campaign's active spells, oldest first: every character's, or (character_ids) only those.
 	ActiveSpells(ctx context.Context, arg ActiveSpellsParams) ([]DndVttActiveSpellView, error)
 	// An active spell is the game's (dnd.active_spell) and the table's part of it (dnd_vtt.active_spell_table: where
@@ -53,7 +54,7 @@ type Querier interface {
 	// An item a character carries, with its text, for using it at the table.
 	CarriedItem(ctx context.Context, arg CarriedItemParams) (CarriedItemRow, error)
 	// Active spells (internal/tabletop/active_spells.go): a character's casts still going, and the areas each put down.
-	// A live catalog spell's name, level and duration, for a cast.
+	// A live catalog spell's name, level, duration and whether it needs concentration, for a cast.
 	CatalogSpellForCast(ctx context.Context, id uuid.UUID) (CatalogSpellForCastRow, error)
 	// A live catalog spell's name, for a cast area naming only the spell.
 	CatalogSpellName(ctx context.Context, id uuid.UUID) (string, error)
@@ -62,12 +63,13 @@ type Querier interface {
 	CharacterAccess(ctx context.Context, arg CharacterAccessParams) (CharacterAccessRow, error)
 	// A character's starred and recently used actions and spells.
 	CharacterActions(ctx context.Context, arg CharacterActionsParams) ([]DndVttCharacterAction, error)
-	// A caster's active spells held up by its concentration.
+	// A caster's active spells held up by its concentration: one (uq_dnd_active_spell_concentration).
 	CharacterConcentrationSpells(ctx context.Context, arg CharacterConcentrationSpellsParams) ([]DndVttActiveSpellView, error)
 	// The players of a character (its owner, its editors) who are on this scene: the active one, or where a DM moved
 	// them. They follow it through a link.
 	CharacterPlayersOn(ctx context.Context, arg CharacterPlayersOnParams) ([]uuid.UUID, error)
-	// A character's play state, in a campaign or not. No row: never changed (full hit points, no effects).
+	// A character's play state, in a campaign or not. No row: never changed (full hit points, no effects). What it
+	// concentrates on is its concentration's active spell.
 	CharacterState(ctx context.Context, characterID uuid.UUID) (CharacterStateRow, error)
 	// Through the GIN index: what a caster's concentration holds up
 	// ([{"source_character_id": ..., "concentration": true}]), or what a turn ends
@@ -224,7 +226,12 @@ type Querier interface {
 	RemoveSavedMarker(ctx context.Context, arg RemoveSavedMarkerParams) error
 	RemoveSceneLink(ctx context.Context, arg RemoveSceneLinkParams) error
 	RemoveSoloActiveSpells(ctx context.Context, arg RemoveSoloActiveSpellsParams) error
+	// A caster's concentration the campaign's table doesn't see (cast with no campaign, or with no part on the table):
+	// it goes before the caster concentrates here.
+	RemoveStrayConcentration(ctx context.Context, arg RemoveStrayConcentrationParams) error
 	RemoveToken(ctx context.Context, arg RemoveTokenParams) error
+	// An active spell a turn ended, back with its id as turn.previous puts it (its areas don't come back).
+	RestoreActiveSpell(ctx context.Context, arg RestoreActiveSpellParams) error
 	// The item's quantity, charges and recharge as they were, unless it changed since (changed_at).
 	RestoreItemUse(ctx context.Context, arg RestoreItemUseParams) (int64, error)
 	// A reset's second half: the start layout's tokens, under their own ids, moved onto the scene if it
@@ -294,6 +301,8 @@ type Querier interface {
 	ShowMeasure(ctx context.Context, arg ShowMeasureParams) error
 	// A character's spells going with no campaign, oldest first.
 	SoloActiveSpells(ctx context.Context, characterID uuid.UUID) ([]DndActiveSpell, error)
+	// A character's concentration with no campaign: one at most.
+	SoloConcentrationSpell(ctx context.Context, characterID uuid.UUID) ([]DndActiveSpell, error)
 	// Summons from spells (internal/tabletop/summons.go).
 	// A live catalog spell with its VTT block, for what it summons.
 	SpellToSummon(ctx context.Context, id uuid.UUID) (SpellToSummonRow, error)

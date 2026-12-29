@@ -43,14 +43,14 @@ func NewRoutes(master, replica *pgxpool.Pool, users *identity.Resolver) *SpellLi
 
 // Link is a spell on a class's list, as the API returns it.
 type Link struct {
-	SpellID   uuid.UUID  `json:"spell_id"`
-	ClassID   uuid.UUID  `json:"class_id"`
-	Qualifier *string    `json:"qualifier"`
-	CreatedAt string     `json:"created_at"`
-	CreatedBy *uuid.UUID `json:"created_by"`
+	SpellID   uuid.UUID `json:"spell_id"`
+	ClassID   uuid.UUID `json:"class_id"`
+	Qualifier *string   `json:"qualifier"`
+	CreatedAt string    `json:"created_at"`
+	CreatedBy uuid.UUID `json:"created_by"`
 }
 
-func newLink(spellID, classID uuid.UUID, qualifier *string, createdAt pgtype.Timestamptz, createdBy *uuid.UUID) Link {
+func newLink(spellID, classID uuid.UUID, qualifier *string, createdAt pgtype.Timestamptz, createdBy uuid.UUID) Link {
 	return Link{SpellID: spellID, ClassID: classID, Qualifier: qualifier, CreatedBy: createdBy,
 		CreatedAt: httpx.Timestamp(createdAt.Time)}
 }
@@ -119,7 +119,7 @@ func (h *SpellListRoutes) add(ctx context.Context, classID, spellID uuid.UUID, q
 	if qualifier != nil && strings.TrimSpace(*qualifier) == "" {
 		qualifier = nil
 	}
-	added, err := q.AddLink(ctx, db.AddLinkParams{SpellID: spellID, ClassID: classID, Qualifier: qualifier, UserID: &userID})
+	added, err := q.AddLink(ctx, db.AddLinkParams{SpellID: spellID, ClassID: classID, Qualifier: qualifier, UserID: userID})
 	if err == nil {
 		return newLink(added.SpellID, added.ClassID, added.Qualifier, added.CreatedAt, added.CreatedBy), nil
 	}

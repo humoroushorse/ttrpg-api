@@ -1,7 +1,10 @@
 package sheetroll
 
 import (
+	"strings"
 	"testing"
+
+	"github.com/google/uuid"
 
 	"github.com/humoroushorse/go_dnd/internal/dice"
 	"github.com/humoroushorse/go_dnd/internal/sheet"
@@ -11,12 +14,15 @@ func stat(value int, contributions ...sheet.Contribution) sheet.Stat {
 	return sheet.Stat{Value: value, Contributions: contributions}
 }
 
+// the longsword's attack key, as the sheet gives it (item:<character_item id>)
+const swordKey = "item:6f1d2c3b-4a5e-4f60-8172-93a4b5c6d7e8"
+
 func testSheet() sheet.Sheet {
-	longsword := sheet.Attack{Name: "Longsword", Kind: "melee", Ability: "str",
+	longsword := sheet.Attack{Key: swordKey, Name: "Longsword", Kind: "melee", Ability: "str",
 		Bonus:      stat(5, sheet.Contribution{Source: "Str modifier", Op: "base", Value: 3}, sheet.Contribution{Source: "Proficiency bonus", Op: "add", Value: 2}),
 		Damage:     "1d8+3 Slashing",
 		DamageRoll: sheet.DamageRoll{Dice: "1d8", Bonus: 3, Ability: "str", Type: "slashing", Versatile: "1d10"}}
-	unarmed := sheet.Attack{Name: "Unarmed Strike", Ability: "str", Bonus: stat(5),
+	unarmed := sheet.Attack{Key: sheet.UnarmedKey, Name: "Unarmed Strike", Ability: "str", Bonus: stat(5),
 		DamageRoll: sheet.DamageRoll{Flat: 1, Bonus: 3, Ability: "str", Type: "bludgeoning"}}
 	return sheet.Sheet{
 		Attacks: []sheet.Attack{longsword, unarmed},
@@ -40,7 +46,7 @@ func rollAll(t *testing.T, b Built) (dice.Expression, int) {
 }
 
 func TestAttackLabelsEachTermAndOffersDamage(t *testing.T) {
-	b, err := Build(testSheet(), Request{Kind: KindAttack, Attack: "Longsword"})
+	b, err := Build(testSheet(), Request{Kind: KindAttack, Attack: swordKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +56,8 @@ func TestAttackLabelsEachTermAndOffersDamage(t *testing.T) {
 	if got := b.Expression.String(); got != "1d20 + 3[Str modifier] + 2[Proficiency bonus]" {
 		t.Errorf("expression %q", got)
 	}
-	if b.Damage == nil || b.Damage.Attack != "Longsword" || !b.Damage.Versatile {
+	if b.Damage == nil || b.Damage.Key != swordKey || b.Damage.Attack != "Longsword" || !b.Damage.Versatile ||
+		b.Damage.Variants != nil {
 		t.Errorf("damage offer %+v", b.Damage)
 	}
 	if _, total := rollAll(t, b); total != 25 {
@@ -66,10 +73,10 @@ func TestDamage(t *testing.T) {
 		want    string
 		total   int
 	}{
-		{"one-handed", Request{Kind: KindDamage, Attack: "Longsword"}, "Longsword damage", "1d8[slashing] + 3[STR]", 11},
-		{"two-handed", Request{Kind: KindDamage, Attack: "Longsword", Grip: GripTwoHanded}, "Longsword damage (two-handed)", "1d10[slashing] + 3[STR]", 13},
-		{"critical doubles the dice, not the modifier", Request{Kind: KindDamage, Attack: "Longsword", Critical: true}, "Longsword damage, critical hit", "2d8[slashing] + 3[STR]", 19},
-		{"a fixed amount", Request{Kind: KindDamage, Attack: "Unarmed Strike"}, "Unarmed Strike damage", "1[bludgeoning] + 3[STR]", 4},
+		{"one-handed", Request{Kind: KindDamage, Attack: swordKey}, "Longsword damage", "1d8[slashing] + 3[STR]", 11},
+		{"two-handed", Request{Kind: KindDamage, Attack: swordKey, Grip: GripTwoHanded}, "Longsword damage (two-handed)", "1d10[slashing] + 3[STR]", 13},
+		{"critical doubles the dice, not the modifier", Request{Kind: KindDamage, Attack: swordKey, Critical: true}, "Longsword damage, critical hit", "2d8[slashing] + 3[STR]", 19},
+		{"a fixed amount", Request{Kind: KindDamage, Attack: sheet.UnarmedKey}, "Unarmed Strike damage", "1[bludgeoning] + 3[STR]", 4},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			b, err := Build(testSheet(), c.request)
@@ -110,8 +117,8 @@ func TestSavesChecksAndSkills(t *testing.T) {
 func TestRefusals(t *testing.T) {
 	for _, r := range []Request{
 		{Kind: KindAttack, Attack: "Greatsword"},
-		{Kind: KindDamage, Attack: "Unarmed Strike", Grip: GripTwoHanded},
-		{Kind: KindDamage, Attack: "Longsword", Grip: "sideways"},
+		{Kind: KindDamage, Attack: sheet.UnarmedKey, Grip: GripTwoHanded},
+		{Kind: KindDamage, Attack: swordKey, Grip: "sideways"},
 		{Kind: KindSave, Ability: "luck"},
 		{Kind: KindSkill, Skill: "cooking"},
 		{Kind: "juggling"},
@@ -125,24 +132,27 @@ func TestRefusals(t *testing.T) {
 // True Strike's row: the weapon's type or radiant, the extra radiant die doubled on a critical hit too.
 func TestVariantDamage(t *testing.T) {
 	s := testSheet()
-	s.Attacks = append(s.Attacks, sheet.Attack{Name: "Longsword (True Strike)", Ability: "wis", Bonus: stat(5),
+	trueStrike := uuid.MustParse("0a1b2c3d-4e5f-4061-8273-8495a6b7c8d9")
+	s.Attacks[0] = sheet.Attack{Key: swordKey, Name: "Longsword (True Strike)", Ability: "wis", Bonus: stat(5),
+		VariantSpells: []uuid.UUID{trueStrike},
 		DamageRoll: sheet.DamageRoll{Dice: "1d8", Bonus: 3, Ability: "wis", Type: "slashing", Types: []string{"radiant"},
-			Extra: []sheet.ExtraDamage{{Dice: "1d6", Type: "radiant", Source: "True Strike"}}}})
-	attack, err := Build(s, Request{Kind: KindAttack, Attack: "Longsword (True Strike)"})
+			Extra: []sheet.ExtraDamage{{Dice: "1d6", Type: "radiant", Source: "True Strike"}}}}
+	attack, err := Build(s, Request{Kind: KindAttack, Attack: swordKey})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d := attack.Damage; d == nil || len(d.Types) != 2 || d.Types[0] != "slashing" || d.Types[1] != "radiant" {
-		t.Errorf("damage offer %+v", attack.Damage)
+	if d := attack.Damage; d == nil || len(d.Types) != 2 || d.Types[0] != "slashing" || d.Types[1] != "radiant" ||
+		d.Key != swordKey || d.Attack != "Longsword (True Strike)" || len(d.Variants) != 1 || d.Variants[0] != trueStrike {
+		t.Errorf("damage offer: the key, the name, the types and True Strike %+v", attack.Damage)
 	}
 	for _, c := range []struct {
 		name    string
 		request Request
 		want    string
 	}{
-		{"the weapon's type", Request{Kind: KindDamage, Attack: "Longsword (True Strike)"},
+		{"the weapon's type", Request{Kind: KindDamage, Attack: swordKey},
 			"1d8[slashing] + 3[WIS] + 1d6[radiant (True Strike)]"},
-		{"radiant, critical", Request{Kind: KindDamage, Attack: "Longsword (True Strike)", DamageType: "radiant", Critical: true},
+		{"radiant, critical", Request{Kind: KindDamage, Attack: swordKey, DamageType: "radiant", Critical: true},
 			"2d8[radiant] + 3[WIS] + 2d6[radiant (True Strike)]"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -155,7 +165,22 @@ func TestVariantDamage(t *testing.T) {
 			}
 		})
 	}
-	if _, err := Build(s, Request{Kind: KindDamage, Attack: "Longsword (True Strike)", DamageType: "fire"}); err == nil {
+	if _, err := Build(s, Request{Kind: KindDamage, Attack: swordKey, DamageType: "fire"}); err == nil {
 		t.Error("fire: want a 422")
+	}
+}
+
+func TestFindAttack(t *testing.T) {
+	s := testSheet()
+	// an attack card from before keys names its attack
+	for _, ref := range []string{swordKey, "Longsword"} {
+		if a, err := findAttack(s, ref, ""); err != nil || a.Key != swordKey {
+			t.Errorf("%s: %+v %v", ref, a, err)
+		}
+	}
+	// the weapon unequipped since its to-hit: the card's name says which
+	_, err := findAttack(s, "item:00000000-0000-4000-8000-000000000000", "Dagger")
+	if err == nil || !strings.Contains(err.Error(), "Dagger isn't equipped now") {
+		t.Errorf("a weapon gone: %v", err)
 	}
 }

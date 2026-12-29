@@ -14,8 +14,8 @@ import (
 	db "github.com/humoroushorse/go_dnd/internal/repository/tabletop"
 )
 
-// cast is spell.cast with no campaign: the slot it spends (none allowed, whoever casts), its concentration, and a
-// spell that lasts kept going (no area, no fight's clock).
+// cast is spell.cast with no campaign: the slot it spends (none allowed, whoever casts), its concentration when the
+// catalog says it needs one, and a spell that lasts kept going (no area, no fight's clock).
 func (s solo) cast(before PlayState) (PlayState, error) {
 	var spellID uuid.UUID
 	if present, err := s.f.decode("spell_id", &spellID, false); err != nil || !present {
@@ -42,10 +42,8 @@ func (s solo) cast(before PlayState) (PlayState, error) {
 	if _, err := s.f.decode("slot", &slot, false); err != nil {
 		return before, err
 	}
-	var concentration bool
-	if _, err := s.f.decode("concentration", &concentration, false); err != nil {
-		return before, err
-	}
+	// the request's concentration is ignored: the catalog's says
+	concentration := spell.IsConcentration
 	duration, err := s.f.readDuration()
 	if err != nil {
 		return before, err
@@ -60,7 +58,7 @@ func (s solo) cast(before PlayState) (PlayState, error) {
 	}
 	if concentration {
 		// the concentration before goes, with what it held up
-		if after, err = s.endConcentration(after, ""); err != nil {
+		if after, err = s.endConcentration(after, nil); err != nil {
 			return before, err
 		}
 		after.ConcentratingOn = &spell.Name
@@ -104,9 +102,9 @@ func (s solo) endSpell(before PlayState, cancel bool) (PlayState, error) {
 	if cancel {
 		after = refund(after, row.Slot, int(row.Level))
 	}
-	if row.Concentration && after.ConcentratingOn != nil && *after.ConcentratingOn == row.SpellName {
+	if row.Concentration {
 		// its concentration ends with it, and that removes the spell too
-		return s.endConcentration(after, "")
+		return s.endConcentration(after, nil)
 	}
 	err = s.q.RemoveSoloActiveSpells(s.ctx, db.RemoveSoloActiveSpellsParams{Ids: []uuid.UUID{id},
 		CharacterID: s.characterID})

@@ -120,7 +120,7 @@ func (h *CharacterRoutes) CreateCharacterModifier(w http.ResponseWriter, r *http
 			return change{}, err
 		}
 		saved, err := q.InsertModifier(ctx, db.InsertModifierParams{ID: clientID, CharacterID: id, Label: v.label, Note: v.note,
-			Target: v.target, Op: v.op, Value: v.value, FromLevel: v.fromLevel, Active: v.active, AddedAs: v.addedAs, UserID: &userID})
+			Target: v.target, Op: v.op, Value: v.value, FromLevel: v.fromLevel, Active: v.active, AddedAs: v.addedAs, UserID: userID})
 		if err != nil {
 			return change{}, err
 		}
@@ -156,7 +156,7 @@ func (h *CharacterRoutes) UpdateCharacterModifier(w http.ResponseWriter, r *http
 			return change{}, err
 		}
 		saved, err := q.UpdateModifier(ctx, db.UpdateModifierParams{ID: modifierID, CharacterID: id, Label: v.label, Note: v.note,
-			Target: v.target, Op: v.op, Value: v.value, FromLevel: v.fromLevel, Active: v.active, AddedAs: v.addedAs, UserID: &userID})
+			Target: v.target, Op: v.op, Value: v.value, FromLevel: v.fromLevel, Active: v.active, AddedAs: v.addedAs, UserID: userID})
 		if err != nil {
 			return change{}, err
 		}

@@ -25,9 +25,13 @@ async def ensure_user_id(session: AsyncSession, token: AuthUserToken) -> uuid.UU
     found = await session.scalar(select(User.id).where(User.keycloak_id == keycloak_id, User.deleted_at.is_(None)))
     if found:
         return found
+    new_id = uuid.uuid7()
+    # a user row is its own creator
     created = await session.scalar(
         insert(User)
-        .values(keycloak_id=keycloak_id, username=token.preferred_username)
+        .values(
+            id=new_id, keycloak_id=keycloak_id, username=token.preferred_username, created_by=new_id, updated_by=new_id
+        )
         .on_conflict_do_nothing(index_elements=[User.keycloak_id])
         .returning(User.id)
     )

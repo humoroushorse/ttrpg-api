@@ -8,17 +8,17 @@ from pydantic import BaseModel, Field, model_validator
 
 
 class MixinBookeepingCreate:
-    """Entity Creation Bookeeping Mixin. The ids are dnd.user ids (None once that user is purged)."""
+    """Entity Creation Bookeeping Mixin. The ids are dnd.user ids (the system user's for seed loads and jobs)."""
 
     created_at: Annotated[datetime.datetime, Field()]
-    created_by: Annotated[uuid.UUID | None, Field()]
+    created_by: Annotated[uuid.UUID, Field()]
 
 
 class MixinBookeepingUpdate:
     """Entity Update Bookeeping Mixin."""
 
     updated_at: Annotated[datetime.datetime, Field()]
-    updated_by: Annotated[uuid.UUID | None, Field()]
+    updated_by: Annotated[uuid.UUID, Field()]
 
 
 class MixinImageUrl:

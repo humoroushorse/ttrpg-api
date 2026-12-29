@@ -23,12 +23,14 @@ BEGIN
                created_by, updated_at, updated_by
         FROM dnd_vtt.character_state;
     ELSE
+        -- concentrating_on left out: gone since Alembic c5e8b3a1d7f2 (mirror 000023), and a database built that
+        -- late has nothing here to copy
         EXECUTE 'INSERT INTO dnd.character_state (character_id, hp_current, hp_max, hp_temp, armor_class, effects,
-                                                 exhaustion, death_successes, death_failures, concentrating_on,
+                                                 exhaustion, death_successes, death_failures,
                                                  slots_used, pact_slots_used, uses_used, created_at, created_by,
                                                  updated_at, updated_by)
                  SELECT character_id, hp_current, hp_max, hp_temp, armor_class, effects, exhaustion, death_successes,
-                        death_failures, concentrating_on, slots_used, pact_slots_used, uses_used, created_at,
+                        death_failures, slots_used, pact_slots_used, uses_used, created_at,
                         created_by, updated_at, updated_by
                  FROM dnd_vtt.character_state';
     END IF;

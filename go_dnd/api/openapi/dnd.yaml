@@ -222,15 +222,17 @@ paths:
       description: 'The server builds the roll from the sheet and what''s on the character, each term labelled with
         where it came from: an attack (its to-hit), its damage, a save, an ability check, a skill check, initiative.
         The entry is a rolls entry with payload source sheet, kind, sheet (what it came from), and for an attack
-        damage (what its card''s Roll damage rolls). With parent_entry_id (an attack roll''s entry), its damage:
-        that attack''s, its dice doubled after a natural 20, once; the attack''s entry gets damage_entry_id. In
-        a campaign it goes to the campaign''s log, for the character''s owner or the campaign''s DMs (character_id
-        defaults to this character; a DM may name another of the campaign''s), ten messages and rolls per 10 seconds;
-        the table sends roll.sheet instead, so the roll belongs to the fight. Initiative: when a fight running in
-        its campaign has this character''s token in it and its initiative isn''t rolled yet, the roll is that combatant''s
-        initiative, as the fight''s initiative.roll (the same roll, order, encounter events and card); with no fight
-        waiting for it (or the DM''s curtain down for a player), a card like any other roll. With no campaign, its
-        owner and editors roll into its own log, the same way.'
+        damage (what its card''s Roll damage rolls: the attack''s key and name, and variants, the Always on spells
+        that changed it). With parent_entry_id (an attack roll''s entry), its damage: that attack''s, with those
+        spells whatever is Always on now, its dice doubled after a natural 20, once (422 when the weapon isn''t
+        equipped now); the attack''s entry gets damage_entry_id. In a campaign it goes to the campaign''s log, for
+        the character''s owner or the campaign''s DMs (character_id defaults to this character; a DM may name another
+        of the campaign''s), ten messages and rolls per 10 seconds; the table sends roll.sheet instead, so the roll
+        belongs to the fight. Initiative: when a fight running in its campaign has this character''s token in it
+        and its initiative isn''t rolled yet, the roll is that combatant''s initiative, as the fight''s initiative.roll
+        (the same roll, order, encounter events and card); with no fight waiting for it (or the DM''s curtain down
+        for a player), a card like any other roll. With no campaign, its owner and editors roll into its own log,
+        the same way.'
       parameters:
       - $ref: '#/components/parameters/OpId'
       requestBody:
@@ -3591,6 +3593,27 @@ paths:
           $ref: '#/components/responses/Error'
         '422':
           $ref: '#/components/responses/Error'
+  /api/v1/campaigns/{entity_id}/gives:
+    parameters:
+    - *id001
+    get:
+      tags:
+      - Campaigns
+      operationId: listCampaignGives
+      summary: What the characters the caller may name as an effect's source give others (Bardic Inspiration)
+      description: A DM's every character in the campaign, a player's own. An effect.add with one's feature and
+        character_id as its source_character_id gives its bearer the die.
+      responses:
+        '200':
+          description: Each character's gives, at its current level
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignGiveList'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
   /api/v1/campaigns/{entity_id}/rules/preview:
     parameters:
     - *id001
@@ -5615,8 +5638,8 @@ paths:
     - name: action_key
       in: path
       required: true
-      description: spell:<catalog id>, action:<code>, bonus_action:<code>, attack:<slug>, feature:<slug>, feat:<slug>
-        or item:<inventory id> (an entry's key).
+      description: spell:<catalog id>, action:<code>, bonus_action:<code>, attack:item:<inventory id>, attack:unarmed,
+        feature:<slug>, feat:<slug> or item:<inventory id> (an entry's key).
       schema:
         type: string
         maxLength: 80
@@ -6150,7 +6173,7 @@ components:
             defaults it to that character.
         attack:
           type: string
-          description: 'attack, damage: the attack''s name as the sheet lists it (Longsword, Unarmed Strike).'
+          description: 'attack, damage: the attack''s key on the sheet (item:<character_item id>, unarmed).'
         ability:
           type: string
           enum:
@@ -8539,6 +8562,32 @@ components:
             type: array
             items:
               $ref: '#/components/schemas/CampaignCharacter'
+    CampaignGiveList:
+      type: object
+      required:
+      - gives
+      properties:
+        gives:
+          type: array
+          items:
+            type: object
+            required:
+            - character_id
+            - feature
+            - name
+            - die
+            properties:
+              character_id:
+                type: string
+                format: uuid
+              feature:
+                type: string
+                description: class:bard:bardic-inspiration
+              name:
+                type: string
+              die:
+                type: string
+                description: 1d8
     SheetOperation:
       type: object
       description: 'One change, as its route takes it: `body` is that route''s request body. choice.add, choice.replace
@@ -8951,6 +9000,10 @@ components:
           items:
             type: object
             properties:
+              key:
+                type: string
+                description: What rolls name it by, whatever its name says now; item:<character_item id> for a weapon,
+                  unarmed for the unarmed strike.
               name:
                 type: string
               kind:
@@ -8985,6 +9038,12 @@ components:
                 type: string
                 description: What the variant means for the turn ("True Strike is your action, one attack, not Extra
                   Attack").
+              variant_spells:
+                type: array
+                description: The ids of the spells variant names; an attack card's damage is rolled with them.
+                items:
+                  type: string
+                  format: uuid
               damage_roll:
                 type: object
                 additionalProperties: true
@@ -9542,6 +9601,7 @@ components:
           - log.updated
           - log.removed
           - log.cleared
+          - character.changed
         campaign_id:
           type: string
           format: uuid
@@ -9557,7 +9617,8 @@ components:
           - coins.split
         character_ids:
           type: array
-          description: The characters whose inventory changed (read their sheets again).
+          description: The characters whose inventory (inventory.changed) or play (character.changed) changed (read
+            their sheets again).
           items:
             type: string
             format: uuid
@@ -9715,7 +9776,6 @@ components:
         created_by:
           type: string
           format: uuid
-          nullable: true
     SpellSchool:
       type: string
       enum:
@@ -10519,7 +10579,7 @@ components:
               type: boolean
         concentrating_on:
           type: string
-          description: The spell the character concentrates on.
+          description: 'The spell the character concentrates on: its concentration''s active spell''s name.'
         concentration_save_dc:
           type: integer
           description: 'Damage while concentrating: the Constitution save waiting to be rolled (save.roll), DC 10
@@ -10594,6 +10654,11 @@ components:
         concentration:
           type: boolean
           description: Held up by its source's concentration.
+        active_spell_id:
+          type: string
+          format: uuid
+          description: 'A concentration effect''s: the active spell it''s held up by (effect.add joins the caster''s
+            when it''s the same spell, else starts one, cast with no slot).'
         source_character_id:
           type: string
           format: uuid
@@ -10605,6 +10670,10 @@ components:
         choice:
           type: string
           description: 'What the spell''s rules had the caster pick (Guidance 2024: the skill).'
+        feature:
+          type: string
+          description: 'A custom effect''s: what its source gives (GET /campaigns/{id}/gives), whose die the bearer
+            rolls.'
         duration:
           type: object
           properties:
@@ -11402,8 +11471,8 @@ components:
       properties:
         key:
           type: string
-          description: action:<code>, bonus_action:<code>, attack:<slug>, feature:<slug>, feat:<slug> or item:<inventory
-            id>; the favorite route's action_key.
+          description: action:<code>, bonus_action:<code>, attack:<sheet attack key>, feature:<slug>, feat:<slug>
+            or item:<inventory id>; the favorite route's action_key.
         code:
           type: string
           description: 'action.take''s action: attack, dash, disengage, dodge, help, hide, ..., feature or item.'
@@ -11442,6 +11511,10 @@ components:
         limited_key:
           type: string
           description: Its entry in limited_uses, when it has limited uses.
+        attack:
+          type: string
+          description: 'An attack''s key on the sheet (item:<character_item id>, unarmed): what roll.sheet''s attack
+            sends.'
         item:
           $ref: '#/components/schemas/VttActionItem'
         favorite:
@@ -12050,49 +12123,50 @@ components:
         through any finished link, players a token they may move through a usable one). A token.move or tokens.move
         ending on the tile of a link that goes through on arrival does the same. Spells, for the DMs and whoever
         may edit the caster: spell.cast (character_id, spell_id; level, default the spell''s; slot, default slot,
-        or none for a cantrip; concentration, ending the caster''s concentration before; duration_amount and duration_unit;
-        then area, its area on this scene now, or waiting, to place later, or neither, cast without the map), spell.place
-        (active_spell_id, area: a waiting cast''s), spell.cancel (active_spell_id: a waiting cast, its slot given
-        back), spell.end (active_spell_id: its areas go, and its concentration with what that held up), slots.update
-        (character_id, slots_used and/or pact_slots_used), use.set (character_id, use_key, used: a limited use''s
-        count, 0 to its max), rest (rest: short gives back pact slots and each limited use''s short_rest_regains,
-        long every slot and use; character_ids: DMs anyone, players their own). Slot spent and none left is a 409
-        ("No 3rd-level slot left: cast it without a slot"). spell.cast''s uses (action, bonus_action, reaction)
-        marks that on the caster''s combatant. An instantaneous spell isn''t kept: its area goes when the fight''s
-        turn moves on (spell.instant). Turns: action.take (character_id or token_id, action: a standard action''s
-        code, attack, feature or item, uses: action or bonus_action; Dash adds its speed, Dodge and Disengage their
-        effects), stand.up (Prone ends, for half its speed on its turn), combatant.update''s action_used, bonus_action_used,
-        movement_used (players for what they play) and movement_extra (DMs). Moves on a token''s turn in a fight
-        count against its speed by their path (5-5-5, difficult terrain double; the straight way without one); a
-        player''s past it is a 409 with code PAST_SPEED, which move.request (token_id, x, y, path) sends to the
-        DMs, who allow it with token.move and its request_id or refuse it with move.refuse (request_id, user_id,
-        token_id). A DM''s own move past it is made, with warnings in the answer. move.undo: the caller''s last
-        move goes back with the movement it spent (this turn''s in a fight, the last 15 minutes'' outside one).
-        dice.roll (expression, mode, audience): the dice panel''s roll, outside the game''s own rolls, as a Rolls
-        entry in the campaign log (payload source dice); it needs no scene_id and works behind the curtain. roll.sheet
-        (kind, character_id, attack, ability, skill, grip, mode, parent_entry_id, entered): a roll the server builds
-        from the character''s sheet, as POST /characters/{id}/rolls does, belonging to the fight on the command''s
-        scene; it works behind the curtain too. initiative.roll''s entered (SheetRollEntered, one combatant): the
-        total rolled at the table, when the campaign''s play.dice is players; left out, the server rolls. save.roll
-        (character_id, save: death or concentration, mode, use, skip, entered; the DMs and whoever plays it): a
-        death save while dying (a d20 and what adds to every save: 10 or more a success, a natural 20 back up with
-        1 HP, a natural 1 two failures, three successes stable, three failures dead) or the concentration save waiting
-        (a Constitution save against concentration_save_dc; failed, the concentration ends as concentration.drop''s).
-        Its card is a rolls entry (kind death or concentration, outcome passed or failed, result, a concentration
-        save''s dc). health.revive (character_id): a dead character back with 1 HP, its saves cleared and its effects
-        kept; the DMs, or its players when the table''s revive is players. Dying, becoming stable and coming back
-        write a combat note to the character''s owner and the DMs. health.update: damage at 0 HP is a failure (critical:
-        two) and ends stable; damage that leaves the maximum or more after reaching 0 kills; healing the dead is
-        a 409; stable true (Stabilize) or a third success set by hand is stable; damage while concentrating sets
-        concentration_save_dc. The campaign''s clock (DMs; no scene_id): clock.set (day, minute, exact: what''s
-        left out stays), clock.next (on to the start of the next part of the day). A DM''s rest moves an exact clock
-        on 1 hour (short) or 8 (long). Passing an item''s recharge time recharges it (items.recharged), or with
-        play.dice players leaves it waiting. Items: action.take with action item uses one up (a potion, a scroll)
-        or spends item_charges (default 1); spending the last rolls a d20 (last_charge_roll: the player''s, with
-        play.dice players). spell.cast with item_id casts from it, spending item_charges instead of a slot (slot
-        none, under cast_without_slot). item.undo (undo_id: the answer''s item.undo_id, or items.recharged''s; the
-        one who did it or a DM, once, within the hour, unless the item changed since). item.recharge (character_id,
-        character_item_id, entered: its total rolled at the table): a waiting recharge rolled.'
+        or none for a cantrip; a spell the catalog says needs concentration ends the caster''s concentration before,
+        and the request''s concentration is ignored; duration_amount and duration_unit; then area, its area on this
+        scene now, or waiting, to place later, or neither, cast without the map), spell.place (active_spell_id,
+        area: a waiting cast''s), spell.cancel (active_spell_id: a waiting cast, its slot given back), spell.end
+        (active_spell_id: its areas go, and its concentration with what that held up), slots.update (character_id,
+        slots_used and/or pact_slots_used), use.set (character_id, use_key, used: a limited use''s count, 0 to its
+        max), rest (rest: short gives back pact slots and each limited use''s short_rest_regains, long every slot
+        and use; character_ids: DMs anyone, players their own). Slot spent and none left is a 409 ("No 3rd-level
+        slot left: cast it without a slot"). spell.cast''s uses (action, bonus_action, reaction) marks that on the
+        caster''s combatant. An instantaneous spell isn''t kept: its area goes when the fight''s turn moves on (spell.instant).
+        Turns: action.take (character_id or token_id, action: a standard action''s code, attack, feature or item,
+        uses: action or bonus_action; Dash adds its speed, Dodge and Disengage their effects), stand.up (Prone ends,
+        for half its speed on its turn), combatant.update''s action_used, bonus_action_used, movement_used (players
+        for what they play) and movement_extra (DMs). Moves on a token''s turn in a fight count against its speed
+        by their path (5-5-5, difficult terrain double; the straight way without one); a player''s past it is a
+        409 with code PAST_SPEED, which move.request (token_id, x, y, path) sends to the DMs, who allow it with
+        token.move and its request_id or refuse it with move.refuse (request_id, user_id, token_id). A DM''s own
+        move past it is made, with warnings in the answer. move.undo: the caller''s last move goes back with the
+        movement it spent (this turn''s in a fight, the last 15 minutes'' outside one). dice.roll (expression, mode,
+        audience): the dice panel''s roll, outside the game''s own rolls, as a Rolls entry in the campaign log (payload
+        source dice); it needs no scene_id and works behind the curtain. roll.sheet (kind, character_id, attack,
+        ability, skill, grip, mode, parent_entry_id, entered): a roll the server builds from the character''s sheet,
+        as POST /characters/{id}/rolls does, belonging to the fight on the command''s scene; it works behind the
+        curtain too. initiative.roll''s entered (SheetRollEntered, one combatant): the total rolled at the table,
+        when the campaign''s play.dice is players; left out, the server rolls. save.roll (character_id, save: death
+        or concentration, mode, use, skip, entered; the DMs and whoever plays it): a death save while dying (a d20
+        and what adds to every save: 10 or more a success, a natural 20 back up with 1 HP, a natural 1 two failures,
+        three successes stable, three failures dead) or the concentration save waiting (a Constitution save against
+        concentration_save_dc; failed, the concentration ends as concentration.drop''s). Its card is a rolls entry
+        (kind death or concentration, outcome passed or failed, result, a concentration save''s dc). health.revive
+        (character_id): a dead character back with 1 HP, its saves cleared and its effects kept; the DMs, or its
+        players when the table''s revive is players. Dying, becoming stable and coming back write a combat note
+        to the character''s owner and the DMs. health.update: damage at 0 HP is a failure (critical: two) and ends
+        stable; damage that leaves the maximum or more after reaching 0 kills; healing the dead is a 409; stable
+        true (Stabilize) or a third success set by hand is stable; damage while concentrating sets concentration_save_dc.
+        The campaign''s clock (DMs; no scene_id): clock.set (day, minute, exact: what''s left out stays), clock.next
+        (on to the start of the next part of the day). A DM''s rest moves an exact clock on 1 hour (short) or 8
+        (long). Passing an item''s recharge time recharges it (items.recharged), or with play.dice players leaves
+        it waiting. Items: action.take with action item uses one up (a potion, a scroll) or spends item_charges
+        (default 1); spending the last rolls a d20 (last_charge_roll: the player''s, with play.dice players). spell.cast
+        with item_id casts from it, spending item_charges instead of a slot (slot none, under cast_without_slot).
+        item.undo (undo_id: the answer''s item.undo_id, or items.recharged''s; the one who did it or a DM, once,
+        within the hour, unless the item changed since). item.recharge (character_id, character_item_id, entered:
+        its total rolled at the table): a waiting recharge rolled.'
       properties:
         type:
           type: string
@@ -12178,7 +12252,7 @@ components:
           description: 'token.add: character or marker. roll.sheet: what to roll from the sheet.'
         attack:
           type: string
-          description: 'roll.sheet (attack, damage): the attack''s name as the sheet lists it.'
+          description: 'roll.sheet (attack, damage): the attack''s key on the sheet (item:<character_item id>, unarmed).'
         ability:
           type: string
           enum:
@@ -12595,6 +12669,11 @@ components:
           description: 'area.add of a spell area: the catalog spell (its name when spell_name is left out); summon.place:
             the spell summoning it; effect.add of a spell effect: its catalog spell, whose effect atoms change the
             bearer''s rolls (Bless).'
+        feature:
+          type: string
+          maxLength: 120
+          description: 'effect.add of a custom effect: a feature its source_character_id gives (GET /campaigns/{id}/gives:
+            class:bard:bardic-inspiration).'
         option:
           type: integer
           minimum: 0

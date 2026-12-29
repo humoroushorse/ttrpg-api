@@ -109,7 +109,7 @@ func (h *CharacterRoutes) writeTx(ctx context.Context, r *http.Request, id uuid.
 		return Detail{}, constraintError(err)
 	}
 	if c.action != "" { // an empty change is a replay of a create that already happened
-		if err := q.TouchCharacter(ctx, db.TouchCharacterParams{ID: id, UserID: &userID}); err != nil {
+		if err := q.TouchCharacter(ctx, db.TouchCharacterParams{ID: id, UserID: userID}); err != nil {
 			return Detail{}, err
 		}
 		if err := logChange(ctx, q, id, userID, opID, c); err != nil {
@@ -147,7 +147,7 @@ func logChange(ctx context.Context, q *db.Queries, id, userID uuid.UUID, opID *u
 	if c.entity != "" {
 		entity = &c.entity
 	}
-	return q.LogChange(ctx, db.LogChangeParams{CharacterID: id, UserID: &userID, Action: c.action, Entity: entity,
+	return q.LogChange(ctx, db.LogChangeParams{CharacterID: id, UserID: userID, Action: c.action, Entity: entity,
 		EntityID: c.entityID, Before: asJSON(c.before), After: asJSON(c.after), OpID: opID})
 }
 

@@ -121,14 +121,19 @@ func TestFeatureAndAttackEntries(t *testing.T) {
 	if !slices.Equal(other, []string{"Initiative Swap: swap your Initiative with a willing ally's."}) {
 		t.Errorf("Alert's line %v", other)
 	}
-	attacks := attackEntries([]CharacterAttack{{Name: "Longsword", Bonus: 5, Damage: "1d8+3 Slashing", Versatile: "1d10+3"}})
-	if len(attacks) != 1 || attacks[0].Key != "attack:longsword" || attacks[0].Detail != "+5 to hit, 1d8+3 Slashing (1d10+3 two-handed)" {
-		t.Errorf("an attack with its numbers: %+v", attacks)
+	sword := "item:0b5a7c1e-2d3f-4a5b-8c6d-7e8f9a0b1c2d"
+	attacks := attackEntries([]CharacterAttack{{Key: sword, Name: "Longsword", Bonus: 5, Damage: "1d8+3 Slashing", Versatile: "1d10+3"}})
+	if len(attacks) != 1 || attacks[0].Key != "attack:"+sword || attacks[0].Attack != sword ||
+		attacks[0].Detail != "+5 to hit, 1d8+3 Slashing (1d10+3 two-handed)" {
+		t.Errorf("an attack with its numbers, by its sheet key: %+v", attacks)
 	}
-	for _, key := range []string{"feature:rage", "attack:longsword", "feature:channel-divinity-turn-undead"} {
+	for _, key := range []string{"feature:rage", "attack:" + sword, "attack:unarmed", "feature:channel-divinity-turn-undead"} {
 		if !actionKey.MatchString(key) {
 			t.Errorf("%s is a key", key)
 		}
+	}
+	if actionKey.MatchString("attack:longsword") {
+		t.Error("an attack is keyed by its sheet key, not its name")
 	}
 }
 

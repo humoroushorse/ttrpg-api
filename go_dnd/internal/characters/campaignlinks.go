@@ -17,6 +17,7 @@ import (
 	"github.com/humoroushorse/go_dnd/internal/httpx"
 	db "github.com/humoroushorse/go_dnd/internal/repository/characters"
 	"github.com/humoroushorse/go_dnd/internal/rules"
+	"github.com/humoroushorse/go_dnd/pkg/logging"
 )
 
 // CampaignCharacter is a character on a campaign's party list, with what breaks the campaign's rules
@@ -195,7 +196,7 @@ func (h *CharacterRoutes) exceptionWrite(w http.ResponseWriter, r *http.Request,
 			return CampaignCharacter{}, err
 		}
 		stored, _ := json.Marshal(list)
-		if err := q.SetApprovedExceptions(ctx, db.SetApprovedExceptionsParams{ApprovedExceptions: stored, UserID: &userID,
+		if err := q.SetApprovedExceptions(ctx, db.SetApprovedExceptionsParams{ApprovedExceptions: stored, UserID: userID,
 			CampaignID: campaignID, CharacterID: characterID}); err != nil {
 			return CampaignCharacter{}, err
 		}
@@ -253,6 +254,56 @@ func (h *CharacterRoutes) ReadCampaignCharacters(w http.ResponseWriter, r *http.
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, listOf(list))
+}
+
+// campaignGive is what a character the caller may name as a source gives others.
+type campaignGive struct {
+	CharacterID uuid.UUID `json:"character_id"`
+	Feature     string    `json:"feature"`
+	Name        string    `json:"name"`
+	Die         string    `json:"die"`
+}
+
+// ListCampaignGives is GET /campaigns/{entity_id}/gives: a DM's every character, a player's own. A character whose
+// sheet won't load gives nothing, as at roll time.
+func (h *CharacterRoutes) ListCampaignGives(w http.ResponseWriter, r *http.Request, campaignID api.EntityId) {
+	ctx := r.Context()
+	out, err := func() ([]campaignGive, error) {
+		userID, err := h.users.CurrentUserID(ctx)
+		if err != nil {
+			return nil, err
+		}
+		q := db.New(h.replica)
+		who, err := requireCampaign(ctx, q, campaignID, userID, access.ViewCampaign)
+		if err != nil {
+			return nil, err
+		}
+		rows, err := q.CampaignCharacters(ctx, campaignID)
+		if err != nil {
+			return nil, err
+		}
+		out := []campaignGive{}
+		for _, row := range rows {
+			if who.Role != access.DM && row.OwnerID != userID {
+				continue
+			}
+			gives, err := h.givenBy(ctx, row.ID)
+			if err != nil {
+				logging.FromContext(ctx).Warn("campaign gives: the sheet didn't load", "character_id", row.ID,
+					"error", err)
+				continue
+			}
+			for _, g := range gives {
+				out = append(out, campaignGive{CharacterID: row.ID, Feature: g.Feature, Name: g.Name, Die: g.Die})
+			}
+		}
+		return out, nil
+	}()
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"gives": out})
 }
 
 // PreviewCampaignRules is POST /campaigns/{entity_id}/rules/preview: the campaign's characters as a
@@ -315,7 +366,7 @@ func (h *CharacterRoutes) AddCampaignCharacter(w http.ResponseWriter, r *http.Re
 			conflict.Issues = issues
 			return change{}, conflict
 		}
-		if err := q.LinkCampaign(ctx, db.LinkCampaignParams{CampaignID: campaignID, CharacterID: characterID, UserID: &userID}); err != nil {
+		if err := q.LinkCampaign(ctx, db.LinkCampaignParams{CampaignID: campaignID, CharacterID: characterID, UserID: userID}); err != nil {
 			return change{}, err
 		}
 		cid := uuid.UUID(campaignID)

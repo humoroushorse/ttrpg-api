@@ -74,15 +74,14 @@ func (h *CharacterRoutes) loadPlay(ctx context.Context, q *db.Queries, character
 	return out, nil
 }
 
-// givenFor is what each effect from another character gives (its feature's die, by the effect's name), by effect.
+// givenFor is what each effect from another character gives (its feature's die), by effect.
 // A giver whose sheet won't load (deleted, broken) gives nothing; the roll goes on without it.
 func givenFor(ctx context.Context, characterID uuid.UUID, effects []tabletop.Effect,
 	givenBy func(context.Context, uuid.UUID) ([]sheet.GivenBonus, error)) map[uuid.UUID][]sheet.GivenBonus {
 	out := map[uuid.UUID][]sheet.GivenBonus{}
 	gives := map[uuid.UUID][]sheet.GivenBonus{}
 	for _, e := range effects {
-		if e.Kind == tabletop.EffectCondition || e.SpellID != nil || e.SourceCharacterID == nil ||
-			*e.SourceCharacterID == characterID {
+		if e.Feature == "" || e.SourceCharacterID == nil || *e.SourceCharacterID == characterID {
 			continue
 		}
 		giver := *e.SourceCharacterID
@@ -97,7 +96,7 @@ func givenFor(ctx context.Context, characterID uuid.UUID, effects []tabletop.Eff
 			gives[giver] = list
 		}
 		for _, g := range list {
-			if strings.EqualFold(g.Feature, e.Name) {
+			if g.Feature == e.Feature {
 				out[e.ID] = append(out[e.ID], g)
 			}
 		}

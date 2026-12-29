@@ -142,7 +142,7 @@ func land(ctx context.Context, q *db.Queries, p party, m moving, from, to end, n
 		if m.plain() {
 			target, err := q.StashMergeTarget(ctx, db.StashMergeTargetParams{CampaignID: p.campaignID, ItemID: m.itemID})
 			if err == nil {
-				return target, false, q.AddStashQuantity(ctx, db.AddStashQuantityParams{ID: target, Add: n, UserID: &p.userID})
+				return target, false, q.AddStashQuantity(ctx, db.AddStashQuantityParams{ID: target, Add: n, UserID: p.userID})
 			}
 			if !errors.Is(err, pgx.ErrNoRows) {
 				return uuid.Nil, false, err
@@ -150,25 +150,25 @@ func land(ctx context.Context, q *db.Queries, p party, m moving, from, to end, n
 		}
 		saved, err := q.InsertStashItem(ctx, db.InsertStashItemParams{CampaignID: p.campaignID, ItemID: m.itemID,
 			CustomName: m.customName, CustomDescription: m.customDesc, Quantity: n, Note: m.note,
-			ChargesUsed: m.chargesUsed, Quest: m.quest, HolderHidden: m.holderHidden, UserID: &p.userID})
+			ChargesUsed: m.chargesUsed, Quest: m.quest, HolderHidden: m.holderHidden, UserID: p.userID})
 		return saved.ID, false, err
 	}
 	if m.plain() {
 		target, err := q.CharacterMergeTarget(ctx, db.CharacterMergeTargetParams{CharacterID: to.character.ID, ItemID: m.itemID})
 		if err == nil {
-			return target, false, q.AddItemQuantity(ctx, db.AddItemQuantityParams{ID: target, Add: n, UserID: &p.userID})
+			return target, false, q.AddItemQuantity(ctx, db.AddItemQuantityParams{ID: target, Add: n, UserID: p.userID})
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return uuid.Nil, false, err
 		}
 	}
 	if n == m.quantity && !from.stash {
-		err := q.GiveItemWhole(ctx, db.GiveItemWholeParams{ID: m.id, ToCharacterID: to.character.ID, UserID: &p.userID})
+		err := q.GiveItemWhole(ctx, db.GiveItemWholeParams{ID: m.id, ToCharacterID: to.character.ID, UserID: p.userID})
 		return m.id, true, err
 	}
 	saved, err := q.InsertItem(ctx, db.InsertItemParams{CharacterID: to.character.ID, ItemID: m.itemID,
 		CustomName: m.customName, CustomDescription: m.customDesc, Quantity: n, Note: m.note, GivenBy: m.givenBy,
-		GivenCampaignID: m.givenCampaignID, UserID: &p.userID})
+		GivenCampaignID: m.givenCampaignID, UserID: p.userID})
 	if err != nil {
 		return uuid.Nil, false, err
 	}
@@ -179,7 +179,7 @@ func land(ctx context.Context, q *db.Queries, p party, m moving, from, to end, n
 	}
 	if m.quest || m.holderHidden {
 		if _, err := q.SetItemFlags(ctx, db.SetItemFlagsParams{ID: saved.ID, CharacterID: to.character.ID,
-			Quest: m.quest, HolderHidden: m.holderHidden, UserID: &p.userID}); err != nil {
+			Quest: m.quest, HolderHidden: m.holderHidden, UserID: p.userID}); err != nil {
 			return uuid.Nil, false, err
 		}
 	}
@@ -193,11 +193,11 @@ func takeFrom(ctx context.Context, q *db.Queries, p party, m moving, from end, n
 	case from.stash && whole:
 		return q.DeleteStashItem(ctx, db.DeleteStashItemParams{ID: m.id, CampaignID: p.campaignID})
 	case from.stash:
-		return q.AddStashQuantity(ctx, db.AddStashQuantityParams{ID: m.id, Add: -n, UserID: &p.userID})
+		return q.AddStashQuantity(ctx, db.AddStashQuantityParams{ID: m.id, Add: -n, UserID: p.userID})
 	case whole:
 		return q.DeleteItem(ctx, db.DeleteItemParams{ID: m.id, CharacterID: from.character.ID})
 	}
-	return q.AddItemQuantity(ctx, db.AddItemQuantityParams{ID: m.id, Add: -n, UserID: &p.userID})
+	return q.AddItemQuantity(ctx, db.AddItemQuantityParams{ID: m.id, Add: -n, UserID: p.userID})
 }
 
 func moveChange(p party, m moving, from, to end, n int32, landed uuid.UUID) inventoryChange {

@@ -257,7 +257,7 @@ func (c *command) undoItems() ([]Event, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !c.viewer.DM() && (row.CreatedBy == nil || *row.CreatedBy != c.userID) {
+	if !c.viewer.DM() && row.CreatedBy != c.userID {
 		return nil, httpx.Forbidden("only who did it, or a DM, undoes it")
 	}
 	var items []undoItem

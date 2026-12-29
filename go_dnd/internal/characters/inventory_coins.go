@@ -41,9 +41,9 @@ func savePurse(ctx context.Context, q *db.Queries, p party, e end, coins map[str
 		return err
 	}
 	if e.stash {
-		return q.SetCampaignCurrency(ctx, db.SetCampaignCurrencyParams{ID: p.campaignID, Currency: raw, UserID: &p.userID})
+		return q.SetCampaignCurrency(ctx, db.SetCampaignCurrencyParams{ID: p.campaignID, Currency: raw, UserID: p.userID})
 	}
-	return q.SetCurrency(ctx, db.SetCurrencyParams{ID: e.character.ID, Currency: raw, UserID: &p.userID})
+	return q.SetCurrency(ctx, db.SetCurrencyParams{ID: e.character.ID, Currency: raw, UserID: p.userID})
 }
 
 // spend takes amount out of coins, or says what's short.

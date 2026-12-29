@@ -151,7 +151,7 @@ func (h *CharacterRoutes) CreateCampaignGift(w http.ResponseWriter, r *http.Requ
 			}
 			saved, err := q.InsertModifier(ctx, db.InsertModifierParams{CharacterID: characterID, Label: v.label, Note: v.note,
 				Target: v.target, Op: v.op, Value: v.value, FromLevel: v.fromLevel, Active: true, AddedAs: "dm",
-				CampaignID: &cid, UserID: &userID})
+				CampaignID: &cid, UserID: userID})
 			if err != nil {
 				return change{}, err
 			}
@@ -184,7 +184,7 @@ func giveItem(ctx context.Context, q *db.Queries, characterID, campaignID, userI
 	}
 	return q.InsertItem(ctx, db.InsertItemParams{CharacterID: characterID, ItemID: it.ItemID, CustomName: it.CustomName,
 		CustomDescription: it.CustomDescription, Quantity: quantity, Note: it.Note, GivenBy: &userID,
-		GivenCampaignID: &campaignID, UserID: &userID})
+		GivenCampaignID: &campaignID, UserID: userID})
 }
 
 // giveCoins adds to the character's coins and answers with what was added.
@@ -210,7 +210,7 @@ func giveCoins(ctx context.Context, q *db.Queries, characterID, userID uuid.UUID
 		current[coin] += n
 	}
 	stored, _ := json.Marshal(current)
-	if err := q.SetCurrency(ctx, db.SetCurrencyParams{ID: characterID, Currency: stored, UserID: &userID}); err != nil {
+	if err := q.SetCurrency(ctx, db.SetCurrencyParams{ID: characterID, Currency: stored, UserID: userID}); err != nil {
 		return nil, err
 	}
 	return add, nil

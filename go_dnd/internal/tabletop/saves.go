@@ -10,6 +10,7 @@ import (
 	"github.com/humoroushorse/go_dnd/internal/dice"
 	"github.com/humoroushorse/go_dnd/internal/httpx"
 	"github.com/humoroushorse/go_dnd/internal/playlog"
+	db "github.com/humoroushorse/go_dnd/internal/repository/tabletop"
 	"github.com/humoroushorse/go_dnd/internal/sheetroll"
 )
 
@@ -307,23 +308,22 @@ func (c *command) revive() ([]Event, error) {
 
 // endConcentrationOf ends the character's concentration and everything it held up (concentration.drop's work).
 func (c *command) endConcentrationOf(id uuid.UUID) ([]Event, error) {
-	events, err := c.endConcentrationSpells(id, nil)
+	events, err := c.endConcentrationSpells(id)
 	if err != nil {
 		return nil, err
 	}
-	held, err := c.endConcentration(id, "")
+	held, err := c.endConcentration(id, nil)
 	if err != nil {
 		return nil, err
 	}
 	events = append(events, held...)
-	ev, err := c.setConcentration(id, nil)
-	if err != nil {
+	// one the table doesn't see (cast with no campaign) ends too
+	if err := c.q.RemoveStrayConcentration(c.ctx, db.RemoveStrayConcentrationParams{CharacterID: id,
+		CampaignID: c.scene.CampaignID}); err != nil {
 		return nil, err
 	}
-	if ev != nil {
-		events = append(events, *ev)
-	}
-	return events, nil
+	ev, err := c.setConcentration(id, nil)
+	return append(events, ev), err
 }
 
 // rollSave is save.roll with no campaign: the roll's card in the character's own log.
@@ -354,7 +354,7 @@ func (s solo) rollSave(before PlayState) (PlayState, playlog.Entry, error) {
 		after.ConcentrationSaveDC = nil
 		if !rolled.passed {
 			rolled.payload.Result = "Lost " + *before.ConcentratingOn
-			if after, err = s.endConcentration(before, ""); err != nil {
+			if after, err = s.endConcentration(before, nil); err != nil {
 				return before, playlog.Entry{}, err
 			}
 			after.ConcentrationSaveDC = nil

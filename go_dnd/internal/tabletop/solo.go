@@ -2,6 +2,7 @@ package tabletop
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -28,7 +29,7 @@ var soloCommandFields = map[string][]string{
 	HealthUpdate: {"character_id", "damage", "heal", "hp_current", "hp_temp", "exhaustion", "death_successes",
 		"death_failures", "stable", "critical"},
 	EffectAdd: {"character_id", "effect_kind", "condition", "name", "polarity", "key", "concentration",
-		"source_character_id", "spell_id", "choice", "duration_amount", "duration_unit", "visibility"},
+		"source_character_id", "spell_id", "feature", "choice", "duration_amount", "duration_unit", "visibility"},
 	EffectRemove:      {"character_id", "effect_id"},
 	ConcentrationDrop: {"character_id"},
 	SlotsUpdate:       {"character_id", "slots_used", "pact_slots_used"},
@@ -204,7 +205,7 @@ func (s solo) run() (PlayState, *playlog.Entry, error) {
 	case EffectRemove:
 		after, err = s.removeEffect(before)
 	case ConcentrationDrop:
-		after, err = s.endConcentration(before, "")
+		after, err = s.endConcentration(before, nil)
 	case SlotsUpdate:
 		after, err = s.f.slotsChange(before)
 	case UseSet:
@@ -283,12 +284,15 @@ func (s solo) addEffect(before PlayState) (PlayState, error) {
 	if err != nil {
 		return before, err
 	}
+	level := int16(0)
 	if e.SpellID != nil {
-		if _, err := s.q.CatalogSpellName(s.ctx, *e.SpellID); errors.Is(err, pgx.ErrNoRows) {
+		spell, err := s.q.CatalogSpellForCast(s.ctx, *e.SpellID)
+		if errors.Is(err, pgx.ErrNoRows) {
 			return before, httpx.Unprocessable("spell_id: no such spell")
 		} else if err != nil {
 			return before, err
 		}
+		level = int16(spell.Level)
 	}
 	all := func(Effect) bool { return true }
 	if x := repeated(before.Effects, e, all); x != nil && e.Concentration && x.Concentration {
@@ -296,11 +300,9 @@ func (s solo) addEffect(before PlayState) (PlayState, error) {
 	}
 	state := before
 	if e.Concentration {
-		if state, err = s.endConcentration(state, e.Name); err != nil {
+		if state, err = s.concentrate(state, &e, level); err != nil {
 			return before, err
 		}
-		state.ConcentratingOn = &e.Name
-		state.ConcentrationSaveDC = nil // a new concentration: the old one's save is moot
 	}
 	list, err := withEffect(state.Effects, e)
 	if err != nil {
@@ -308,6 +310,39 @@ func (s solo) addEffect(before PlayState) (PlayState, error) {
 	}
 	state.Effects = list
 	return state, nil
+}
+
+// concentrate puts e on its concentration (e.ActiveSpellID): the active spell it concentrates on when e is that
+// spell's, else a new one cast at level with no slot, once the one before has ended with what it held up.
+func (s solo) concentrate(before PlayState, e *Effect, level int16) (PlayState, error) {
+	rows, err := s.q.SoloConcentrationSpell(s.ctx, s.characterID)
+	if err != nil {
+		return before, err
+	}
+	if len(rows) > 0 && joinsConcentration(rows[0].SpellID, rows[0].SpellName, *e) {
+		e.ActiveSpellID = &rows[0].ID
+		return before, nil
+	}
+	after, err := s.endConcentration(before, nil)
+	if err != nil {
+		return before, err
+	}
+	var duration []byte
+	if e.Duration != nil {
+		if duration, err = json.Marshal(e.Duration); err != nil {
+			return before, err
+		}
+	}
+	row, err := s.q.AddSoloActiveSpell(s.ctx, db.AddSoloActiveSpellParams{CharacterID: s.characterID,
+		SpellID: e.SpellID, SpellName: e.Name, Level: level, Slot: SlotNone, Concentration: true, Duration: duration,
+		By: s.userID})
+	if err != nil {
+		return before, err
+	}
+	e.ActiveSpellID = &row.ID
+	after.ConcentratingOn = &e.Name
+	after.ConcentrationSaveDC = nil // a new concentration: the old one's save is moot
+	return after, nil
 }
 
 func (s solo) removeEffect(before PlayState) (PlayState, error) {
@@ -324,9 +359,9 @@ func (s solo) removeEffect(before PlayState) (PlayState, error) {
 	return after, nil
 }
 
-// endConcentration: its concentration ends (but for one on keep; "" ends it whatever it's on), with the effects and
-// the spells it held up.
-func (s solo) endConcentration(before PlayState, keep string) (PlayState, error) {
+// endConcentration: its concentration ends (but for the active spell keep; nil ends it whatever it's on), with the
+// effects and the spells it held up.
+func (s solo) endConcentration(before PlayState, keep *uuid.UUID) (PlayState, error) {
 	after := before
 	after.Effects = slices.DeleteFunc(slices.Clone(before.Effects), func(e Effect) bool {
 		return heldBy(e, s.characterID, keep)
@@ -337,7 +372,7 @@ func (s solo) endConcentration(before PlayState, keep string) (PlayState, error)
 	}
 	var ending []uuid.UUID
 	for _, row := range spells {
-		if row.Concentration && (keep == "" || row.SpellName != keep) {
+		if row.Concentration && (keep == nil || row.ID != *keep) {
 			ending = append(ending, row.ID)
 		}
 	}
@@ -347,7 +382,7 @@ func (s solo) endConcentration(before PlayState, keep string) (PlayState, error)
 			return before, err
 		}
 	}
-	if keep == "" || (after.ConcentratingOn != nil && *after.ConcentratingOn != keep) {
+	if keep == nil {
 		after.ConcentratingOn = nil
 	}
 	return after, nil
@@ -404,8 +439,8 @@ func (s solo) rest(before PlayState) (PlayState, error) {
 	for _, row := range spells {
 		if left, ends := soloMinutesLeft(row); ends && left <= restMinutes[kind] {
 			over = append(over, row.ID)
-			if row.Concentration && after.ConcentratingOn != nil && *after.ConcentratingOn == row.SpellName {
-				if after, err = s.endConcentration(after, ""); err != nil {
+			if row.Concentration {
+				if after, err = s.endConcentration(after, nil); err != nil {
 					return before, err
 				}
 			}

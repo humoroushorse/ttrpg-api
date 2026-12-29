@@ -166,7 +166,7 @@ class CharacterItem(MixinBookeeping, DndSchemaBase):
     )
     # a gift from a campaign's DM: a custom one's name and description are the DMs' to change, its
     # quantity, equipped, attuned and note the player's
-    given_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey(USER_ID_FK, ondelete="SET NULL"), nullable=True)
+    given_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey(USER_ID_FK, ondelete="RESTRICT"), nullable=True)
     given_campaign_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("dnd.campaign.id", ondelete="SET NULL"), nullable=True
     )
@@ -287,7 +287,7 @@ class CharacterChange(DndSchemaBase):
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
-    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey(USER_ID_FK, ondelete="SET NULL"), nullable=True)
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey(USER_ID_FK, ondelete="RESTRICT"), nullable=False)
     # level.set, choice.add, choice.update, choice.remove, item.add, scores.set, abilities.roll, ...
     action: Mapped[str] = mapped_column(nullable=False)
     # the changed row: character_choice + its id, ...

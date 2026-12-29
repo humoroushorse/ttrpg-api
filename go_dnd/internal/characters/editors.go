@@ -127,7 +127,7 @@ func (h *CharacterRoutes) AddCharacterEditor(w http.ResponseWriter, r *http.Requ
 		if err != nil {
 			return nil, err
 		}
-		n, err := q.AddEditor(ctx, db.AddEditorParams{CharacterID: id, UserID: editorID, By: &userID})
+		n, err := q.AddEditor(ctx, db.AddEditorParams{CharacterID: id, UserID: editorID, By: userID})
 		if err != nil {
 			return nil, err
 		}
@@ -329,7 +329,7 @@ func (h *CharacterRoutes) OfferCharacterTransfer(w http.ResponseWriter, r *http.
 		if err := inItsCampaign(ctx, q, who, to, name); err != nil {
 			return err
 		}
-		if err := q.OfferTransfer(ctx, db.OfferTransferParams{CharacterID: id, ToUserID: to, By: &userID,
+		if err := q.OfferTransfer(ctx, db.OfferTransferParams{CharacterID: id, ToUserID: to, By: userID,
 			ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(lifetime), Valid: true}}); err != nil {
 			return err
 		}

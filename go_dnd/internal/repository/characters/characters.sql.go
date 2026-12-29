@@ -50,9 +50,9 @@ ON CONFLICT DO NOTHING
 `
 
 type AddAlwaysOnParams struct {
-	CharacterID uuid.UUID  `json:"character_id"`
-	SpellID     uuid.UUID  `json:"spell_id"`
-	UserID      *uuid.UUID `json:"user_id"`
+	CharacterID uuid.UUID `json:"character_id"`
+	SpellID     uuid.UUID `json:"spell_id"`
+	UserID      uuid.UUID `json:"user_id"`
 }
 
 func (q *Queries) AddAlwaysOn(ctx context.Context, arg AddAlwaysOnParams) (int64, error) {
@@ -70,9 +70,9 @@ ON CONFLICT (character_id, user_id) DO NOTHING
 `
 
 type AddEditorParams struct {
-	CharacterID uuid.UUID  `json:"character_id"`
-	UserID      uuid.UUID  `json:"user_id"`
-	By          *uuid.UUID `json:"by"`
+	CharacterID uuid.UUID `json:"character_id"`
+	UserID      uuid.UUID `json:"user_id"`
+	By          uuid.UUID `json:"by"`
 }
 
 func (q *Queries) AddEditor(ctx context.Context, arg AddEditorParams) (int64, error) {
@@ -89,9 +89,9 @@ WHERE id = $3
 `
 
 type AddItemQuantityParams struct {
-	Add    int32      `json:"add"`
-	UserID *uuid.UUID `json:"user_id"`
-	ID     uuid.UUID  `json:"id"`
+	Add    int32     `json:"add"`
+	UserID uuid.UUID `json:"user_id"`
+	ID     uuid.UUID `json:"id"`
 }
 
 func (q *Queries) AddItemQuantity(ctx context.Context, arg AddItemQuantityParams) error {
@@ -106,10 +106,10 @@ ON CONFLICT DO NOTHING
 `
 
 type AddPreparedSpellParams struct {
-	CharacterID uuid.UUID  `json:"character_id"`
-	SpellID     uuid.UUID  `json:"spell_id"`
-	ClassID     uuid.UUID  `json:"class_id"`
-	UserID      *uuid.UUID `json:"user_id"`
+	CharacterID uuid.UUID `json:"character_id"`
+	SpellID     uuid.UUID `json:"spell_id"`
+	ClassID     uuid.UUID `json:"class_id"`
+	UserID      uuid.UUID `json:"user_id"`
 }
 
 func (q *Queries) AddPreparedSpell(ctx context.Context, arg AddPreparedSpellParams) (int64, error) {
@@ -130,9 +130,9 @@ UPDATE dnd.campaign_item SET quantity = quantity + $1::int, updated_at = now(), 
 `
 
 type AddStashQuantityParams struct {
-	Add    int32      `json:"add"`
-	UserID *uuid.UUID `json:"user_id"`
-	ID     uuid.UUID  `json:"id"`
+	Add    int32     `json:"add"`
+	UserID uuid.UUID `json:"user_id"`
+	ID     uuid.UUID `json:"id"`
 }
 
 func (q *Queries) AddStashQuantity(ctx context.Context, arg AddStashQuantityParams) error {
@@ -1320,9 +1320,9 @@ WHERE id = $3
 `
 
 type GiveItemWholeParams struct {
-	ToCharacterID uuid.UUID  `json:"to_character_id"`
-	UserID        *uuid.UUID `json:"user_id"`
-	ID            uuid.UUID  `json:"id"`
+	ToCharacterID uuid.UUID `json:"to_character_id"`
+	UserID        uuid.UUID `json:"user_id"`
+	ID            uuid.UUID `json:"id"`
 }
 
 // A whole stack to another character: the same row, so its charges and the DMs' flags go with it; worn, attuned,
@@ -1409,7 +1409,7 @@ type InsertChoiceParams struct {
 	ItemID          *uuid.UUID `json:"item_id"`
 	Value           []byte     `json:"value"`
 	OverridesFilter bool       `json:"overrides_filter"`
-	UserID          *uuid.UUID `json:"user_id"`
+	UserID          uuid.UUID  `json:"user_id"`
 }
 
 func (q *Queries) InsertChoice(ctx context.Context, arg InsertChoiceParams) (DndCharacterChoice, error) {
@@ -1478,7 +1478,7 @@ type InsertItemParams struct {
 	GrantedByID       *uuid.UUID `json:"granted_by_id"`
 	GivenBy           *uuid.UUID `json:"given_by"`
 	GivenCampaignID   *uuid.UUID `json:"given_campaign_id"`
-	UserID            *uuid.UUID `json:"user_id"`
+	UserID            uuid.UUID  `json:"user_id"`
 }
 
 // given_by and given_campaign_id mark a campaign DM's gift.
@@ -1547,7 +1547,7 @@ type InsertModifierParams struct {
 	Active      bool       `json:"active"`
 	AddedAs     string     `json:"added_as"`
 	CampaignID  *uuid.UUID `json:"campaign_id"`
-	UserID      *uuid.UUID `json:"user_id"`
+	UserID      uuid.UUID  `json:"user_id"`
 }
 
 func (q *Queries) InsertModifier(ctx context.Context, arg InsertModifierParams) (DndCharacterModifier, error) {
@@ -1604,7 +1604,7 @@ type InsertStashItemParams struct {
 	ChargesUsed       int16      `json:"charges_used"`
 	Quest             bool       `json:"quest"`
 	HolderHidden      bool       `json:"holder_hidden"`
-	UserID            *uuid.UUID `json:"user_id"`
+	UserID            uuid.UUID  `json:"user_id"`
 }
 
 func (q *Queries) InsertStashItem(ctx context.Context, arg InsertStashItemParams) (DndCampaignItem, error) {
@@ -1728,7 +1728,7 @@ func (q *Queries) ItemsForActions(ctx context.Context, characterID uuid.UUID) ([
 }
 
 const itemsForSheet = `-- name: ItemsForSheet :many
-SELECT ci.equipped, ci.attuned, ci.level_received, ci.custom_name, it.name AS item_name, it.category, it.subcategory,
+SELECT ci.id, ci.equipped, ci.attuned, ci.level_received, ci.custom_name, it.name AS item_name, it.category, it.subcategory,
        COALESCE(it.requires_attunement, false)::bool AS requires_attunement, it.effects, it.properties
 FROM dnd.character_item ci LEFT JOIN dnd.item it ON it.id = ci.item_id
 WHERE ci.character_id = $1
@@ -1736,16 +1736,17 @@ ORDER BY ci.created_at, ci.id
 `
 
 type ItemsForSheetRow struct {
-	Equipped           bool    `json:"equipped"`
-	Attuned            bool    `json:"attuned"`
-	LevelReceived      *int32  `json:"level_received"`
-	CustomName         *string `json:"custom_name"`
-	ItemName           *string `json:"item_name"`
-	Category           *string `json:"category"`
-	Subcategory        *string `json:"subcategory"`
-	RequiresAttunement bool    `json:"requires_attunement"`
-	Effects            []byte  `json:"effects"`
-	Properties         []byte  `json:"properties"`
+	ID                 uuid.UUID `json:"id"`
+	Equipped           bool      `json:"equipped"`
+	Attuned            bool      `json:"attuned"`
+	LevelReceived      *int32    `json:"level_received"`
+	CustomName         *string   `json:"custom_name"`
+	ItemName           *string   `json:"item_name"`
+	Category           *string   `json:"category"`
+	Subcategory        *string   `json:"subcategory"`
+	RequiresAttunement bool      `json:"requires_attunement"`
+	Effects            []byte    `json:"effects"`
+	Properties         []byte    `json:"properties"`
 }
 
 func (q *Queries) ItemsForSheet(ctx context.Context, characterID uuid.UUID) ([]ItemsForSheetRow, error) {
@@ -1758,6 +1759,7 @@ func (q *Queries) ItemsForSheet(ctx context.Context, characterID uuid.UUID) ([]I
 	for rows.Next() {
 		var i ItemsForSheetRow
 		if err := rows.Scan(
+			&i.ID,
 			&i.Equipped,
 			&i.Attuned,
 			&i.LevelReceived,
@@ -1785,9 +1787,9 @@ VALUES ($1, $2, $3, $3)
 `
 
 type LinkCampaignParams struct {
-	CampaignID  uuid.UUID  `json:"campaign_id"`
-	CharacterID uuid.UUID  `json:"character_id"`
-	UserID      *uuid.UUID `json:"user_id"`
+	CampaignID  uuid.UUID `json:"campaign_id"`
+	CharacterID uuid.UUID `json:"character_id"`
+	UserID      uuid.UUID `json:"user_id"`
 }
 
 func (q *Queries) LinkCampaign(ctx context.Context, arg LinkCampaignParams) error {
@@ -2278,7 +2280,7 @@ VALUES ($1, $2, $3, $4::text, $5::uuid,
 
 type LogCampaignChangeParams struct {
 	CampaignID uuid.UUID  `json:"campaign_id"`
-	CreatedBy  *uuid.UUID `json:"created_by"`
+	CreatedBy  uuid.UUID  `json:"created_by"`
 	Action     string     `json:"action"`
 	Entity     *string    `json:"entity"`
 	EntityID   *uuid.UUID `json:"entity_id"`
@@ -2311,7 +2313,7 @@ VALUES ($1, $2, $3, $4, $5::uuid,
 
 type LogChangeParams struct {
 	CharacterID uuid.UUID  `json:"character_id"`
-	UserID      *uuid.UUID `json:"user_id"`
+	UserID      uuid.UUID  `json:"user_id"`
 	Action      string     `json:"action"`
 	Entity      *string    `json:"entity"`
 	EntityID    *uuid.UUID `json:"entity_id"`
@@ -2346,7 +2348,7 @@ type OfferTransferParams struct {
 	CharacterID uuid.UUID          `json:"character_id"`
 	ToUserID    uuid.UUID          `json:"to_user_id"`
 	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
-	By          *uuid.UUID         `json:"by"`
+	By          uuid.UUID          `json:"by"`
 }
 
 // One offer at a time: a new one replaces it.
@@ -2596,10 +2598,10 @@ WHERE campaign_id = $3 AND character_id = $4
 `
 
 type SetApprovedExceptionsParams struct {
-	ApprovedExceptions []byte     `json:"approved_exceptions"`
-	UserID             *uuid.UUID `json:"user_id"`
-	CampaignID         uuid.UUID  `json:"campaign_id"`
-	CharacterID        uuid.UUID  `json:"character_id"`
+	ApprovedExceptions []byte    `json:"approved_exceptions"`
+	UserID             uuid.UUID `json:"user_id"`
+	CampaignID         uuid.UUID `json:"campaign_id"`
+	CharacterID        uuid.UUID `json:"character_id"`
 }
 
 func (q *Queries) SetApprovedExceptions(ctx context.Context, arg SetApprovedExceptionsParams) error {
@@ -2617,9 +2619,9 @@ UPDATE dnd.campaign SET currency = $1, updated_at = now(), updated_by = $2 WHERE
 `
 
 type SetCampaignCurrencyParams struct {
-	Currency []byte     `json:"currency"`
-	UserID   *uuid.UUID `json:"user_id"`
-	ID       uuid.UUID  `json:"id"`
+	Currency []byte    `json:"currency"`
+	UserID   uuid.UUID `json:"user_id"`
+	ID       uuid.UUID `json:"id"`
 }
 
 func (q *Queries) SetCampaignCurrency(ctx context.Context, arg SetCampaignCurrencyParams) error {
@@ -2648,9 +2650,9 @@ WHERE character_id = $3
 `
 
 type SetClassOnAllLevelsParams struct {
-	ClassID     uuid.UUID  `json:"class_id"`
-	UserID      *uuid.UUID `json:"user_id"`
-	CharacterID uuid.UUID  `json:"character_id"`
+	ClassID     uuid.UUID `json:"class_id"`
+	UserID      uuid.UUID `json:"user_id"`
+	CharacterID uuid.UUID `json:"character_id"`
 }
 
 func (q *Queries) SetClassOnAllLevels(ctx context.Context, arg SetClassOnAllLevelsParams) error {
@@ -2663,9 +2665,9 @@ UPDATE dnd."character" SET currency = $1, updated_at = now(), updated_by = $2 WH
 `
 
 type SetCurrencyParams struct {
-	Currency []byte     `json:"currency"`
-	UserID   *uuid.UUID `json:"user_id"`
-	ID       uuid.UUID  `json:"id"`
+	Currency []byte    `json:"currency"`
+	UserID   uuid.UUID `json:"user_id"`
+	ID       uuid.UUID `json:"id"`
 }
 
 func (q *Queries) SetCurrency(ctx context.Context, arg SetCurrencyParams) error {
@@ -2697,12 +2699,12 @@ RETURNING id, character_id, item_id, custom_name, custom_description, quantity, 
 `
 
 type SetItemFlagsParams struct {
-	Pinned       bool       `json:"pinned"`
-	Quest        bool       `json:"quest"`
-	HolderHidden bool       `json:"holder_hidden"`
-	UserID       *uuid.UUID `json:"user_id"`
-	ID           uuid.UUID  `json:"id"`
-	CharacterID  uuid.UUID  `json:"character_id"`
+	Pinned       bool      `json:"pinned"`
+	Quest        bool      `json:"quest"`
+	HolderHidden bool      `json:"holder_hidden"`
+	UserID       uuid.UUID `json:"user_id"`
+	ID           uuid.UUID `json:"id"`
+	CharacterID  uuid.UUID `json:"character_id"`
 }
 
 // The DMs' flags on a character's item.
@@ -2751,11 +2753,11 @@ RETURNING id
 `
 
 type SetLevelHPRollParams struct {
-	HpValue     *int32     `json:"hp_value"`
-	HpRolls     []byte     `json:"hp_rolls"`
-	UserID      *uuid.UUID `json:"user_id"`
-	CharacterID uuid.UUID  `json:"character_id"`
-	Level       int32      `json:"level"`
+	HpValue     *int32    `json:"hp_value"`
+	HpRolls     []byte    `json:"hp_rolls"`
+	UserID      uuid.UUID `json:"user_id"`
+	CharacterID uuid.UUID `json:"character_id"`
+	Level       int32     `json:"level"`
 }
 
 func (q *Queries) SetLevelHPRoll(ctx context.Context, arg SetLevelHPRollParams) (uuid.UUID, error) {
@@ -3185,8 +3187,8 @@ UPDATE dnd."character" SET version = version + 1, updated_at = now(), updated_by
 `
 
 type TouchCharacterParams struct {
-	UserID *uuid.UUID `json:"user_id"`
-	ID     uuid.UUID  `json:"id"`
+	UserID uuid.UUID `json:"user_id"`
+	ID     uuid.UUID `json:"id"`
 }
 
 // A write to a child row: bump the version.
@@ -3220,14 +3222,14 @@ WHERE id = $8
 `
 
 type UpdateCharacterParams struct {
-	Name         string     `json:"name"`
-	CurrentLevel int32      `json:"current_level"`
-	Rules        []byte     `json:"rules"`
-	Currency     []byte     `json:"currency"`
-	Details      []byte     `json:"details"`
-	Play         []byte     `json:"play"`
-	UserID       *uuid.UUID `json:"user_id"`
-	ID           uuid.UUID  `json:"id"`
+	Name         string    `json:"name"`
+	CurrentLevel int32     `json:"current_level"`
+	Rules        []byte    `json:"rules"`
+	Currency     []byte    `json:"currency"`
+	Details      []byte    `json:"details"`
+	Play         []byte    `json:"play"`
+	UserID       uuid.UUID `json:"user_id"`
+	ID           uuid.UUID `json:"id"`
 }
 
 func (q *Queries) UpdateCharacter(ctx context.Context, arg UpdateCharacterParams) error {
@@ -3268,7 +3270,7 @@ type UpdateChoiceParams struct {
 	ItemID          *uuid.UUID `json:"item_id"`
 	Value           []byte     `json:"value"`
 	OverridesFilter bool       `json:"overrides_filter"`
-	UserID          *uuid.UUID `json:"user_id"`
+	UserID          uuid.UUID  `json:"user_id"`
 	ID              uuid.UUID  `json:"id"`
 	CharacterID     uuid.UUID  `json:"character_id"`
 }
@@ -3325,16 +3327,16 @@ RETURNING id, character_id, item_id, custom_name, custom_description, quantity, 
 `
 
 type UpdateItemParams struct {
-	CustomName        *string    `json:"custom_name"`
-	CustomDescription *string    `json:"custom_description"`
-	Quantity          int32      `json:"quantity"`
-	Equipped          bool       `json:"equipped"`
-	Attuned           bool       `json:"attuned"`
-	LevelReceived     *int32     `json:"level_received"`
-	Note              *string    `json:"note"`
-	UserID            *uuid.UUID `json:"user_id"`
-	ID                uuid.UUID  `json:"id"`
-	CharacterID       uuid.UUID  `json:"character_id"`
+	CustomName        *string   `json:"custom_name"`
+	CustomDescription *string   `json:"custom_description"`
+	Quantity          int32     `json:"quantity"`
+	Equipped          bool      `json:"equipped"`
+	Attuned           bool      `json:"attuned"`
+	LevelReceived     *int32    `json:"level_received"`
+	Note              *string   `json:"note"`
+	UserID            uuid.UUID `json:"user_id"`
+	ID                uuid.UUID `json:"id"`
+	CharacterID       uuid.UUID `json:"character_id"`
 }
 
 func (q *Queries) UpdateItem(ctx context.Context, arg UpdateItemParams) (DndCharacterItem, error) {
@@ -3387,17 +3389,17 @@ RETURNING id, character_id, label, note, target, op, value, from_level, active, 
 `
 
 type UpdateModifierParams struct {
-	Label       string     `json:"label"`
-	Note        *string    `json:"note"`
-	Target      string     `json:"target"`
-	Op          string     `json:"op"`
-	Value       []byte     `json:"value"`
-	FromLevel   *int32     `json:"from_level"`
-	Active      bool       `json:"active"`
-	AddedAs     string     `json:"added_as"`
-	UserID      *uuid.UUID `json:"user_id"`
-	ID          uuid.UUID  `json:"id"`
-	CharacterID uuid.UUID  `json:"character_id"`
+	Label       string    `json:"label"`
+	Note        *string   `json:"note"`
+	Target      string    `json:"target"`
+	Op          string    `json:"op"`
+	Value       []byte    `json:"value"`
+	FromLevel   *int32    `json:"from_level"`
+	Active      bool      `json:"active"`
+	AddedAs     string    `json:"added_as"`
+	UserID      uuid.UUID `json:"user_id"`
+	ID          uuid.UUID `json:"id"`
+	CharacterID uuid.UUID `json:"character_id"`
 }
 
 func (q *Queries) UpdateModifier(ctx context.Context, arg UpdateModifierParams) (DndCharacterModifier, error) {
@@ -3445,16 +3447,16 @@ RETURNING id, campaign_id, item_id, custom_name, custom_description, quantity, n
 `
 
 type UpdateStashItemParams struct {
-	CustomName        *string    `json:"custom_name"`
-	CustomDescription *string    `json:"custom_description"`
-	Quantity          int32      `json:"quantity"`
-	Note              *string    `json:"note"`
-	ChargesUsed       int16      `json:"charges_used"`
-	Quest             bool       `json:"quest"`
-	HolderHidden      bool       `json:"holder_hidden"`
-	UserID            *uuid.UUID `json:"user_id"`
-	ID                uuid.UUID  `json:"id"`
-	CampaignID        uuid.UUID  `json:"campaign_id"`
+	CustomName        *string   `json:"custom_name"`
+	CustomDescription *string   `json:"custom_description"`
+	Quantity          int32     `json:"quantity"`
+	Note              *string   `json:"note"`
+	ChargesUsed       int16     `json:"charges_used"`
+	Quest             bool      `json:"quest"`
+	HolderHidden      bool      `json:"holder_hidden"`
+	UserID            uuid.UUID `json:"user_id"`
+	ID                uuid.UUID `json:"id"`
+	CampaignID        uuid.UUID `json:"campaign_id"`
 }
 
 func (q *Queries) UpdateStashItem(ctx context.Context, arg UpdateStashItemParams) (DndCampaignItem, error) {
@@ -3500,12 +3502,12 @@ RETURNING id, character_id, level, class_id, hp_method, hp_value, hp_rolls, crea
 `
 
 type UpsertLevelParams struct {
-	CharacterID uuid.UUID  `json:"character_id"`
-	Level       int32      `json:"level"`
-	ClassID     uuid.UUID  `json:"class_id"`
-	HpMethod    string     `json:"hp_method"`
-	HpValue     *int32     `json:"hp_value"`
-	UserID      *uuid.UUID `json:"user_id"`
+	CharacterID uuid.UUID `json:"character_id"`
+	Level       int32     `json:"level"`
+	ClassID     uuid.UUID `json:"class_id"`
+	HpMethod    string    `json:"hp_method"`
+	HpValue     *int32    `json:"hp_value"`
+	UserID      uuid.UUID `json:"user_id"`
 }
 
 func (q *Queries) UpsertLevel(ctx context.Context, arg UpsertLevelParams) (DndCharacterLevel, error) {
@@ -3564,4 +3566,44 @@ func (q *Queries) UserByUsername(ctx context.Context, username string) (UserByUs
 	var i UserByUsernameRow
 	err := row.Scan(&i.ID, &i.Username)
 	return i, err
+}
+
+const variantSpells = `-- name: VariantSpells :many
+SELECT s.id AS spell_id, s.slug, s.name, s.effects
+FROM dnd.spell s
+WHERE s.id = ANY($1::uuid[]) AND s.deleted_at IS NULL
+ORDER BY s.name, s.id
+`
+
+type VariantSpellsRow struct {
+	SpellID uuid.UUID `json:"spell_id"`
+	Slug    string    `json:"slug"`
+	Name    string    `json:"name"`
+	Effects []byte    `json:"effects"`
+}
+
+// The spells that changed an attack's to-hit (True Strike), for its damage: whether or not they're Always on now.
+func (q *Queries) VariantSpells(ctx context.Context, ids []uuid.UUID) ([]VariantSpellsRow, error) {
+	rows, err := q.db.Query(ctx, variantSpells, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []VariantSpellsRow{}
+	for rows.Next() {
+		var i VariantSpellsRow
+		if err := rows.Scan(
+			&i.SpellID,
+			&i.Slug,
+			&i.Name,
+			&i.Effects,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

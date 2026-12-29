@@ -21,9 +21,9 @@ type DndActiveSpell struct {
 	Duration      []byte             `json:"duration"`
 	RoundsLeft    *int32             `json:"rounds_left"`
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
-	CreatedBy     *uuid.UUID         `json:"created_by"`
+	CreatedBy     uuid.UUID          `json:"created_by"`
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy     *uuid.UUID         `json:"updated_by"`
+	UpdatedBy     uuid.UUID          `json:"updated_by"`
 }
 
 type DndBackground struct {
@@ -44,9 +44,9 @@ type DndBackground struct {
 	Marks               []string           `json:"marks"`
 	Description         string             `json:"description"`
 	CreatedAt           pgtype.Timestamptz `json:"created_at"`
-	CreatedBy           *uuid.UUID         `json:"created_by"`
+	CreatedBy           uuid.UUID          `json:"created_by"`
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy           *uuid.UUID         `json:"updated_by"`
+	UpdatedBy           uuid.UUID          `json:"updated_by"`
 	DeletedAt           pgtype.Timestamptz `json:"deleted_at"`
 	DeletedBy           *uuid.UUID         `json:"deleted_by"`
 	VersionKey          string             `json:"version_key"`
@@ -60,9 +60,9 @@ type DndCampaign struct {
 	Rules       []byte             `json:"rules"`
 	Settings    []byte             `json:"settings"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	CreatedBy   *uuid.UUID         `json:"created_by"`
+	CreatedBy   uuid.UUID          `json:"created_by"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	UpdatedBy   uuid.UUID          `json:"updated_by"`
 	DeletedAt   pgtype.Timestamptz `json:"deleted_at"`
 	DeletedBy   *uuid.UUID         `json:"deleted_by"`
 	Currency    []byte             `json:"currency"`
@@ -72,7 +72,7 @@ type DndCampaignChange struct {
 	ID         uuid.UUID          `json:"id"`
 	CampaignID uuid.UUID          `json:"campaign_id"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
-	CreatedBy  *uuid.UUID         `json:"created_by"`
+	CreatedBy  uuid.UUID          `json:"created_by"`
 	Action     string             `json:"action"`
 	Entity     *string            `json:"entity"`
 	EntityID   *uuid.UUID         `json:"entity_id"`
@@ -87,9 +87,9 @@ type DndCampaignCharacter struct {
 	CharacterID        uuid.UUID          `json:"character_id"`
 	ApprovedExceptions []byte             `json:"approved_exceptions"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
-	CreatedBy          *uuid.UUID         `json:"created_by"`
+	CreatedBy          uuid.UUID          `json:"created_by"`
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy          *uuid.UUID         `json:"updated_by"`
+	UpdatedBy          uuid.UUID          `json:"updated_by"`
 }
 
 type DndCampaignClock struct {
@@ -98,9 +98,9 @@ type DndCampaignClock struct {
 	Minute     int16              `json:"minute"`
 	Exact      bool               `json:"exact"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
-	CreatedBy  *uuid.UUID         `json:"created_by"`
+	CreatedBy  uuid.UUID          `json:"created_by"`
 	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy  *uuid.UUID         `json:"updated_by"`
+	UpdatedBy  uuid.UUID          `json:"updated_by"`
 }
 
 type DndCampaignInvite struct {
@@ -114,9 +114,9 @@ type DndCampaignInvite struct {
 	RevokedAt  pgtype.Timestamptz `json:"revoked_at"`
 	RevokedBy  *uuid.UUID         `json:"revoked_by"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
-	CreatedBy  *uuid.UUID         `json:"created_by"`
+	CreatedBy  uuid.UUID          `json:"created_by"`
 	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy  *uuid.UUID         `json:"updated_by"`
+	UpdatedBy  uuid.UUID          `json:"updated_by"`
 }
 
 type DndCampaignItem struct {
@@ -131,9 +131,9 @@ type DndCampaignItem struct {
 	Quest             bool               `json:"quest"`
 	HolderHidden      bool               `json:"holder_hidden"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
-	CreatedBy         *uuid.UUID         `json:"created_by"`
+	CreatedBy         uuid.UUID          `json:"created_by"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy         *uuid.UUID         `json:"updated_by"`
+	UpdatedBy         uuid.UUID          `json:"updated_by"`
 }
 
 type DndCampaignMember struct {
@@ -141,9 +141,9 @@ type DndCampaignMember struct {
 	UserID     uuid.UUID          `json:"user_id"`
 	Role       string             `json:"role"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
-	CreatedBy  *uuid.UUID         `json:"created_by"`
+	CreatedBy  uuid.UUID          `json:"created_by"`
 	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy  *uuid.UUID         `json:"updated_by"`
+	UpdatedBy  uuid.UUID          `json:"updated_by"`
 	RollShare  string             `json:"roll_share"`
 }
 
@@ -173,9 +173,9 @@ type DndCharacter struct {
 	Details          []byte             `json:"details"`
 	Version          int32              `json:"version"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
-	CreatedBy        *uuid.UUID         `json:"created_by"`
+	CreatedBy        uuid.UUID          `json:"created_by"`
 	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy        *uuid.UUID         `json:"updated_by"`
+	UpdatedBy        uuid.UUID          `json:"updated_by"`
 	DeletedAt        pgtype.Timestamptz `json:"deleted_at"`
 	DeletedBy        *uuid.UUID         `json:"deleted_by"`
 	Play             []byte             `json:"play"`
@@ -185,16 +185,16 @@ type DndCharacterAlwaysOn struct {
 	CharacterID uuid.UUID          `json:"character_id"`
 	SpellID     uuid.UUID          `json:"spell_id"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	CreatedBy   *uuid.UUID         `json:"created_by"`
+	CreatedBy   uuid.UUID          `json:"created_by"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	UpdatedBy   uuid.UUID          `json:"updated_by"`
 }
 
 type DndCharacterChange struct {
 	ID          uuid.UUID          `json:"id"`
 	CharacterID uuid.UUID          `json:"character_id"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	CreatedBy   *uuid.UUID         `json:"created_by"`
+	CreatedBy   uuid.UUID          `json:"created_by"`
 	Action      string             `json:"action"`
 	Entity      *string            `json:"entity"`
 	EntityID    *uuid.UUID         `json:"entity_id"`
@@ -220,18 +220,18 @@ type DndCharacterChoice struct {
 	Value           []byte             `json:"value"`
 	OverridesFilter bool               `json:"overrides_filter"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	CreatedBy       *uuid.UUID         `json:"created_by"`
+	CreatedBy       uuid.UUID          `json:"created_by"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy       *uuid.UUID         `json:"updated_by"`
+	UpdatedBy       uuid.UUID          `json:"updated_by"`
 }
 
 type DndCharacterEditor struct {
 	CharacterID uuid.UUID          `json:"character_id"`
 	UserID      uuid.UUID          `json:"user_id"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	CreatedBy   *uuid.UUID         `json:"created_by"`
+	CreatedBy   uuid.UUID          `json:"created_by"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	UpdatedBy   uuid.UUID          `json:"updated_by"`
 }
 
 type DndCharacterItem struct {
@@ -247,9 +247,9 @@ type DndCharacterItem struct {
 	Note              *string            `json:"note"`
 	GrantedByID       *uuid.UUID         `json:"granted_by_id"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
-	CreatedBy         *uuid.UUID         `json:"created_by"`
+	CreatedBy         uuid.UUID          `json:"created_by"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy         *uuid.UUID         `json:"updated_by"`
+	UpdatedBy         uuid.UUID          `json:"updated_by"`
 	GivenBy           *uuid.UUID         `json:"given_by"`
 	GivenCampaignID   *uuid.UUID         `json:"given_campaign_id"`
 	ChargesUsed       int16              `json:"charges_used"`
@@ -268,9 +268,9 @@ type DndCharacterLevel struct {
 	HpValue     *int32             `json:"hp_value"`
 	HpRolls     []byte             `json:"hp_rolls"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	CreatedBy   *uuid.UUID         `json:"created_by"`
+	CreatedBy   uuid.UUID          `json:"created_by"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	UpdatedBy   uuid.UUID          `json:"updated_by"`
 }
 
 type DndCharacterModifier struct {
@@ -285,9 +285,9 @@ type DndCharacterModifier struct {
 	Active      bool               `json:"active"`
 	AddedAs     string             `json:"added_as"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	CreatedBy   *uuid.UUID         `json:"created_by"`
+	CreatedBy   uuid.UUID          `json:"created_by"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	UpdatedBy   uuid.UUID          `json:"updated_by"`
 	CampaignID  *uuid.UUID         `json:"campaign_id"`
 }
 
@@ -296,9 +296,9 @@ type DndCharacterPreparedSpell struct {
 	SpellID     uuid.UUID          `json:"spell_id"`
 	ClassID     uuid.UUID          `json:"class_id"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	CreatedBy   *uuid.UUID         `json:"created_by"`
+	CreatedBy   uuid.UUID          `json:"created_by"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	UpdatedBy   uuid.UUID          `json:"updated_by"`
 }
 
 type DndCharacterState struct {
@@ -311,14 +311,13 @@ type DndCharacterState struct {
 	Exhaustion          int16              `json:"exhaustion"`
 	DeathSuccesses      int16              `json:"death_successes"`
 	DeathFailures       int16              `json:"death_failures"`
-	ConcentratingOn     *string            `json:"concentrating_on"`
 	SlotsUsed           []int16            `json:"slots_used"`
 	PactSlotsUsed       int16              `json:"pact_slots_used"`
 	UsesUsed            []byte             `json:"uses_used"`
 	CreatedAt           pgtype.Timestamptz `json:"created_at"`
-	CreatedBy           *uuid.UUID         `json:"created_by"`
+	CreatedBy           uuid.UUID          `json:"created_by"`
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy           *uuid.UUID         `json:"updated_by"`
+	UpdatedBy           uuid.UUID          `json:"updated_by"`
 	Stable              bool               `json:"stable"`
 	ConcentrationSaveDc *int16             `json:"concentration_save_dc"`
 }
@@ -328,9 +327,9 @@ type DndCharacterTransfer struct {
 	ToUserID    uuid.UUID          `json:"to_user_id"`
 	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	CreatedBy   *uuid.UUID         `json:"created_by"`
+	CreatedBy   uuid.UUID          `json:"created_by"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	UpdatedBy   uuid.UUID          `json:"updated_by"`
 }
 
 type DndCondition struct {
@@ -347,9 +346,9 @@ type DndCondition struct {
 	Marks             []string           `json:"marks"`
 	Description       string             `json:"description"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
-	CreatedBy         *uuid.UUID         `json:"created_by"`
+	CreatedBy         uuid.UUID          `json:"created_by"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy         *uuid.UUID         `json:"updated_by"`
+	UpdatedBy         uuid.UUID          `json:"updated_by"`
 	DeletedAt         pgtype.Timestamptz `json:"deleted_at"`
 	DeletedBy         *uuid.UUID         `json:"deleted_by"`
 	VersionKey        string             `json:"version_key"`
@@ -375,9 +374,9 @@ type DndDndClass struct {
 	Marks                    []string           `json:"marks"`
 	Description              string             `json:"description"`
 	CreatedAt                pgtype.Timestamptz `json:"created_at"`
-	CreatedBy                *uuid.UUID         `json:"created_by"`
+	CreatedBy                uuid.UUID          `json:"created_by"`
 	UpdatedAt                pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy                *uuid.UUID         `json:"updated_by"`
+	UpdatedBy                uuid.UUID          `json:"updated_by"`
 	DeletedAt                pgtype.Timestamptz `json:"deleted_at"`
 	DeletedBy                *uuid.UUID         `json:"deleted_by"`
 	SpellcastingAbility      *string            `json:"spellcasting_ability"`
@@ -403,9 +402,9 @@ type DndFeat struct {
 	Marks             []string           `json:"marks"`
 	Description       string             `json:"description"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
-	CreatedBy         *uuid.UUID         `json:"created_by"`
+	CreatedBy         uuid.UUID          `json:"created_by"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy         *uuid.UUID         `json:"updated_by"`
+	UpdatedBy         uuid.UUID          `json:"updated_by"`
 	DeletedAt         pgtype.Timestamptz `json:"deleted_at"`
 	DeletedBy         *uuid.UUID         `json:"deleted_by"`
 	VersionKey        string             `json:"version_key"`
@@ -426,9 +425,9 @@ type DndGlossaryEntry struct {
 	Marks             []string           `json:"marks"`
 	Description       string             `json:"description"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
-	CreatedBy         *uuid.UUID         `json:"created_by"`
+	CreatedBy         uuid.UUID          `json:"created_by"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy         *uuid.UUID         `json:"updated_by"`
+	UpdatedBy         uuid.UUID          `json:"updated_by"`
 	DeletedAt         pgtype.Timestamptz `json:"deleted_at"`
 	DeletedBy         *uuid.UUID         `json:"deleted_by"`
 	VersionKey        string             `json:"version_key"`
@@ -459,9 +458,9 @@ type DndItem struct {
 	Marks                 []string           `json:"marks"`
 	Description           string             `json:"description"`
 	CreatedAt             pgtype.Timestamptz `json:"created_at"`
-	CreatedBy             *uuid.UUID         `json:"created_by"`
+	CreatedBy             uuid.UUID          `json:"created_by"`
 	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy             *uuid.UUID         `json:"updated_by"`
+	UpdatedBy             uuid.UUID          `json:"updated_by"`
 	DeletedAt             pgtype.Timestamptz `json:"deleted_at"`
 	DeletedBy             *uuid.UUID         `json:"deleted_by"`
 	VersionKey            string             `json:"version_key"`
@@ -498,9 +497,9 @@ type DndMonster struct {
 	Marks             []string           `json:"marks"`
 	Description       string             `json:"description"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
-	CreatedBy         *uuid.UUID         `json:"created_by"`
+	CreatedBy         uuid.UUID          `json:"created_by"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy         *uuid.UUID         `json:"updated_by"`
+	UpdatedBy         uuid.UUID          `json:"updated_by"`
 	DeletedAt         pgtype.Timestamptz `json:"deleted_at"`
 	DeletedBy         *uuid.UUID         `json:"deleted_by"`
 	VersionKey        string             `json:"version_key"`
@@ -520,9 +519,9 @@ type DndPlayLog struct {
 	EditedAt    pgtype.Timestamptz `json:"edited_at"`
 	OpID        *uuid.UUID         `json:"op_id"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	CreatedBy   *uuid.UUID         `json:"created_by"`
+	CreatedBy   uuid.UUID          `json:"created_by"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	UpdatedBy   uuid.UUID          `json:"updated_by"`
 }
 
 type DndSource struct {
@@ -535,9 +534,9 @@ type DndSource struct {
 	PublishYear    *int32             `json:"publish_year"`
 	Marks          []string           `json:"marks"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
-	CreatedBy      *uuid.UUID         `json:"created_by"`
+	CreatedBy      uuid.UUID          `json:"created_by"`
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy      *uuid.UUID         `json:"updated_by"`
+	UpdatedBy      uuid.UUID          `json:"updated_by"`
 	DeletedAt      pgtype.Timestamptz `json:"deleted_at"`
 	DeletedBy      *uuid.UUID         `json:"deleted_by"`
 }
@@ -558,9 +557,9 @@ type DndSpecy struct {
 	Marks             []string           `json:"marks"`
 	Description       string             `json:"description"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
-	CreatedBy         *uuid.UUID         `json:"created_by"`
+	CreatedBy         uuid.UUID          `json:"created_by"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy         *uuid.UUID         `json:"updated_by"`
+	UpdatedBy         uuid.UUID          `json:"updated_by"`
 	DeletedAt         pgtype.Timestamptz `json:"deleted_at"`
 	DeletedBy         *uuid.UUID         `json:"deleted_by"`
 	VersionKey        string             `json:"version_key"`
@@ -610,9 +609,9 @@ type DndSpell struct {
 	HasSave                            *bool              `json:"has_save"`
 	HasSummon                          *bool              `json:"has_summon"`
 	CreatedAt                          pgtype.Timestamptz `json:"created_at"`
-	CreatedBy                          *uuid.UUID         `json:"created_by"`
+	CreatedBy                          uuid.UUID          `json:"created_by"`
 	UpdatedAt                          pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy                          *uuid.UUID         `json:"updated_by"`
+	UpdatedBy                          uuid.UUID          `json:"updated_by"`
 	DeletedAt                          pgtype.Timestamptz `json:"deleted_at"`
 	DeletedBy                          *uuid.UUID         `json:"deleted_by"`
 	VersionKey                         string             `json:"version_key"`
@@ -625,9 +624,9 @@ type DndSpellClass struct {
 	ClassID   uuid.UUID          `json:"class_id"`
 	Qualifier *string            `json:"qualifier"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	CreatedBy *uuid.UUID         `json:"created_by"`
+	CreatedBy uuid.UUID          `json:"created_by"`
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy *uuid.UUID         `json:"updated_by"`
+	UpdatedBy uuid.UUID          `json:"updated_by"`
 }
 
 type DndSubclass struct {
@@ -646,9 +645,9 @@ type DndSubclass struct {
 	Marks               []string           `json:"marks"`
 	Description         string             `json:"description"`
 	CreatedAt           pgtype.Timestamptz `json:"created_at"`
-	CreatedBy           *uuid.UUID         `json:"created_by"`
+	CreatedBy           uuid.UUID          `json:"created_by"`
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy           *uuid.UUID         `json:"updated_by"`
+	UpdatedBy           uuid.UUID          `json:"updated_by"`
 	DeletedAt           pgtype.Timestamptz `json:"deleted_at"`
 	DeletedBy           *uuid.UUID         `json:"deleted_by"`
 	SpellcastingAbility *string            `json:"spellcasting_ability"`
@@ -660,13 +659,13 @@ type DndSubclass struct {
 
 type DndUser struct {
 	ID                uuid.UUID          `json:"id"`
-	KeycloakID        uuid.UUID          `json:"keycloak_id"`
+	KeycloakID        *uuid.UUID         `json:"keycloak_id"`
 	Username          *string            `json:"username"`
 	ProfilePictureUrl *string            `json:"profile_picture_url"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
-	CreatedBy         *uuid.UUID         `json:"created_by"`
+	CreatedBy         uuid.UUID          `json:"created_by"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy         *uuid.UUID         `json:"updated_by"`
+	UpdatedBy         uuid.UUID          `json:"updated_by"`
 	DeletedAt         pgtype.Timestamptz `json:"deleted_at"`
 	DeletedBy         *uuid.UUID         `json:"deleted_by"`
 }

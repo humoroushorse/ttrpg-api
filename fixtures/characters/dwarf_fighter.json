@@ -356,6 +356,7 @@
     ],
     "items": [
       {
+        "id": "d0000000-0000-4000-8000-000000000000",
         "name": "Chain Mail",
         "category": "armor",
         "subcategory": "Heavy Armor",
@@ -387,6 +388,7 @@
         ]
       },
       {
+        "id": "d0000001-0000-4000-8000-000000000000",
         "name": "Shield",
         "category": "armor",
         "subcategory": "Shield",
@@ -407,6 +409,7 @@
         ]
       },
       {
+        "id": "d0000002-0000-4000-8000-000000000000",
         "name": "Longsword",
         "category": "weapon",
         "subcategory": "Martial Melee Weapons",
@@ -422,6 +425,7 @@
         "effects": []
       },
       {
+        "id": "d0000003-0000-4000-8000-000000000000",
         "name": "Dagger",
         "category": "weapon",
         "subcategory": "Simple Melee Weapons",
@@ -437,6 +441,7 @@
         "effects": []
       },
       {
+        "id": "d0000004-0000-4000-8000-000000000000",
         "name": "Longbow",
         "category": "weapon",
         "subcategory": "Martial Ranged Weapons",
@@ -452,6 +457,7 @@
         "effects": []
       },
       {
+        "id": "d0000005-0000-4000-8000-000000000000",
         "name": "Handaxe",
         "category": "weapon",
         "subcategory": "Simple Melee Weapons",
