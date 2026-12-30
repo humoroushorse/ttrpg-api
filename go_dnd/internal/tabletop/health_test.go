@@ -210,6 +210,12 @@ func TestWhoSeesWhatOfPlay(t *testing.T) {
 	if got := sent(t, mustApply(t, dm, lifted)); strings.Contains(got, "Curse") {
 		t.Errorf("the curse is gone for the DM too: %s", got)
 	}
+	// a concentration ended: read after its active spell went, the state before already has none
+	dropped := event(3, CharacterUpdated, AudienceAll, nil, characterUpdatedPayload{CharacterID: ezmerelda, State: hurt,
+		Previous: &hurt, Concentration: true})
+	if outs, _ := owner.Apply(dropped); len(outs) != 1 {
+		t.Errorf("her player isn't told her concentration ended: %d events", len(outs))
+	}
 }
 
 func TestMarkersHealth(t *testing.T) {

@@ -132,5 +132,11 @@ func (c *command) setConcentration(id uuid.UUID, spell *string) (Event, error) {
 	after := t.state
 	after.ConcentratingOn = spell
 	after.ConcentrationSaveDC = nil
-	return c.save(t, after)
+	if err := saveCharacterPlay(c.ctx, c.q, id, c.userID, after); err != nil {
+		return Event{}, err
+	}
+	before := t.state
+	return appendEvent(c.ctx, c.q, c.scene.CampaignID, c.userID, c.commandID, draft{typ: CharacterUpdated,
+		audience: AudienceAll, payload: characterUpdatedPayload{CharacterID: id, State: after, Previous: &before,
+			Concentration: true}})
 }

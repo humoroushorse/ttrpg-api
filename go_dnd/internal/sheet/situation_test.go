@@ -101,6 +101,12 @@ func TestGuidance(t *testing.T) {
 	if len(b) != 1 || b[0].Key != "always:"+spellID.String() || !b[0].AlwaysOn || b[0].Once || b[0].EffectID != nil {
 		t.Errorf("always on: %+v", b)
 	}
+	cast := PlayEffect{ID: uuid.New(), Name: "Guidance", SpellID: &spellID, Atoms: []Effect{atom}}
+	both := Compute(Snapshot{Level: 1, BaseScores: scores, Play: &Play{Effects: []PlayEffect{cast}},
+		AlwaysOn: []AlwaysOnSpell{{SpellID: spellID, Name: "Guidance", Effects: []Effect{atom}}}})
+	if b := both.Abilities["wis"].Check.Bonuses; len(b) != 1 || !b[0].AlwaysOn {
+		t.Errorf("always on and cast: %+v, want the switch's d4 only", b)
+	}
 }
 
 // 2024 exhaustion: -2 a level on every d20 test, -5 feet a level; only a DM may skip it.

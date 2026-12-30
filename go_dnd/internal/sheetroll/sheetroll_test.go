@@ -1,6 +1,7 @@
 package sheetroll
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -164,6 +165,17 @@ func TestVariantDamage(t *testing.T) {
 				t.Errorf("got %q, want %q", got, c.want)
 			}
 		})
+	}
+	b, err := Build(s, Request{Kind: KindDamage, Attack: swordKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var types []string
+	for _, term := range b.Expression {
+		types = append(types, term.DamageType)
+	}
+	if want := []string{"slashing", "slashing", "radiant"}; !slices.Equal(types, want) {
+		t.Errorf("each part's type %v, want %v: the modifier takes the weapon's", types, want)
 	}
 	if _, err := Build(s, Request{Kind: KindDamage, Attack: swordKey, DamageType: "fire"}); err == nil {
 		t.Error("fire: want a 422")

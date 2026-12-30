@@ -70,6 +70,9 @@ type RollPayload struct {
 	Result string `json:"result,omitempty"`
 	// a save that failed without a roll, and why (Paralyzed): Outcome failed, nothing rolled
 	AutoFail string `json:"auto_fail,omitempty"`
+	// a sheet roll's offered dice it didn't use, which its card can add after the roll (Bardic Inspiration)
+	Optional []sheetroll.Bonus `json:"optional,omitempty"`
+	Added    []string          `json:"added,omitempty"`
 }
 
 // SheetSource is what on the sheet a roll came from.
@@ -263,7 +266,12 @@ func sheetPayload(request sheetroll.Request, built sheetroll.Built, characterID 
 		// it changes the character's death saves, so it's the table's (or the character's own) save.roll
 		return RollPayload{}, httpx.Unprocessable("kind: a death save is the save.roll command")
 	}
-	return SheetPayload(request, built, characterID, parentEntryID, entered, die)
+	payload, err := SheetPayload(request, built, characterID, parentEntryID, entered, die)
+	// real dice take none afterwards yet
+	if err == nil && payload.Origin == OriginServer && payload.AutoFail == "" {
+		payload.Optional = built.Optional
+	}
+	return payload, err
 }
 
 // SheetPayload is a built sheet roll rolled with die (or as the player entered it) as its entry's payload: the

@@ -53,7 +53,8 @@ type Term struct {
 	// a 1d20 typed with adv or dis right after it: rolled twice, the higher or the lower kept
 	Mode string `json:"mode,omitempty"`
 	// where it came from: typed in brackets ("Guidance"), a reference's ("DEX"), or the game's ("advantage")
-	Label string `json:"label,omitempty"`
+	Label      string `json:"label,omitempty"`
+	DamageType string `json:"damage_type,omitempty"`
 }
 
 // IsDice is false for a number or a reference.

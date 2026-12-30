@@ -58,8 +58,12 @@ type Querier interface {
 	RollShare(ctx context.Context, arg RollShareParams) (string, error)
 	// An attack roll in a character's own log gets its damage roll, once.
 	SetCharacterLogDamageEntry(ctx context.Context, arg SetCharacterLogDamageEntryParams) (DndPlayLog, error)
+	// SetLogEntryRoll in a character's own log.
+	SetCharacterLogEntryRoll(ctx context.Context, arg SetCharacterLogEntryRollParams) (DndPlayLog, error)
 	// An attack roll gets its damage roll, once: no row when it has one already (two clicks at once).
 	SetLogDamageEntry(ctx context.Context, arg SetLogDamageEntryParams) (DndPlayLog, error)
+	// A roll's entry with a die added after the roll; no row when it changed since it was read (two clicks at once).
+	SetLogEntryRoll(ctx context.Context, arg SetLogEntryRollParams) (DndPlayLog, error)
 	SetRollShare(ctx context.Context, arg SetRollShareParams) (int64, error)
 	// Who someone is in the campaign's log: their name, and the live characters they own in it (a player with one
 	// speaks as it; with one, the smallest id and name are its own).

@@ -458,7 +458,7 @@ func (v *Viewer) Apply(e Event) ([]Outgoing, StreamAction) {
 		}
 		s := v.sightOf(&p.CharacterID, nil)
 		now := p.State.view(s)
-		if reflect.DeepEqual(now, p.prior().view(s)) {
+		if !p.Concentration && reflect.DeepEqual(now, p.prior().view(s)) {
 			return nil, Continue
 		}
 		return out(e.Type, map[string]any{"character_id": p.CharacterID, "health": now}), Continue

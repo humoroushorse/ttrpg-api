@@ -78,6 +78,27 @@ func (e Expression) Resolve(value func(ref string) (int, bool)) (Expression, err
 	return out, nil
 }
 
+// Total is what rolled terms come to, as Roll added them up.
+func (e Expression) Total() int {
+	total := 0
+	for _, t := range e {
+		if !t.IsDice() {
+			if t.Value != nil {
+				total += t.Sign * *t.Value
+			}
+			continue
+		}
+		sum := 0
+		for j, n := range t.Rolls {
+			if !t.dropped(j) {
+				sum += n
+			}
+		}
+		total += t.Sign * sum
+	}
+	return total
+}
+
 // Roll rolls every die with die(sides) and adds it up; references must be resolved first. A d20 with its own adv or
 // dis, and the roll's one d20 with the roll's mode, is rolled twice and the higher or the lower counts; kh and kl keep
 // the highest or lowest of a term's dice. Dropped dice stay in Rolls, named in Dropped.

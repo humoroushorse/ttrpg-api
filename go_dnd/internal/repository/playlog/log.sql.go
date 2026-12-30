@@ -753,6 +753,54 @@ func (q *Queries) SetCharacterLogDamageEntry(ctx context.Context, arg SetCharact
 	return i, err
 }
 
+const setCharacterLogEntryRoll = `-- name: SetCharacterLogEntryRoll :one
+UPDATE dnd.play_log
+SET payload = $1::jsonb, body = $2::text, updated_at = now(), updated_by = $3::uuid
+WHERE id = $4::uuid AND campaign_id IS NULL AND character_id = $5::uuid AND payload = $6::jsonb
+RETURNING id, campaign_id, kind, encounter_id, audience, recipients, character_id, speaker, body, payload, edited_at, op_id, created_at, created_by, updated_at, updated_by
+`
+
+type SetCharacterLogEntryRollParams struct {
+	Payload     []byte    `json:"payload"`
+	Body        string    `json:"body"`
+	UserID      uuid.UUID `json:"user_id"`
+	ID          uuid.UUID `json:"id"`
+	CharacterID uuid.UUID `json:"character_id"`
+	Before      []byte    `json:"before"`
+}
+
+// SetLogEntryRoll in a character's own log.
+func (q *Queries) SetCharacterLogEntryRoll(ctx context.Context, arg SetCharacterLogEntryRollParams) (DndPlayLog, error) {
+	row := q.db.QueryRow(ctx, setCharacterLogEntryRoll,
+		arg.Payload,
+		arg.Body,
+		arg.UserID,
+		arg.ID,
+		arg.CharacterID,
+		arg.Before,
+	)
+	var i DndPlayLog
+	err := row.Scan(
+		&i.ID,
+		&i.CampaignID,
+		&i.Kind,
+		&i.EncounterID,
+		&i.Audience,
+		&i.Recipients,
+		&i.CharacterID,
+		&i.Speaker,
+		&i.Body,
+		&i.Payload,
+		&i.EditedAt,
+		&i.OpID,
+		&i.CreatedAt,
+		&i.CreatedBy,
+		&i.UpdatedAt,
+		&i.UpdatedBy,
+	)
+	return i, err
+}
+
 const setLogDamageEntry = `-- name: SetLogDamageEntry :one
 UPDATE dnd.play_log
 SET payload = jsonb_set(payload, '{damage_entry_id}', to_jsonb($1::uuid)),
@@ -775,6 +823,54 @@ func (q *Queries) SetLogDamageEntry(ctx context.Context, arg SetLogDamageEntryPa
 		arg.UserID,
 		arg.ID,
 		arg.CampaignID,
+	)
+	var i DndPlayLog
+	err := row.Scan(
+		&i.ID,
+		&i.CampaignID,
+		&i.Kind,
+		&i.EncounterID,
+		&i.Audience,
+		&i.Recipients,
+		&i.CharacterID,
+		&i.Speaker,
+		&i.Body,
+		&i.Payload,
+		&i.EditedAt,
+		&i.OpID,
+		&i.CreatedAt,
+		&i.CreatedBy,
+		&i.UpdatedAt,
+		&i.UpdatedBy,
+	)
+	return i, err
+}
+
+const setLogEntryRoll = `-- name: SetLogEntryRoll :one
+UPDATE dnd.play_log
+SET payload = $1::jsonb, body = $2::text, updated_at = now(), updated_by = $3::uuid
+WHERE id = $4::uuid AND campaign_id = $5::uuid AND payload = $6::jsonb
+RETURNING id, campaign_id, kind, encounter_id, audience, recipients, character_id, speaker, body, payload, edited_at, op_id, created_at, created_by, updated_at, updated_by
+`
+
+type SetLogEntryRollParams struct {
+	Payload    []byte    `json:"payload"`
+	Body       string    `json:"body"`
+	UserID     uuid.UUID `json:"user_id"`
+	ID         uuid.UUID `json:"id"`
+	CampaignID uuid.UUID `json:"campaign_id"`
+	Before     []byte    `json:"before"`
+}
+
+// A roll's entry with a die added after the roll; no row when it changed since it was read (two clicks at once).
+func (q *Queries) SetLogEntryRoll(ctx context.Context, arg SetLogEntryRollParams) (DndPlayLog, error) {
+	row := q.db.QueryRow(ctx, setLogEntryRoll,
+		arg.Payload,
+		arg.Body,
+		arg.UserID,
+		arg.ID,
+		arg.CampaignID,
+		arg.Before,
 	)
 	var i DndPlayLog
 	err := row.Scan(

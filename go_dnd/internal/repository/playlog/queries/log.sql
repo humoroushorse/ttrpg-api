@@ -159,6 +159,12 @@ SET payload = jsonb_set(payload, '{damage_entry_id}', to_jsonb(@damage_entry_id:
 WHERE id = @id::uuid AND campaign_id = @campaign_id::uuid AND payload ->> 'damage_entry_id' IS NULL
 RETURNING *;
 
+-- name: SetLogEntryRoll :one
+-- A roll's entry with a die added after the roll; no row when it changed since it was read (two clicks at once).
+UPDATE dnd.play_log
+SET payload = @payload::jsonb, body = @body::text, updated_at = now(), updated_by = @user_id::uuid
+WHERE id = @id::uuid AND campaign_id = @campaign_id::uuid AND payload = @before::jsonb
+RETURNING *;
 -- A character's own log (no campaign): the rolls made from its sheet, seen by its owner and editors.
 
 -- name: AddCharacterLogEntry :one
@@ -196,4 +202,10 @@ SET payload = jsonb_set(payload, '{damage_entry_id}', to_jsonb(@damage_entry_id:
     updated_at = now(), updated_by = @user_id::uuid
 WHERE id = @id::uuid AND campaign_id IS NULL AND character_id = @character_id::uuid
   AND payload ->> 'damage_entry_id' IS NULL
+RETURNING *;
+-- name: SetCharacterLogEntryRoll :one
+-- SetLogEntryRoll in a character's own log.
+UPDATE dnd.play_log
+SET payload = @payload::jsonb, body = @body::text, updated_at = now(), updated_by = @user_id::uuid
+WHERE id = @id::uuid AND campaign_id IS NULL AND character_id = @character_id::uuid AND payload = @before::jsonb
 RETURNING *;

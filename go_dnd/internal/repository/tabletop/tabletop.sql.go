@@ -887,6 +887,18 @@ func (q *Queries) CatalogSpellName(ctx context.Context, id uuid.UUID) (string, e
 	return name, err
 }
 
+const catalogSpellVtt = `-- name: CatalogSpellVtt :one
+SELECT vtt FROM dnd.spell WHERE id = $1::uuid AND deleted_at IS NULL
+`
+
+// What the table reads from a catalog spell's rules: how many it targets, at each slot level.
+func (q *Queries) CatalogSpellVtt(ctx context.Context, id uuid.UUID) ([]byte, error) {
+	row := q.db.QueryRow(ctx, catalogSpellVtt, id)
+	var vtt []byte
+	err := row.Scan(&vtt)
+	return vtt, err
+}
+
 const characterActions = `-- name: CharacterActions :many
 SELECT campaign_id, character_id, action_key, favorite, used_at, created_at, created_by, updated_at, updated_by FROM dnd_vtt.character_action
 WHERE campaign_id = $1::uuid AND character_id = $2::uuid

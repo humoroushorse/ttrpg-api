@@ -790,6 +790,10 @@ RETURNING *;
 -- A live catalog spell's name, level, duration and whether it needs concentration, for a cast.
 SELECT name, level, duration_kind, is_concentration FROM dnd.spell WHERE id = @id::uuid AND deleted_at IS NULL;
 
+-- name: CatalogSpellVtt :one
+-- What the table reads from a catalog spell's rules: how many it targets, at each slot level.
+SELECT vtt FROM dnd.spell WHERE id = @id::uuid AND deleted_at IS NULL;
+
 -- An active spell is the game's (dnd.active_spell) and the table's part of it (dnd_vtt.active_spell_table: where
 -- its area goes, its clock in a fight); the table reads both through dnd_vtt.active_spell_view.
 -- name: AddActiveSpell :one

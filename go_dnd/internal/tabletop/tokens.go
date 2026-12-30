@@ -370,16 +370,40 @@ func (c *command) remove() ([]Event, error) {
 	if err != nil {
 		return nil, err
 	}
-	// a player dismisses a summon of theirs, when the table lets them place summons
 	if !c.who.Can(access.PlaceTokens) {
-		if t.Kind != "marker" {
-			return nil, c.who.Require(access.PlaceTokens)
+		var err error
+		switch {
+		case t.Kind == "marker":
+			err = c.who.RequireSummon(t.ControllerCharacterID, c.viewer.Editable, c.table.placement())
+		case t.Kind == "character" && t.CharacterID != nil:
+			err = c.who.RequirePlaceCharacter(*t.CharacterID, c.viewer.Editable, c.table.placement())
+			if err == nil {
+				err = c.notFighting(t)
+			}
+		default:
+			err = c.who.Require(access.PlaceTokens)
 		}
-		if err := c.who.RequireSummon(t.ControllerCharacterID, c.viewer.Editable, c.table.placement()); err != nil {
+		if err != nil {
 			return nil, err
 		}
 	}
 	return c.removeToken(t)
+}
+
+// notFighting refuses a player's removal of a token in a fight: placing it again wouldn't put it back in.
+func (c *command) notFighting(t db.DndVttSceneToken) error {
+	rows, err := c.q.TokenCombatants(c.ctx, []uuid.UUID{t.ID})
+	if err != nil {
+		return err
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	name := "This character"
+	if t.Name != nil && *t.Name != "" {
+		name = *t.Name
+	}
+	return httpx.Conflict("%s is in the fight: ask the DM", name)
 }
 
 // removeToken takes a token off this scene, and out of its fight.
