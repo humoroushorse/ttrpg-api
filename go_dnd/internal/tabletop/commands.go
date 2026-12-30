@@ -227,7 +227,11 @@ func (h *TableRoutes) PostVttCommand(w http.ResponseWriter, r *http.Request, id 
 		case SaveRoll:
 			events, err = c.rollSave()
 		case EffectAdd:
-			events, err = c.addEffect()
+			if c.f.has("targets") {
+				events, err = c.addEffects()
+			} else {
+				events, err = c.addEffect()
+			}
 		case EffectRemove:
 			events, err = one(c.removeEffect())
 		case ConcentrationDrop:
@@ -323,6 +327,8 @@ type command struct {
 	itemResult *ItemUseResult
 	// the Op-Id of a request from outside the table that writes one log entry (the sheet's initiative)
 	logOpID *uuid.UUID
+	// effect.add with targets: how many it names, and how many got it so far
+	targetsPicked, targetsAdded int
 }
 
 // newCommand: f is empty for a command the API makes itself (a reset ending a fight).

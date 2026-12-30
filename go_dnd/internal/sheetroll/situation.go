@@ -47,7 +47,7 @@ func bonuses(rows []Bonus, r Request) (applied, error) {
 			out.skipped = append(out.skipped, b.Label)
 			continue
 		}
-		term, err := bonusTerm(b, r.Kind == KindDamage && r.Critical)
+		term, err := BonusTerm(b, r.Kind == KindDamage && r.Critical)
 		if err != nil {
 			return out, err
 		}
@@ -59,7 +59,8 @@ func bonuses(rows []Bonus, r Request) (applied, error) {
 	return out, nil
 }
 
-func bonusTerm(b Bonus, critical bool) (dice.Term, error) {
+// BonusTerm is a bonus as its roll's term, its dice doubled on a critical hit.
+func BonusTerm(b Bonus, critical bool) (dice.Term, error) {
 	if b.Die == "" {
 		n := number(b.Amount, b.Label)
 		if len(n) == 0 {

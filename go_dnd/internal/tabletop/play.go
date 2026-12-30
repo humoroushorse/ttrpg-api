@@ -32,7 +32,7 @@ var playCommandFields = map[string][]string{
 	HealthUpdate: {"character_id", "token_id", "damage", "heal", "hp_current", "hp_temp", "hp_max", "armor_class",
 		"exhaustion", "death_successes", "death_failures", "stable", "critical"},
 	HealthUndo: {"character_id", "token_id"},
-	EffectAdd: {"character_id", "token_id", "effect_kind", "condition", "name", "polarity", "key", "concentration",
+	EffectAdd: {"character_id", "token_id", "targets", "effect_kind", "condition", "name", "polarity", "key", "concentration",
 		"source_character_id", "spell_id", "feature", "choice", "duration_amount", "duration_unit", "visibility", "ends_at",
 		"ends_on_combatant_id"},
 	EffectRemove:      {"character_id", "token_id", "effect_id"},
@@ -310,6 +310,50 @@ func (c *command) undoHealth() (Event, error) {
 	return c.save(t, back)
 }
 
+// maxEffectTargets is how many effect.add's targets may name.
+const maxEffectTargets = 50
+
+// addEffects is effect.add with targets, each {"character_id"} or {"token_id"}: the effect on each, or on none when
+// one is refused (a Bless that affects 3, picked for 4).
+func (c *command) addEffects() ([]Event, error) {
+	var targets []fields
+	if _, err := c.f.decode("targets", &targets, false); err != nil {
+		return nil, err
+	}
+	if len(targets) == 0 || len(targets) > maxEffectTargets {
+		return nil, httpx.Unprocessable("targets: 1 to %d, each a character_id or a token_id", maxEffectTargets)
+	}
+	if c.f.has("character_id") || c.f.has("token_id") {
+		return nil, httpx.Unprocessable("name targets, or one character_id or token_id")
+	}
+	shared := c.f
+	c.targetsPicked = len(targets)
+	defer func() { c.f, c.targetsPicked, c.targetsAdded = shared, 0, 0 }()
+	var events []Event
+	for _, one := range targets {
+		f := fields{}
+		for key, value := range shared {
+			if key != "targets" {
+				f[key] = value
+			}
+		}
+		for key, value := range one {
+			if key != "character_id" && key != "token_id" {
+				return nil, httpx.Unprocessable("targets: each a character_id or a token_id")
+			}
+			f[key] = value
+		}
+		c.f = f
+		added, err := c.addEffect()
+		if err != nil {
+			return nil, err
+		}
+		c.targetsAdded++
+		events = append(events, added...)
+	}
+	return events, nil
+}
+
 // addEffect is effect.add. A concentration effect is on its source's concentration: the same spell's joins it, and
 // another ends the one before, with everything that held up, and starts its own active spell.
 func (c *command) addEffect() ([]Event, error) {
@@ -349,7 +393,13 @@ func (c *command) addEffect() ([]Event, error) {
 		}
 	}
 	if e.SourceCharacterID != nil && !casting && !c.viewer.DM() && e.Concentration {
-		return nil, httpx.Forbidden("only the DMs and its player can start a character's concentration")
+		joins, err := c.joinsHeld(&e)
+		if err != nil {
+			return nil, err
+		}
+		if !joins {
+			return nil, httpx.Forbidden("only the DMs and its player can start a character's concentration: join one it keeps up")
+		}
 	}
 	// the same status again is allowed (shown as one, with each source). A concentration spell its caster
 	// already keeps up here is a recast, though: endConcentration keeps that one, so it would be held twice.
@@ -366,6 +416,11 @@ func (c *command) addEffect() ([]Event, error) {
 		var ended []Event
 		if ended, started, err = c.concentrate(&e, level); err != nil {
 			return nil, err
+		}
+		if !started {
+			if err := c.checkTargets(e); err != nil {
+				return nil, err
+			}
 		}
 		events = append(events, ended...)
 		// the target's state may have just changed (it held up the old concentration)

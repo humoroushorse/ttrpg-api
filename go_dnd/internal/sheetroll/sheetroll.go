@@ -241,6 +241,9 @@ func damageRoll(a sheet.Attack, grip, damageType string, critical bool) (Built, 
 		out = append(out, number(d.Flat, damageType)...)
 	}
 	out = append(out, number(d.Bonus, strings.ToUpper(d.Ability))...)
+	for i := range out {
+		out[i].DamageType = damageType
+	}
 	for _, x := range d.Extra {
 		var count, sides int
 		if _, err := fmt.Sscanf(x.Dice, "%dd%d", &count, &sides); err != nil {
@@ -249,7 +252,8 @@ func damageRoll(a sheet.Attack, grip, damageType string, critical bool) (Built, 
 		if critical {
 			count *= 2
 		}
-		out = append(out, dice.Term{Sign: 1, Count: count, Sides: sides, Label: label(x.Type + " (" + x.Source + ")")})
+		out = append(out, dice.Term{Sign: 1, Count: count, Sides: sides, Label: label(x.Type + " (" + x.Source + ")"),
+			DamageType: x.Type})
 	}
 	if critical {
 		purpose += ", critical hit"

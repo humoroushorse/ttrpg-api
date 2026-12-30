@@ -275,6 +275,8 @@ type characterUpdatedPayload struct {
 	State       PlayState  `json:"state"`
 	Previous    *PlayState `json:"previous,omitempty"`
 	Before      *PlayState `json:"before,omitempty"`
+	// the concentration changed: the state before was read from the active spell already changed, so it matches
+	Concentration bool `json:"concentration,omitempty"`
 }
 
 func (p characterUpdatedPayload) prior() PlayState {

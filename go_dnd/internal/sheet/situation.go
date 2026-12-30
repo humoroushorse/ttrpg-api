@@ -158,8 +158,11 @@ func (c *computer) dm() bool { return c.s.Play != nil && c.s.Play.DM }
 // playRows are the rows of the character's effects and exhaustion.
 func (c *computer) playRows(p *Play) {
 	sit := &c.sheet.Situation
-	// the same spell from two casters doesn't stack: the first one counts
+	// the Always on switch wins over an effect of its spell, then the first caster's
 	spellSeen := map[uuid.UUID]bool{}
+	for _, s := range c.s.AlwaysOn {
+		spellSeen[s.SpellID] = true
+	}
 	for _, e := range p.Effects {
 		switch {
 		case e.Condition != "":
